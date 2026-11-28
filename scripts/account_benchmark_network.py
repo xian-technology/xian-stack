@@ -57,15 +57,16 @@ def fixture_genesis(workspace, suite, wallets, records, *, enroll=False):
                 power=10,
             )
         )
-    profile = (
-        dict(account_policy={"version": 1, "transition_chi": 1000, "enrollment_open": True})
-        if enroll
-        else {}
-    )
+    profile = {}
+    if enroll or records:
+        registry = records.copy()
+        profile = dict(
+            account_policy={"version": 1, "transition_chi": 1000, "enrollment_open": True},
+            account_records=registry,
+        )
     if records and suite == "ml_dsa_65":
         from xian_py.account_master import MasterAccountTransitionDraft
 
-        registry = {key.split(":", 1)[1]: value for key, value in records.items()}
         for address in [founder.public_key, *(v["account_public_key"] for v in validators)]:
             registry[address] = MasterAccountTransitionDraft(CHAIN_ID, address, 0).active["record"]
         profile = dict(
@@ -92,8 +93,6 @@ def fixture_genesis(workspace, suite, wallets, records, *, enroll=False):
         entries["currency.balances:" + wallet.public_key] = 10000
     if entries[donor] < 0:
         raise ValueError("benchmark funding exceeds the founder balance")
-    if not profile:
-        entries.update(records)
     state["genesis"] = [{"key": k, "value": v} for k, v in sorted(entries.items())]
     genesis["app_hash"] = state["hash"] = StateRootCache(entries.items()).root_hash.hex()
     if state["origin"]["sender"]:

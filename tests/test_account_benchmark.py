@@ -48,3 +48,37 @@ def test_migration_rehearsal_detects_legacy_admission():
     require_rejected({"code": 1})
     with pytest.raises(ValueError, match="legacy"):
         require_rejected({"code": 0})
+
+
+def test_migration_benchmark_roots_records_in_a_version_one_genesis(tmp_path, monkeypatch):
+    import xian.genesis_builder
+    from account_benchmark import prepare
+    from account_benchmark_network import fixture_genesis
+
+    wallets, records, recipient, *_ = prepare("hybrid", 1, 1)
+
+    class Captured(Exception):
+        pass
+
+    def capture(**kwargs):
+        assert kwargs["account_policy"] == {
+            "version": 1,
+            "transition_chi": 1000,
+            "enrollment_open": True,
+        }
+        sender = wallets[0].public_key
+        assert set(kwargs["account_records"]) == {sender, recipient}
+        assert kwargs["account_records"] == records
+        raise Captured()
+
+    monkeypatch.setattr(xian.genesis_builder, "build_local_network_genesis", capture)
+    with pytest.raises(Captured):
+        fixture_genesis(tmp_path, "ed25519", wallets, records)
+
+
+def test_strict_benchmark_recipient_can_spend_received_funds():
+    from account_benchmark import prepare
+    from xian_accounts.hybrid import AccountRecord
+
+    _, records, recipient, *_ = prepare("hybrid", 1, 1, strict=True)
+    assert AccountRecord.from_dict(records[recipient]).epoch == 0

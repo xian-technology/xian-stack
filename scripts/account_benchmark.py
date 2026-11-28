@@ -35,18 +35,18 @@ def prepare(scheme, lanes, operations, *, strict=False):
     from xian_py.wallet import Wallet
 
     wallets, records = [], {}
-    recipient = Wallet().public_key
-    for _ in range(lanes):
-        if scheme == "legacy":
-            wallet = Wallet()
-        else:
-            from xian_py.account_master import MasterAccountTransitionDraft
-            from xian_py.hybrid import HybridWallet
+    if scheme == "legacy":
+        wallets = [Wallet() for _ in range(lanes + 1)]
+    else:
+        from xian_py.account_master import MasterAccountTransitionDraft
+        from xian_py.hybrid import HybridWallet
 
+        for _ in range(lanes + 1):
             draft = MasterAccountTransitionDraft.create(CHAIN_ID, policy_version=2 if strict else 1)
-            wallet = HybridWallet(draft.active, policy_version=2 if strict else 1)
-            records["_accounts.records:" + wallet.public_key] = draft.active["record"]
-        wallets.append(wallet)
+            wallet = HybridWallet(draft.active)
+            records[wallet.public_key] = wallet.public_record
+            wallets.append(wallet)
+    recipient = wallets.pop().public_key
     started = time.monotonic()
     cpu_started = time.process_time()
     txs = []
