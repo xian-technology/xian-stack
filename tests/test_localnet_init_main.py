@@ -274,3 +274,22 @@ def test_consensus_and_mempool_overrides_reach_every_node_config(run_init, tmp_p
     assert (config["mempool"]["size"], config["mempool"]["cache_size"]) == (7, 11)
     assert config["p2p"]["allow_duplicate_ip"] is True
     assert config["rpc"]["laddr"] == "tcp://0.0.0.0:26657"
+
+
+def test_ml_dsa_localnet_separates_account_and_consensus_keys(run_init, tmp_path):
+    summary = run_init("--validator-key-type", "ml_dsa_65")
+    node = summary["nodes"][0]
+    config = tmp_path / ".localnet/node-0/.cometbft/config"
+    validator = json.loads((config / "priv_validator_key.json").read_text())
+    genesis = json.loads((config / "genesis.json").read_text())
+    assert summary["founder_key"] == node["account_private_key"]
+    assert len(node["account_public_key"]) == 64
+    assert genesis["consensus_params"]["validator"]["pub_key_types"] == ["ml_dsa_65"]
+    assert genesis["validators"][0]["pub_key"] == validator["pub_key"]
+
+
+def test_localnet_inventory_with_spending_keys_is_owner_only(run_init, tmp_path):
+    import stat
+
+    run_init()
+    assert stat.S_IMODE((tmp_path / ".localnet/network.json").stat().st_mode) == 0o600

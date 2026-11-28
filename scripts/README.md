@@ -161,3 +161,11 @@ keeps its `simulated` default for existing E2E consumers. See the public
 [performance guide](../../xian-docs-web/node/performance.md) for invocation,
 measurement boundaries and the hosted CI policy. Benchmark reports exclude
 wallet derivation seeds, private keys and raw workload output.
+
+The [paid account benchmark guide](../docs/ACCOUNT_BENCHMARK.md) covers
+`account_benchmark.py`, the native Comet tools and local migration checks.
+The shielded relayer and DEX deployer accept encrypted active backups with
+`XIAN_SHIELDED_RELAYER_ACTIVE_BACKUP_FILE` / `XIAN_SHIELDED_RELAYER_BACKUP_PASSWORD`
+and `XIAN_ACTIVE_BACKUP_FILE` / `XIAN_BACKUP_PASSWORD`, respectively.
+Select one credential source. The signer verifies the backup's role and
+chain when constructing a transaction.

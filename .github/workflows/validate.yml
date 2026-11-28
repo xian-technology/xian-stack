@@ -121,6 +121,12 @@ jobs:
         working-directory: xian-stack
         run: uv run --locked ruff format --check .
 
+      - name: Build host validator tool from verified CometBFT source
+        working-directory: xian-stack
+        run: |
+          python3 scripts/build_comet_tools.py --output "$RUNNER_TEMP/xian-comet"
+          echo "$RUNNER_TEMP/xian-comet" >> "$GITHUB_PATH"
+
       - name: Run tests
         working-directory: xian-stack
         run: uv run --locked pytest -q

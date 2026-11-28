@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 
-def export_requirements(abci_root: Path) -> str:
+def export_requirements(project_root: Path) -> str:
     command = [
         "uv",
         "export",
@@ -19,7 +19,7 @@ def export_requirements(abci_root: Path) -> str:
     ]
     result = subprocess.run(
         command,
-        cwd=abci_root,
+        cwd=project_root,
         check=True,
         capture_output=True,
         text=True,
@@ -51,7 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     args = build_parser().parse_args()
     workspace_root = args.workspace_root.resolve()
-    exported = export_requirements(workspace_root / "xian-abci")
+    exported = export_requirements(workspace_root / "xian-stack")
     args.output.write_text(exported.strip() + "\n", encoding="utf-8")
     return 0
 

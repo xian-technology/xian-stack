@@ -1,7 +1,7 @@
 # Native store inspector
 
 `xian-node-store-inspect` is a separate, read-only verification tool linked to
-unmodified upstream CometBFT. It does not change CometBFT's consensus, storage,
+the pinned CometBFT storage libraries. It does not change CometBFT's consensus, storage,
 state sync, or evidence processing. The image build compiles this directory
 against its pinned upstream source and ships the binary beside `cometbft`.
 

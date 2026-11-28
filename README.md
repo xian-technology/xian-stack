@@ -138,6 +138,8 @@ that directory. `XIAN_POSTGRES_IMAGE` overrides the single-node image.
 
 ### Localnet
 
+[Paid account and validator benchmarks](docs/ACCOUNT_BENCHMARK.md) cover the four-node hybrid and ML-DSA-65 profiles.
+
 Initialize, start, and exercise a multi-node localnet:
 
 ```bash

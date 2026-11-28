@@ -31,3 +31,10 @@ class PythonRuntimeRequirementsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_runtime_includes_node_verification_and_sdk_signing_dependencies():
+    stack = Path(__file__).resolve().parents[1]
+    requirements = (stack / "docker/python-runtime-requirements.txt").read_text().splitlines()
+    assert any(line.startswith("pqcrypto==") for line in requirements)
+    assert any(line.startswith("cryptography==") for line in requirements)

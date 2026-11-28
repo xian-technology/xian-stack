@@ -1750,6 +1750,7 @@ def backend_health(
         "dex_automation_enabled": dex_automation_enabled,
         "shielded_relayer_enabled": shielded_relayer_enabled,
         "state": state,
+        "cometbft_binary_version": status.get("cometbft_binary_version"),
         "checks": checks,
         "endpoints": endpoints,
     }

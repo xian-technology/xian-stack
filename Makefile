@@ -293,6 +293,7 @@ define maybe_build_postgraphile
 endef
 
 LOCALNET_NODES ?= 4
+LOCALNET_VALIDATOR_KEY_TYPE ?= ed25519
 LOCALNET_BUILD_SERVICE ?= node-0
 LOCALNET_MEMWATCH_MINUTES ?= 10
 LOCALNET_LEAK_HUNT_MINUTES ?= 10
@@ -723,7 +724,7 @@ storage-report:
 # ── Localnet (multi-node) ────────────────────────────────────────────
 
 localnet-init:
-	uv run --locked --project "$(XIAN_ABCI_DIR)" --python "$(XIAN_STACK_PYTHON)" python3 ./scripts/localnet-init.py --nodes $(LOCALNET_NODES) --genesis-network "$(XIAN_LOCALNET_GENESIS_NETWORK)" --clean
+	uv run --locked --project "$(XIAN_ABCI_DIR)" --python "$(XIAN_STACK_PYTHON)" python3 ./scripts/localnet-init.py --nodes $(LOCALNET_NODES) --validator-key-type "$(LOCALNET_VALIDATOR_KEY_TYPE)" --genesis-network "$(XIAN_LOCALNET_GENESIS_NETWORK)" --clean
 
 localnet-build:
 	$(LOCALNET_COMPOSE) build $(LOCALNET_BUILD_SERVICE)
@@ -743,7 +744,7 @@ localnet-status:
 	@./scripts/localnet-status.sh
 
 localnet-dex-bootstrap:
-	uv run --project "$(XIAN_PY_DIR)" --with "$(XIAN_CONTRACTING_DIR)" --python "$(XIAN_STACK_PYTHON)" python3 ./scripts/localnet-dex-bootstrap.py \
+	uv run --project "$(XIAN_PY_DIR)" --extra hybrid --with "$(XIAN_CONTRACTING_DIR)" --python "$(XIAN_STACK_PYTHON)" python3 ./scripts/localnet-dex-bootstrap.py \
 		--dex-bundle "$(XIAN_DEX_BUNDLE)" \
 		$(if $(XIAN_DEX_CONTRACTS_DIR),--dex-contracts-dir "$(XIAN_DEX_CONTRACTS_DIR)",) \
 		$(if $(XIAN_DEX_BOOTSTRAP_RPC_URL),--rpc-url "$(XIAN_DEX_BOOTSTRAP_RPC_URL)",) \

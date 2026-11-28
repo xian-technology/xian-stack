@@ -1,0 +1,13 @@
+--- a/abci/client/socket_client.go
++++ b/abci/client/socket_client.go
+@@ -18,8 +18,8 @@
+ )
+ 
+ const (
+-	reqQueueSize    = 256 // TODO make configurable
+-	flushThrottleMS = 20  // Don't wait longer than...
++	reqQueueSize    = 256                   // TODO make configurable
++	flushThrottleMS = 2 * time.Millisecond // Don't wait longer than...
+ )
+ 
+ // socketClient is the client side implementation of the Tendermint

@@ -40,6 +40,7 @@ from xian.node_setup import (  # noqa: E402
     materialize_cometbft_home,
     render_node_configs,
 )
+from xian_accounts import Ed25519Account  # noqa: E402
 
 LOCALNET_DIR = STACK_DIR / ".localnet"
 CONFIGS_DIR = STACK_DIR.parent / "xian-configs"
@@ -152,11 +153,16 @@ def node_build_config() -> dict:
     }
 
 
-def generate_node_material(index: int) -> dict:
+def generate_node_material(index: int, key_type: str = "ed25519") -> dict:
     """Generate validator key, node key, and metadata for one node."""
     node_seed = secrets.token_bytes(32)
 
-    validator_material = generate_validator_material(secrets.token_bytes(32).hex())
+    if key_type == "ed25519":
+        validator_material = generate_validator_material()
+        account = Ed25519Account(validator_material["validator_private_key_hex"])
+    else:
+        validator_material = generate_validator_material(key_type=key_type)
+        account = Ed25519Account.generate()
     node_key = build_node_key(node_seed.hex())
 
     return {
@@ -164,7 +170,8 @@ def generate_node_material(index: int) -> dict:
         "moniker": f"node-{index}",
         "validator_material": validator_material,
         "node_key": node_key,
-        "account_public_key": validator_material["validator_public_key_hex"],
+        "account_public_key": account.public_key,
+        "account_private_key": account.private_key,
     }
 
 
@@ -311,7 +318,7 @@ def build_localnet_genesis(
     ]
     genesis = build_local_network_genesis(
         chain_id=chain_id,
-        founder_private_key=nodes[0]["validator_material"]["validator_private_key_hex"],
+        founder_private_key=nodes[0]["account_private_key"],
         validators=validators,
         network=genesis_network,
         contracts_dir=CONFIGS_DIR / "contracts",
@@ -351,6 +358,7 @@ def parse_args() -> argparse.Namespace:
         default=4,
         help="Number of validator nodes (minimum 4)",
     )
+    parser.add_argument("--validator-key-type", choices=("ed25519", "ml_dsa_65"), default="ed25519")
     parser.add_argument(
         "--chain-id",
         default="xian-localnet-1",
@@ -462,7 +470,7 @@ def node_summary(node: dict, *, bds_enabled: bool) -> dict:
         "abci_container": f"xian-{node['moniker']}",
         "cometbft_container": f"xian-{node['moniker']}",
         "account_public_key": node["account_public_key"],
-        "account_private_key": node["validator_material"]["validator_private_key_hex"],
+        "account_private_key": node["account_private_key"],
         "bds_enabled": bds_enabled,
     }
 
@@ -513,7 +521,7 @@ def write_network_summary(
             )
             for n in nodes
         ],
-        "founder_key": nodes[0]["validator_material"]["validator_private_key_hex"],
+        "founder_key": nodes[0]["account_private_key"],
         "profiling": profiling,
         "localnet_profile": localnet_profile,
         "consensus": strip_prefix(consensus_summary, "consensus_"),
@@ -522,10 +530,9 @@ def write_network_summary(
         "bds": bds_summary(bds_enabled=bds_enabled, bds_node_index=bds_node_index),
         "logging": log_settings,
     }
-    (LOCALNET_DIR / "network.json").write_text(
-        json.dumps(summary, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    fd = os.open(LOCALNET_DIR / "network.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as output:
+        output.write(json.dumps(summary, indent=2) + "\n")
 
 
 def main():
@@ -536,6 +543,8 @@ def main():
 
     if args.nodes < 4:
         fail("Minimum 4 nodes required for BFT consensus")
+    if args.validator_key_type == "ml_dsa_65" and not shutil.which("xian-validator-key"):
+        fail("install xian-validator-key on PATH with scripts/build_comet_tools.py")
     prepare_localnet_dir(clean=args.clean)
 
     print(
@@ -559,7 +568,7 @@ def main():
     consensus = consensus_settings(localnet_profile)
 
     # 1. Generate key material for all nodes
-    nodes = [generate_node_material(i) for i in range(args.nodes)]
+    nodes = [generate_node_material(i, args.validator_key_type) for i in range(args.nodes)]
 
     # 2. Build genesis using the first node's key as founder
     print(f"Building genesis block (submitting {args.genesis_network} system contracts)...")

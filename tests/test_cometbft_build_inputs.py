@@ -18,6 +18,7 @@ def upstream_manifest(tmp_path):
     data = release_manifest.load_manifest(ROOT / "release-manifest.json")
     for field in ("cometbft_patch_path", "cometbft_patch_sha256", "cometbft_history_revision"):
         data["build"].pop(field, None)
+    data["build"].pop("cometbft_abci_flush_patch_sha256", None)
     path = tmp_path / "release-manifest.json"
     path.write_text(json.dumps(data))
     return path, data
@@ -29,7 +30,7 @@ def upstream_manifest(tmp_path):
 def test_custom_comet_build_inputs_are_rejected(upstream_manifest, field):
     _, data = upstream_manifest
     data["build"][field] = "unreviewed"
-    with pytest.raises(SystemExit, match="unmodified upstream"):
+    with pytest.raises(SystemExit, match="Unsupported CometBFT"):
         release_manifest.validate_manifest(data)
 
 
@@ -57,6 +58,9 @@ def test_release_exports_only_upstream_inputs(upstream_manifest, tmp_path):
     for key in ("cometbft_source_commit", "cometbft_source_url", "cometbft_source_sha256"):
         assert values[key] == data["build"][key]
     assert not any("patch" in key or "history" in key for key in values)
+    assert (
+        release_manifest.cometbft_build_id(data["build"]) == data["build"]["cometbft_source_commit"]
+    )
 
 
 def test_reproducible_build_passes_upstream_pins_only(upstream_manifest, tmp_path, monkeypatch):
@@ -77,6 +81,7 @@ def test_reproducible_build_passes_upstream_pins_only(upstream_manifest, tmp_pat
     assert len(observed) == 1
     for name in ("cometbft_source_commit", "cometbft_source_url", "cometbft_source_sha256"):
         assert f"{name.upper()}={data['build'][name]}" in observed[0]
+    assert "COMETBFT_ABCI_FLUSH_PATCH_SHA256=" in observed[0]
     assert not any("COMETBFT_PATCH" in item or "COMETBFT_HISTORY" in item for item in observed[0])
 
 
@@ -126,3 +131,97 @@ def test_release_schema_requires_integer_revision_one(upstream_manifest, version
     data["schema_version"] = version
     with pytest.raises(SystemExit, match="schema_version"):
         release_manifest.validate_manifest(data)
+
+
+def test_integrated_image_contains_validator_helper_from_same_comet_source():
+    dockerfile = (ROOT / "docker/xian-node.Dockerfile").read_text()
+    assert "COPY docker/validator-key /tmp/validator-key" in dockerfile
+    assert "-o /out/xian-validator-key /tmp/validator-key/main.go" in dockerfile
+    assert "COPY --from=cometbft-builder /out/xian-validator-key /usr/local/bin/" in dockerfile
+
+
+def test_native_tools_use_the_verified_release_source_and_receipt_helper(tmp_path, monkeypatch):
+    import build_comet_tools as builder
+
+    binary_dir = tmp_path / "bin"
+    calls = []
+    monkeypatch.setattr(builder, "urlretrieve", lambda url, path: path.write_bytes(b"archive"))
+
+    def record(command, *, check, **kwargs):
+        calls.append((list(map(str, command)), kwargs))
+        if "prepare-cometbft-source.sh" in str(command[0]):
+            Path(command[2]).mkdir()
+
+    monkeypatch.setattr(builder.subprocess, "run", record)
+    builder.build(binary_dir)
+    build = release_manifest.load_manifest(ROOT / "release-manifest.json")["build"]
+    assert calls[0][1]["env"]["COMETBFT_SOURCE_SHA256"] == build["cometbft_source_sha256"]
+    assert calls[1][0][-1] == "./cmd/cometbft"
+    assert (
+        calls[0][1]["env"]["COMETBFT_ABCI_FLUSH_PATCH_SHA256"]
+        == build["cometbft_abci_flush_patch_sha256"]
+    )
+    assert release_manifest.cometbft_build_id(build) in " ".join(calls[1][0])
+    assert calls[-1][0][-1].endswith("docker/validator-key/main.go")
+    assert calls[1][1]["cwd"] == calls[-1][1]["cwd"]
+
+
+def test_current_manifest_binds_the_reviewed_timer_patch_bytes():
+    import hashlib
+
+    data = release_manifest.load_manifest(ROOT / "release-manifest.json")
+    patch = ROOT / "docker/cometbft-abci-flush-2ms.patch"
+    digest = hashlib.sha256(patch.read_bytes()).hexdigest()
+    assert data["build"]["cometbft_abci_flush_patch_sha256"] == digest
+    assert digest in (ROOT / "docker/xian-node.Dockerfile").read_text()
+    assert release_manifest.cometbft_build_id(data["build"]) == (
+        data["build"]["cometbft_source_commit"] + ".xian." + digest
+    )
+
+
+@pytest.mark.parametrize("value", ["", None, "0" * 64, "abc"])
+def test_timer_patch_must_be_the_reviewed_digest(upstream_manifest, value):
+    _, data = upstream_manifest
+    data["build"]["cometbft_abci_flush_patch_sha256"] = value
+    with pytest.raises(SystemExit, match="patch"):
+        release_manifest.validate_manifest(data)
+
+
+def test_timer_patch_requires_exact_base_archive_and_commit():
+    data = release_manifest.load_manifest(ROOT / "release-manifest.json")
+    data["build"]["cometbft_source_sha256"] = "0" * 64
+    with pytest.raises(SystemExit, match="archive"):
+        release_manifest.validate_manifest(data)
+
+
+def test_timer_patch_rejects_a_different_source_revision():
+    data = release_manifest.load_manifest(ROOT / "release-manifest.json")
+    build = data["build"]
+    build["cometbft_source_commit"] = "1" * 40
+    build["cometbft_source_url"] = (
+        "https://codeload.github.com/cometbft/cometbft/tar.gz/" + build["cometbft_source_commit"]
+    )
+    with pytest.raises(SystemExit, match="archive"):
+        release_manifest.validate_manifest(data)
+
+
+def test_host_tools_use_stock_inputs_for_a_historical_manifest(
+    upstream_manifest, tmp_path, monkeypatch
+):
+    import build_comet_tools as builder
+
+    path, data = upstream_manifest
+    calls = []
+    monkeypatch.setenv("COMETBFT_ABCI_FLUSH_PATCH_SHA256", "unrelated")
+    monkeypatch.setattr(
+        builder, "urlretrieve", lambda url, archive: archive.write_bytes(b"archive")
+    )
+
+    def capture(command, **kwargs):
+        calls.append((list(map(str, command)), kwargs))
+
+    monkeypatch.setattr(builder.subprocess, "run", capture)
+    builder.build(tmp_path / "tools", manifest_path=path)
+    assert calls[0][1]["env"]["COMETBFT_ABCI_FLUSH_PATCH_SHA256"] == ""
+    expected = data["build"]["cometbft_source_commit"]
+    assert any(arg.endswith("=" + expected) for arg in calls[1][0])

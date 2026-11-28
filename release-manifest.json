@@ -3,19 +3,19 @@
   "components": {
     "xian-abci": {
       "repository": "xian-technology/xian-abci",
-      "ref": "b4bf474cf6dfa2209d661e061b45f2437a85fe9b"
+      "ref": "02cd379d2fe3ab5444625ca20ca7ff4576354710"
     },
     "xian-configs": {
       "repository": "xian-technology/xian-configs",
-      "ref": "6af96f0af74ec6e1a0fb140f983251f0d79996c2"
+      "ref": "12b364d36c7a200e37a4ab5e07b67b9c75bb5349"
     },
     "xian-contracting": {
       "repository": "xian-technology/xian-contracting",
-      "ref": "f75be56cca443b31d3f13f50ec4f1dbeebaa6f3a"
+      "ref": "15dc52f1ce07fb223e23cc89dbb6da61fd3bb07f"
     },
     "xian-py": {
       "repository": "xian-technology/xian-py",
-      "ref": "b47d4266cbd5f04d1787429fe56a11ee5ab51ba8"
+      "ref": "2d47ceee4f4542bc6b44a97ef56c6943aa10581a"
     }
   },
   "build": {
@@ -36,7 +36,8 @@
     "s6_overlay_noarch_sha256": "b720f9d9340efc8bb07528b9743813c836e4b02f8693d90241f047998b4c53cf",
     "s6_overlay_x86_64_sha256": "a93f02882c6ed46b21e7adb5c0add86154f01236c93cd82c7d682722e8840563",
     "s6_overlay_aarch64_sha256": "0952056ff913482163cc30e35b2e944b507ba1025d78f5becbb89367bf344581",
-    "cometbft_source_commit": "0880b4d378f347ab16e54ec677ff50d803f37d62"
+    "cometbft_source_commit": "0880b4d378f347ab16e54ec677ff50d803f37d62",
+    "cometbft_abci_flush_patch_sha256": "cd1b4d4fc38d108ad57e557cb9d15a0cdce044c2c2c21324166dee39e2cc8d00"
   },
   "images": {
     "integrated": "xian-node"

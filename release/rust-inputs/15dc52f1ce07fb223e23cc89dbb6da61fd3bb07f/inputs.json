@@ -1,0 +1,11 @@
+{
+  "contracting_ref": "15dc52f1ce07fb223e23cc89dbb6da61fd3bb07f",
+  "sha256": {
+    "xian-compiler-core": "a01d111480de417421fca539e3d94ef94d6710eb906d91544da2e960be600ef3",
+    "xian-vm-core": "2e1ec68ba8f00b8611c3ef9d7d179d70e8d259472e4f2e415ad0e5a791f9cb46",
+    "xian-zk": "67d98ce29e5fefabdfd6d4ae26db236cf0977e1b0f66567d2d675ae2a4f1c125"
+  },
+  "provenance": {
+    "method": "Candidate wheel-root Cargo.lock files retained from the tested macOS arm64 builds. Cargo 1.100.0 verified all three with offline, locked metadata against this clean contracting revision."
+  }
+}
