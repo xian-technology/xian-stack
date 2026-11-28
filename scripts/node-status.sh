@@ -75,9 +75,11 @@ PY
 
 runtime_processes_raw="[]"
 node_id=""
+cometbft_binary_version=""
 
 if "${compose_cmd[@]}" exec -T abci /bin/bash -lc "true" >/dev/null 2>&1; then
   runtime_processes_raw="$(inspect_runtime_processes abci)"
+  cometbft_binary_version="$("${compose_cmd[@]}" exec -T abci cometbft version 2>/dev/null)" || cometbft_binary_version=""
   if node_id="$("${compose_cmd[@]}" exec -T abci cometbft show-node-id 2>/dev/null | tail -n 1)"; then
     node_id="${node_id//$'\r'/}"
   else
@@ -85,7 +87,7 @@ if "${compose_cmd[@]}" exec -T abci /bin/bash -lc "true" >/dev/null 2>&1; then
   fi
 fi
 
-python3 - "${compose_status_raw}" "${runtime_processes_raw}" "${bds_enabled}" "${node_id}" "${runtime_status_known}" "${required_processes[@]}" <<'PY'
+python3 - "${compose_status_raw}" "${runtime_processes_raw}" "${bds_enabled}" "${node_id}" "${runtime_status_known}" "${cometbft_binary_version}" "${required_processes[@]}" <<'PY'
 import json
 import sys
 
@@ -127,7 +129,8 @@ runtime_processes = parse_json_stream(sys.argv[2])
 bds_enabled = sys.argv[3] in {"1", "true"}
 node_id = sys.argv[4] or None
 runtime_status_known = sys.argv[5] == "1"
-required_processes = sys.argv[6:]
+cometbft_binary_version = sys.argv[6].strip() or None
+required_processes = sys.argv[7:]
 
 runtime_containers = ["abci"]
 
@@ -157,6 +160,7 @@ result = {
     "required_processes_online": required_processes_online,
     "backend_running": runtime_status_known and runtime_services_running and required_processes_online,
     "node_id": node_id,
+    "cometbft_binary_version": cometbft_binary_version,
 }
 print(json.dumps(result, indent=2))
 PY

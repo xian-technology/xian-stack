@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-
 OVERLAY = Path(__file__).resolve().parents[1] / "docker/s6-overlay"
 
 
