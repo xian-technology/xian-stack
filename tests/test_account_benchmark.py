@@ -1,21 +1,25 @@
 import base64
+import binascii
 import sys
 from hashlib import sha256
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[1] / "scripts"))
 
 
 def test_match_receipts_to_exact_submitted_bytes():
     from account_benchmark import committed_ids
 
+    assert committed_ids({"block": {"data": {"txs": None}}}, {"txs_results": None}) == []
     raw = b"616263"
     block = {"block": {"data": {"txs": [base64.b64encode(raw).decode()]}}}
     assert committed_ids(block, {"txs_results": [{"code": 0}]}) == [
         (sha256(raw).hexdigest().upper(), 0)
     ]
+    with pytest.raises(binascii.Error):
+        committed_ids({"block": {"data": {"txs": ["!!AAAA"]}}}, {"txs_results": [{"code": 0}]})
     with pytest.raises(ValueError, match="receipt count"):
         committed_ids(block, {"txs_results": []})
 

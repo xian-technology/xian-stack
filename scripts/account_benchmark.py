@@ -26,7 +26,7 @@ def committed_ids(block, results):
         raise ValueError("receipt count differs from block transaction count")
     return [
         (hashlib.sha256(base64.b64decode(tx, validate=True)).hexdigest().upper(), int(r["code"]))
-        for tx, r in zip(txs, receipts, strict=True)
+        for tx, r in zip(txs, receipts)
     ]
 
 
