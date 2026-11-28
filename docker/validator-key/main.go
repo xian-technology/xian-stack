@@ -37,6 +37,27 @@ func expand(in io.Reader, out io.Writer) error {
 	return err
 }
 
+// FilePV loading derives the address and public key from the private key.
+// Check that all three operator-supplied fields describe the same signer.
+func readKey(in io.Reader) (privval.FilePVKey, error) {
+	var key privval.FilePVKey
+	const maxKeyFile = 32 * 1024
+	data, err := io.ReadAll(io.LimitReader(in, maxKeyFile+1))
+	if err != nil {
+		return key, err
+	}
+	if len(data) > maxKeyFile {
+		return key, errors.New("validator key JSON too large")
+	}
+	if err = cmtjson.Unmarshal(data, &key); err != nil {
+		return key, errors.New("invalid CometBFT FilePV key JSON")
+	}
+	if key.PrivKey == nil || key.PubKey == nil || key.PrivKey.Type() != mldsa65.KeyType || !key.PrivKey.PubKey().Equals(key.PubKey) || !bytes.Equal(key.PubKey.Address(), key.Address) {
+		return key, errors.New("inconsistent ML-DSA-65 FilePV key")
+	}
+	return key, nil
+}
+
 // prove accepts only the validator contract's enrollment transcript. Never
 // expose a general message-signing command for a CometBFT consensus key.
 func prove(in io.Reader, out io.Writer, chain, member string) error {
@@ -44,20 +65,9 @@ func prove(in io.Reader, out io.Writer, chain, member string) error {
 	if err != nil || len(rawMember) != 32 || hex.EncodeToString(rawMember) != member || len(chain) == 0 || len(chain) > 50 {
 		return errors.New("expected a CometBFT chain ID and a canonical Xian member address")
 	}
-	const maxKeyFile = 32 * 1024
-	data, err := io.ReadAll(io.LimitReader(in, maxKeyFile+1))
+	key, err := readKey(in)
 	if err != nil {
 		return err
-	}
-	if len(data) > maxKeyFile {
-		return errors.New("validator key JSON too large")
-	}
-	var key privval.FilePVKey
-	if err = cmtjson.Unmarshal(data, &key); err != nil {
-		return errors.New("invalid CometBFT FilePV key JSON")
-	}
-	if key.PrivKey == nil || key.PubKey == nil || key.PrivKey.Type() != mldsa65.KeyType || !key.PrivKey.PubKey().Equals(key.PubKey) || !bytes.Equal(key.PubKey.Address(), key.Address) {
-		return errors.New("inconsistent ML-DSA-65 FilePV key")
 	}
 	transcript := strings.Join([]string{"xian-validator-key-v1", chain, member, hex.EncodeToString(key.PubKey.Bytes())}, "\n")
 	sig, err := key.PrivKey.Sign([]byte(transcript))
@@ -73,10 +83,12 @@ func main() {
 	switch {
 	case len(os.Args) == 1:
 		err = expand(os.Stdin, os.Stdout)
+	case len(os.Args) == 2 && os.Args[1] == "check":
+		_, err = readKey(os.Stdin)
 	case len(os.Args) == 4 && os.Args[1] == "prove":
 		err = prove(os.Stdin, os.Stdout, os.Args[2], os.Args[3])
 	default:
-		err = errors.New("usage: xian-validator-key [prove CHAIN_ID MEMBER]")
+		err = errors.New("usage: xian-validator-key [check | prove CHAIN_ID MEMBER]")
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

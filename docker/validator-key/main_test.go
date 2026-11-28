@@ -59,3 +59,18 @@ func TestProofBindsChainMemberAndConsensusKey(t *testing.T) {
 		t.Fatal("proof accepted on different chain")
 	}
 }
+
+func TestRefuseFalseFilePVAddress(t *testing.T) {
+	var file bytes.Buffer
+	if err := expand(bytes.NewReader(make([]byte, 32)), &file); err != nil {
+		t.Fatal(err)
+	}
+	var key privval.FilePVKey
+	if err := cmtjson.Unmarshal(file.Bytes(), &key); err != nil {
+		t.Fatal(err)
+	}
+	data := bytes.Replace(file.Bytes(), []byte(key.Address.String()), []byte(strings.Repeat("AB", 20)), 1)
+	if _, err := readKey(bytes.NewReader(data)); err == nil {
+		t.Fatal("accepted inconsistent FilePV")
+	}
+}
