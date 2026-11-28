@@ -19,28 +19,37 @@ jobs:
         with:
           path: xian-stack
 
+      - name: Read the pinned release inputs
+        id: release-inputs
+        working-directory: xian-stack
+        run: python3 scripts/release_manifest.py github-output --github-output "$GITHUB_OUTPUT"
+
       - name: Check out xian-abci
         uses: actions/checkout@v7
         with:
           repository: xian-technology/xian-abci
+          ref: ${{ steps.release-inputs.outputs.xian_abci_ref }}
           path: xian-abci
 
       - name: Check out xian-contracting
         uses: actions/checkout@v7
         with:
           repository: xian-technology/xian-contracting
+          ref: ${{ steps.release-inputs.outputs.xian_contracting_ref }}
           path: xian-contracting
 
       - name: Check out xian-py
         uses: actions/checkout@v7
         with:
           repository: xian-technology/xian-py
+          ref: ${{ steps.release-inputs.outputs.xian_py_ref }}
           path: xian-py
 
       - name: Check out xian-configs
         uses: actions/checkout@v7
         with:
           repository: xian-technology/xian-configs
+          ref: ${{ steps.release-inputs.outputs.xian_configs_ref }}
           path: xian-configs
 
       - name: Check out xian-cli
@@ -82,6 +91,7 @@ jobs:
           path: xian-dex-automation
 
       - name: Use matching dependency branches when available
+        if: (github.head_ref || github.ref_name) != github.event.repository.default_branch && github.ref_type != 'tag'
         shell: bash
         run: |
           set -euo pipefail
@@ -154,28 +164,37 @@ jobs:
         with:
           path: xian-stack
 
+      - name: Read the pinned release inputs
+        id: release-inputs
+        working-directory: xian-stack
+        run: python3 scripts/release_manifest.py github-output --github-output "$GITHUB_OUTPUT"
+
       - name: Check out xian-abci
         uses: actions/checkout@v7
         with:
           repository: xian-technology/xian-abci
+          ref: ${{ steps.release-inputs.outputs.xian_abci_ref }}
           path: xian-abci
 
       - name: Check out xian-contracting
         uses: actions/checkout@v7
         with:
           repository: xian-technology/xian-contracting
+          ref: ${{ steps.release-inputs.outputs.xian_contracting_ref }}
           path: xian-contracting
 
       - name: Check out xian-py
         uses: actions/checkout@v7
         with:
           repository: xian-technology/xian-py
+          ref: ${{ steps.release-inputs.outputs.xian_py_ref }}
           path: xian-py
 
       - name: Check out xian-configs
         uses: actions/checkout@v7
         with:
           repository: xian-technology/xian-configs
+          ref: ${{ steps.release-inputs.outputs.xian_configs_ref }}
           path: xian-configs
 
       - name: Check out xian-cli
@@ -185,6 +204,7 @@ jobs:
           path: xian-cli
 
       - name: Use matching dependency branches when available
+        if: (github.head_ref || github.ref_name) != github.event.repository.default_branch && github.ref_type != 'tag'
         shell: bash
         run: |
           set -euo pipefail
