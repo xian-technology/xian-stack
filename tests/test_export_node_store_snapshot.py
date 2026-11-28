@@ -170,7 +170,10 @@ def test_archive_limits_stop_writing_before_oversized_output(tmp_path, field, ma
         assert (tmp_path / "store.tar.gz").stat().st_size <= maximum
 
 
-def test_export_signs_canonical_v2_and_verifies_real_app_checkpoint(tmp_path, monkeypatch):
+@pytest.mark.parametrize("version", [2, 3])
+def test_export_signs_canonical_manifest_and_verifies_real_app_checkpoint(
+    tmp_path, monkeypatch, version
+):
     """Real LMDB/root/signature path; native parsing has independent Go fixtures."""
     import contextlib
     import importlib.util
@@ -197,8 +200,13 @@ def test_export_signs_canonical_v2_and_verifies_real_app_checkpoint(tmp_path, mo
 
     monkeypatch.setattr(exporter, "native_lease", lease)
     key = tmp_path / "publisher.key"
-    key.write_text("17" * 32)
-    key.chmod(0o600)
+    if version == 3:
+        from xian.snapshot_attestation import generate_publisher_key
+
+        generate_publisher_key(key)
+    else:
+        key.write_text("17" * 32)
+        key.chmod(0o600)
     work = tmp_path / "work"
     work.mkdir()
     archive = tmp_path / "published.tar.gz"
@@ -214,6 +222,7 @@ def test_export_signs_canonical_v2_and_verifies_real_app_checkpoint(tmp_path, mo
     )
     result = exporter.export_snapshot(args)
     manifest = json.loads(document.read_text())
+    assert manifest["manifest_version"] == version
     assert result["manifest"] == manifest
     assert manifest["height"] == 123 and manifest["app_hash"] == native["app_hash"]
     assert manifest["snapshot_sha256"] == exporter.sha256_file(archive)

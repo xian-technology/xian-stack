@@ -310,18 +310,6 @@ def source_genesis(home: Path) -> Path:
     return (home / path).resolve(strict=True)
 
 
-def signing_wallet(key_file: Path):
-    from xian_py.wallet import Wallet
-
-    if key_file.stat().st_mode & 0o077:
-        raise ValueError("signing key file must be private (mode 0600)")
-    with key_file.open() as stream:
-        key = stream.read(257).strip()
-    if len(key) != 64:
-        raise ValueError("signing key file must contain one 32-byte hexadecimal private key")
-    return Wallet(private_key=key)
-
-
 def require_output_paths(args) -> None:
     if args.offline is not True:
         raise ValueError("snapshot export requires explicit offline acknowledgement")
@@ -334,11 +322,12 @@ def require_output_paths(args) -> None:
 
 def export_inputs(args):
     from xian.full_node_store import FullNodeStoreLimits
+    from xian.snapshot_attestation import load_publisher_key
     from xian.snapshot_restore_status import validate_snapshot_restore_complete
 
     require_output_paths(args)
     validate_snapshot_restore_complete(args.home)
-    wallet = signing_wallet(args.signing_key_file)
+    wallet = load_publisher_key(args.signing_key_file)
     limits = FullNodeStoreLimits()
     files = store_files(args.home, aliases=getattr(args, "source_home_alias", []))
     if len(files) > limits.max_members:
@@ -375,9 +364,10 @@ def signed_manifest(checkpoint: dict, sizes: dict, archive: Path, wallet, url: s
         full_node_store_manifest_payload,
         verify_full_node_store_manifest,
     )
+    from xian.snapshot_attestation import is_pq_pin
 
     manifest = {
-        "manifest_version": 2,
+        "manifest_version": 3 if is_pq_pin(wallet.public_key) else 2,
         "snapshot_kind": "full_node_store",
         **checkpoint,
         **sizes,
@@ -385,7 +375,7 @@ def signed_manifest(checkpoint: dict, sizes: dict, archive: Path, wallet, url: s
         "snapshot_sha256": sha256_file(archive),
         "signing_public_key": wallet.public_key,
     }
-    manifest["signature"] = wallet.sign_msg(full_node_store_manifest_payload(manifest))
+    manifest["signature"] = wallet.sign_message(full_node_store_manifest_payload(manifest))
     verify_full_node_store_manifest(
         manifest,
         trusted_manifest_public_keys=[wallet.public_key],
@@ -395,7 +385,11 @@ def signed_manifest(checkpoint: dict, sizes: dict, archive: Path, wallet, url: s
 
 
 def export_snapshot(args) -> dict:
-    from xian.full_node_store import verify_full_node_store_checkpoint
+    from xian.full_node_store import (
+        requires_pq_snapshot_publisher,
+        verify_full_node_store_checkpoint,
+    )
+    from xian.snapshot_attestation import is_pq_pin
 
     wallet, limits, files = export_inputs(args)
     with tempfile.TemporaryDirectory(prefix="store-", dir=args.work) as workspace:
@@ -405,6 +399,10 @@ def export_snapshot(args) -> dict:
         checkpoint, native = copy_stopped_store(
             args.home, staged, files, aliases=getattr(args, "source_home_alias", [])
         )
+        if not is_pq_pin(wallet.public_key) and requires_pq_snapshot_publisher(
+            args.home, store_home=staged
+        ):
+            raise ValueError("this checkpoint requires an ML-DSA-65 snapshot publisher")
         archive = root / "store.tar.gz"
         sizes = write_archive(staged, files, archive, limits)
         manifest = signed_manifest(checkpoint, sizes, archive, wallet, args.snapshot_url)
