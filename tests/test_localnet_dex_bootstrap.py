@@ -496,7 +496,14 @@ def _validator_key_file(tmp_path, seed: bytes) -> Path:
 
     path = tmp_path / "priv_validator_key.json"
     path.write_text(
-        json.dumps({"priv_key": {"value": base64.b64encode(seed + b"\x00" * 32).decode()}})
+        json.dumps(
+            {
+                "priv_key": {
+                    "type": "tendermint/PrivKeyEd25519",
+                    "value": base64.b64encode(seed + b"\x00" * 32).decode(),
+                }
+            }
+        )
     )
     return path
 
@@ -534,3 +541,30 @@ def test_the_validator_key_is_the_last_resort_and_its_absence_is_refused(
 
     with pytest.raises(bootstrap.DexBootstrapError, match="pass --deployer-key-file"):
         bootstrap.resolve_deployer_private_key(args=_key_args(), network=None)
+
+
+def test_pq_validator_is_never_used_as_a_deployer(tmp_path):
+    import base64
+    import json
+
+    path = tmp_path / "priv_validator_key.json"
+    path.write_text(
+        json.dumps(
+            {
+                "priv_key": {
+                    "type": "tendermint/PrivKeyMLDSA65",
+                    "value": base64.b64encode(bytes(4032)).decode(),
+                }
+            }
+        )
+    )
+    with pytest.raises(bootstrap.DexBootstrapError, match="deployer"):
+        bootstrap.private_key_from_validator_key(path)
+
+
+def test_hybrid_deployer_rejects_explicit_legacy_file(monkeypatch, tmp_path):
+    monkeypatch.setenv("XIAN_ACTIVE_BACKUP_FILE", str(tmp_path / "active.json"))
+    with pytest.raises(bootstrap.DexBootstrapError, match="exactly one"):
+        bootstrap.resolve_deployer_wallet(
+            args=_key_args(deployer_key_file=tmp_path / "legacy"), network=None
+        )

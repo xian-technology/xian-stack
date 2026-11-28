@@ -214,7 +214,7 @@ The manifest pins:
 - the output image names
 
 The Python runtime dependency set for the node image is exported from
-`xian-abci/uv.lock` into `docker/python-runtime-requirements.txt`. Regenerate
+`xian-stack/uv.lock`, the shared resolution for ABCI, the VM and the signing SDK, into `docker/python-runtime-requirements.txt`. Regenerate
 that file with:
 
 ```bash

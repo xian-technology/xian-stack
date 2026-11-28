@@ -126,3 +126,32 @@ def test_release_schema_requires_integer_revision_one(upstream_manifest, version
     data["schema_version"] = version
     with pytest.raises(SystemExit, match="schema_version"):
         release_manifest.validate_manifest(data)
+
+
+def test_integrated_image_contains_validator_helper_from_same_comet_source():
+    dockerfile = (ROOT / "docker/xian-node.Dockerfile").read_text()
+    assert "COPY docker/validator-key /tmp/validator-key" in dockerfile
+    assert "-o /out/xian-validator-key /tmp/validator-key/main.go" in dockerfile
+    assert "COPY --from=cometbft-builder /out/xian-validator-key /usr/local/bin/" in dockerfile
+
+
+def test_native_tools_use_the_verified_release_source_and_receipt_helper(tmp_path, monkeypatch):
+    import build_comet_tools as builder
+
+    binary_dir = tmp_path / "bin"
+    calls = []
+    monkeypatch.setattr(builder, "urlretrieve", lambda url, path: path.write_bytes(b"archive"))
+
+    def record(command, *, check, **kwargs):
+        calls.append((list(map(str, command)), kwargs))
+        if "prepare-cometbft-source.sh" in str(command[0]):
+            Path(command[2]).mkdir()
+
+    monkeypatch.setattr(builder.subprocess, "run", record)
+    builder.build(binary_dir)
+    build = release_manifest.load_manifest(ROOT / "release-manifest.json")["build"]
+    assert calls[0][1]["env"]["COMETBFT_SOURCE_SHA256"] == build["cometbft_source_sha256"]
+    assert calls[1][0][-1] == "./cmd/cometbft"
+    assert build["cometbft_source_commit"] in " ".join(calls[1][0])
+    assert calls[-1][0][-1].endswith("docker/validator-key/main.go")
+    assert calls[1][1]["cwd"] == calls[-1][1]["cwd"]

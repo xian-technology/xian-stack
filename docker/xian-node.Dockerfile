@@ -45,6 +45,7 @@ RUN wget -O /tmp/cometbft.tar.gz "${COMETBFT_SOURCE_URL}" \
     && rm -f /tmp/cometbft.tar.gz
 
 COPY docker/node-store-inspect /tmp/node-store-inspect
+COPY docker/validator-key /tmp/validator-key
 
 WORKDIR /tmp/cometbft-src
 RUN --mount=type=cache,target=/go/pkg/mod \
@@ -58,6 +59,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     && GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" GOMAXPROCS=2 \
     go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" \
     -p 2 -o /out/xian-node-store-inspect /tmp/node-store-inspect/main.go \
+    && GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" GOMAXPROCS=2 \
+    go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" \
+    -p 2 -o /out/xian-validator-key /tmp/validator-key/main.go \
     && cp xian-cometbft-provenance.json /out/cometbft-provenance.json
 
 FROM ${RUST_IMAGE} AS rust-toolchain
@@ -163,6 +167,7 @@ COPY --from=xian-configs templates /opt/xian-configs/templates
 COPY --from=python-wheel-builder /tmp/wheels /tmp/wheels
 COPY --from=python-wheel-builder /tmp/build/python-runtime-requirements.txt /tmp/python-runtime-requirements.txt
 COPY --from=cometbft-builder /out/cometbft /usr/local/bin/cometbft
+COPY --from=cometbft-builder /out/xian-validator-key /usr/local/bin/xian-validator-key
 COPY --from=cometbft-builder /out/xian-node-store-inspect /usr/local/bin/xian-node-store-inspect
 COPY --chmod=0755 scripts/node_store_runtime_guard.py /usr/local/bin/xian-node-store-check-stopped
 COPY --from=cometbft-builder /out/cometbft-provenance.json /usr/local/share/xian/cometbft-provenance.json

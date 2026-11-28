@@ -6,11 +6,14 @@ import asyncio
 import json
 import tempfile
 import tomllib
+from collections import OrderedDict
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.request import urlopen
 
 from abci import __version__
+from contracting.storage.driver import Driver
 from loguru import logger
 from nacl.signing import SigningKey
 from tendermint.abci.types_pb2 import RequestPrepareProposal, RequestProcessProposal
@@ -36,11 +39,21 @@ def chain_fee_policy(home: Path) -> TxFeePolicy:
 
 async def probe(chain_id: str, expected_version: str) -> dict:
     require(__version__ == expected_version, "unexpected installed application version")
+    # These legacy-wire compatibility cases use disposable account state. Never
+    # open a running node's LMDB or sign against an operator's accounts.
+    with tempfile.TemporaryDirectory() as tmp, closing(Driver(Path(tmp))) as driver:
+        return await proposal_cases(chain_id, driver)
+
+
+async def proposal_cases(chain_id, driver):
     home = Path.home() / ".cometbft"
     config = tomllib.loads((home / "config/xian.toml").read_text())
     cache_factory = getattr(tx_utils, "create_transaction_admission_cache", None)
     app = SimpleNamespace(
         chain_id=chain_id,
+        client=SimpleNamespace(raw_driver=driver),
+        account_proof_cache=OrderedDict(),
+        strict_accounts=False,
         max_tx_bytes=config.get("max_tx_bytes", 4 * 1024 * 1024),
         tx_fee_policy=chain_fee_policy(home),
         nonce_storage=SimpleNamespace(get_nonce=lambda _sender: None),

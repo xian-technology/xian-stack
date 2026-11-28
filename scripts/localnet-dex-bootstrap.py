@@ -73,9 +73,11 @@ def private_key_from_validator_key(path: Path) -> str | None:
     value = payload.get("priv_key", {}).get("value")
     if not isinstance(value, str) or not value:
         return None
-    raw = base64.b64decode(value)
-    if len(raw) < 32:
-        raise DexBootstrapError(f"validator key at {path} is too short")
+    if payload["priv_key"].get("type") != "tendermint/PrivKeyEd25519":
+        raise DexBootstrapError("provide a separate deployer key for this validator type")
+    raw = base64.b64decode(value, validate=True)
+    if len(raw) != 64:
+        raise DexBootstrapError(f"expected a 64-byte Ed25519 validator key at {path}")
     return raw[:32].hex()
 
 
@@ -115,6 +117,21 @@ def resolve_deployer_private_key(
         "XIAN_DEX_DEPLOYER_PRIVATE_KEY, or run against a local stack with "
         f"{args.validator_key_path}"
     )
+
+
+def resolve_deployer_wallet(*, args, network):
+    backup = os.environ.get("XIAN_ACTIVE_BACKUP_FILE")
+    if backup:
+        from xian_py.signers import load_signing_wallet
+
+        if args.deployer_key_file or os.environ.get("XIAN_DEX_DEPLOYER_PRIVATE_KEY"):
+            raise DexBootstrapError("choose exactly one deployer key or active backup")
+        return load_signing_wallet(
+            active_backup_file=backup,
+            backup_password=os.environ.get("XIAN_BACKUP_PASSWORD"),
+            chain_id=args.chain_id,
+        )
+    return Wallet(private_key=resolve_deployer_private_key(args=args, network=network))
 
 
 def fetch_json(url: str, *, timeout: float) -> dict[str, Any]:
@@ -690,7 +707,7 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
     wait_for_rpc_ready(rpc_url, timeout_seconds=args.rpc_timeout_seconds)
 
     source_bundle = load_dex_contract_sources(args)
-    deployer_wallet = Wallet(private_key=resolve_deployer_private_key(args=args, network=network))
+    deployer_wallet = resolve_deployer_wallet(args=args, network=network)
     deployer = deployer_wallet.public_key
 
     chain_id = args.chain_id or (None if args.rpc_url else (network or {}).get("chain_id"))
