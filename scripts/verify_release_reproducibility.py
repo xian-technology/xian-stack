@@ -260,6 +260,8 @@ def build_platform_archive(
         "--build-arg",
         f"COMETBFT_SOURCE_COMMIT={build['cometbft_source_commit']}",
         "--build-arg",
+        f"COMETBFT_ABCI_FLUSH_PATCH_SHA256={build.get('cometbft_abci_flush_patch_sha256', '')}",
+        "--build-arg",
         f"S6_OVERLAY_VERSION={build['s6_overlay_version']}",
         "--build-arg",
         f"S6_OVERLAY_NOARCH_SHA256={build['s6_overlay_noarch_sha256']}",

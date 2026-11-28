@@ -1,12 +1,14 @@
 # Paid account and validator benchmarks
 
 Run from the matching sibling checkouts. Use Go 1.25 or later, Python 3.14,
-`uv`, `bash`, `sha256sum` and `tar` on the host. The builder fetches the
+`uv`, `bash`, `sha256sum`, `patch` and `tar` on the host. The builder fetches the
 CometBFT archive named in the release manifest and verifies its SHA256 before
-compiling the node and validator key tool. Both tools in the integrated image
-come from that same source tree. The upstream v0.40.0 archive still reports
-a CLI version starting with `0.39.0`. The benchmark requires the pinned commit
-suffix and records the binary SHA256.
+compiling the node and validator key tool. It also verifies and applies the
+2 ms ABCI socket flush patch specified in the release manifest. The benchmark
+requires the exact upstream commit and patch identity and records the binary
+SHA256. Historical stock manifests require the upstream commit alone. Use
+`scripts/build_comet_tools.py --manifest PATH --output DIR` for a specific
+release.
 
 ```sh
 uv sync --locked --group dev
@@ -27,7 +29,9 @@ compact hybrid spends and ML-DSA-65 votes. Keys in the home directories
 are disposable test credentials. Share `report.json` alone.
 
 Run the stock node's synced environment with the same script, Comet binary
-and inputs, and pass `--workspace /path/to/stock/siblings`,
+and inputs when the manifests agree on the consensus build. To compare
+releases with different Comet identities, supply each arm's matching binary.
+Pass `--workspace /path/to/stock/siblings`,
 `--accounts legacy --validators ed25519`. Use a clean checkout of each
 component. On the candidate, `--accounts legacy --validators ml_dsa_65`
 measures the validator change on a legacy transfer workload.

@@ -7,13 +7,13 @@ import tempfile
 from pathlib import Path
 from urllib.request import urlretrieve
 
-from release_manifest import load_manifest, validate_manifest
+from release_manifest import cometbft_build_id, load_manifest, validate_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def build(directory):
-    manifest = load_manifest(ROOT / "release-manifest.json")
+def build(directory, *, manifest_path=ROOT / "release-manifest.json"):
+    manifest = load_manifest(manifest_path)
     validate_manifest(manifest)
     settings = manifest["build"]
     directory = directory.resolve()
@@ -25,6 +25,7 @@ def build(directory):
         subprocess.run(
             [ROOT / "docker/prepare-cometbft-source.sh", archive, source],
             env=os.environ
+            | {"COMETBFT_ABCI_FLUSH_PATCH_SHA256": ""}
             | {k.upper(): v for k, v in settings.items() if k.startswith("cometbft_")},
             check=True,
         )
@@ -40,7 +41,7 @@ def build(directory):
                     "-trimpath",
                     "-buildvcs=false",
                     "-ldflags",
-                    flags + settings["cometbft_source_commit"],
+                    flags + cometbft_build_id(settings),
                     "-o",
                     directory / name,
                     package,
@@ -53,4 +54,6 @@ def build(directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / ".artifacts/comet-bin")
-    build(parser.parse_args().output)
+    parser.add_argument("--manifest", type=Path, default=ROOT / "release-manifest.json")
+    args = parser.parse_args()
+    build(args.output, manifest_path=args.manifest)

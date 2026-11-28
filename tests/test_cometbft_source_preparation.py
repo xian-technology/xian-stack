@@ -47,6 +47,7 @@ def test_prepared_source_preserves_every_upstream_byte_and_records_release_prove
     result = prepare(inputs)
     assert result.returncode == 0, result.stderr
     archive, destination, env = inputs
+    assert (destination / "xian-cometbft-build-id").read_text().strip() == COMMIT
     assert (destination / "history.txt").read_text() == "stock\n"
     assert 'TMCoreSemVer = "0.39.0"' in (destination / "version/version.go").read_text()
     with tarfile.open(archive) as stream:
@@ -103,3 +104,20 @@ def test_existing_prepared_directory_cannot_be_overwritten(inputs):
     result = prepare(inputs)
     assert result.returncode != 0
     assert marker.read_text() == "preserve"
+
+
+def test_unrecognized_patch_cannot_publish_a_tree(inputs):
+    inputs[2]["COMETBFT_ABCI_FLUSH_PATCH_SHA256"] = "0" * 64
+    result = prepare(inputs)
+    assert result.returncode != 0
+    assert not inputs[1].exists()
+    assert "patch" in result.stderr.lower()
+
+
+def test_reviewed_patch_cannot_be_applied_to_another_archive(inputs):
+    patch = ROOT / "docker/cometbft-abci-flush-2ms.patch"
+    inputs[2]["COMETBFT_ABCI_FLUSH_PATCH_SHA256"] = hashlib.sha256(patch.read_bytes()).hexdigest()
+    result = prepare(inputs)
+    assert result.returncode != 0
+    assert not inputs[1].exists()
+    assert "wrong base archive" in result.stderr.lower()

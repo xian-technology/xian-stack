@@ -1,0 +1,2 @@
+# Unified diff context lines retain their prefix even when the source line is empty.
+docker/*.patch text eol=lf whitespace=-blank-at-eol

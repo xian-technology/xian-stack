@@ -14,6 +14,7 @@ ARG COMETBFT_VERSION=0.40.0
 ARG COMETBFT_SOURCE_URL=https://codeload.github.com/cometbft/cometbft/tar.gz/0880b4d378f347ab16e54ec677ff50d803f37d62
 ARG COMETBFT_SOURCE_SHA256=c421c1461494d4e1e922a334f1899aab2f638e990a465316ed6e2437a8d71a66
 ARG COMETBFT_SOURCE_COMMIT=0880b4d378f347ab16e54ec677ff50d803f37d62
+ARG COMETBFT_ABCI_FLUSH_PATCH_SHA256=cd1b4d4fc38d108ad57e557cb9d15a0cdce044c2c2c21324166dee39e2cc8d00
 
 FROM ${GO_IMAGE} AS cometbft-builder
 
@@ -22,6 +23,7 @@ ARG COMETBFT_VERSION
 ARG COMETBFT_SOURCE_URL
 ARG COMETBFT_SOURCE_SHA256
 ARG COMETBFT_SOURCE_COMMIT
+ARG COMETBFT_ABCI_FLUSH_PATCH_SHA256
 ARG TARGETOS=linux
 ARG TARGETARCH
 
@@ -33,12 +35,14 @@ RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
     ca-certificates \
+    patch \
     tar \
     wget; \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /tmp
 
+COPY docker/cometbft-abci-flush-2ms.patch /usr/local/bin/cometbft-abci-flush-2ms.patch
 COPY docker/prepare-cometbft-source.sh /usr/local/bin/prepare-cometbft-source
 RUN wget -O /tmp/cometbft.tar.gz "${COMETBFT_SOURCE_URL}" \
     && /usr/local/bin/prepare-cometbft-source /tmp/cometbft.tar.gz /tmp/cometbft-src \
@@ -51,10 +55,11 @@ WORKDIR /tmp/cometbft-src
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     go version \
+    && GOMAXPROCS=2 go test -count=1 -p 2 ./abci/client ./libs/timer \
     && GOMAXPROCS=2 go test -count=1 -p 2 /tmp/node-store-inspect/main.go /tmp/node-store-inspect/main_test.go \
     && GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" GOMAXPROCS=2 \
     go build -trimpath -buildvcs=false \
-    -ldflags="-s -w -buildid= -X github.com/cometbft/cometbft/version.TMGitCommitHash=${COMETBFT_SOURCE_COMMIT}" \
+    -ldflags="-s -w -buildid= -X github.com/cometbft/cometbft/version.TMGitCommitHash=$(cat xian-cometbft-build-id)" \
     -p 2 -o /out/cometbft ./cmd/cometbft \
     && GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" GOMAXPROCS=2 \
     go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" \
@@ -126,10 +131,12 @@ FROM ${PYTHON_IMAGE} AS node-base
 ARG DEBIAN_SNAPSHOT
 ARG COMETBFT_VERSION
 ARG COMETBFT_SOURCE_COMMIT
+ARG COMETBFT_ABCI_FLUSH_PATCH_SHA256
 ARG TARGETARCH
 
 LABEL org.xian.cometbft.version="${COMETBFT_VERSION}" \
-    org.xian.cometbft.source.commit="${COMETBFT_SOURCE_COMMIT}"
+    org.xian.cometbft.source.commit="${COMETBFT_SOURCE_COMMIT}" \
+    org.xian.cometbft.abci-flush-patch.sha256="${COMETBFT_ABCI_FLUSH_PATCH_SHA256}"
 ARG SOURCE_DATE_EPOCH
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

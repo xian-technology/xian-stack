@@ -189,10 +189,13 @@ def identity(workspace, binary):
     import json
     import platform
 
+    from release_manifest import cometbft_build_id, validate_cometbft_pins
+
     build = json.loads((workspace / "xian-stack/release-manifest.json").read_text())["build"]
+    validate_cometbft_pins(build)
     version = subprocess.check_output([binary, "version"], text=True).strip()
-    if version.partition("+")[2] != build["cometbft_source_commit"]:
-        raise ValueError("binary must carry the pinned CometBFT source commit")
+    if version.partition("+")[2] != cometbft_build_id(build):
+        raise ValueError("binary must carry the pinned CometBFT build identity")
     import xian
     import xian_py
     from xian_compiler_core import compiler_version

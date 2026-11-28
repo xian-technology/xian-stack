@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -34,6 +35,16 @@ REQUIRED_BUILD_FIELDS = (
     "s6_overlay_aarch64_sha256",
 )
 REQUIRED_IMAGE_FIELDS = ("integrated",)
+COMETBFT_FLUSH_PATCH = Path(__file__).resolve().parents[1] / "docker/cometbft-abci-flush-2ms.patch"
+COMETBFT_FLUSH_BASE_COMMIT = "0880b4d378f347ab16e54ec677ff50d803f37d62"
+COMETBFT_FLUSH_BASE_ARCHIVE = "c421c1461494d4e1e922a334f1899aab2f638e990a465316ed6e2437a8d71a66"
+
+
+def cometbft_build_id(build: dict) -> str:
+    commit = build["cometbft_source_commit"]
+    if "cometbft_abci_flush_patch_sha256" in build:
+        return f"{commit}.xian.{build['cometbft_abci_flush_patch_sha256']}"
+    return commit
 
 
 def load_manifest(path: Path) -> dict:
@@ -92,7 +103,16 @@ def validate_cometbft_pins(build: dict) -> None:
     if build["cometbft_source_url"] != expected_url:
         raise SystemExit("build.cometbft_source_url must identify the pinned source commit")
     if any(name.startswith(("cometbft_patch", "cometbft_history")) for name in build):
-        raise SystemExit("CometBFT builds must use unmodified upstream source")
+        raise SystemExit("Unsupported CometBFT history or patch input")
+    if "cometbft_abci_flush_patch_sha256" in build:
+        expected_digest = hashlib.sha256(COMETBFT_FLUSH_PATCH.read_bytes()).hexdigest()
+        if build["cometbft_abci_flush_patch_sha256"] != expected_digest:
+            raise SystemExit("Unrecognized build.cometbft_abci_flush_patch_sha256")
+        if (
+            build["cometbft_source_commit"] != COMETBFT_FLUSH_BASE_COMMIT
+            or build["cometbft_source_sha256"] != COMETBFT_FLUSH_BASE_ARCHIVE
+        ):
+            raise SystemExit("The CometBFT timer patch requires its exact reviewed base archive")
 
 
 def validated_manifest(path: Path) -> dict:
