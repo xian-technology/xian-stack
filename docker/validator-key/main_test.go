@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"encoding/hex"
+	"strings"
 	"testing"
 
 	"github.com/cometbft/cometbft/crypto/mldsa65"
@@ -33,5 +35,27 @@ func TestRefuseWrongSeedLengths(t *testing.T) {
 		if err := expand(bytes.NewReader(make([]byte, n)), new(bytes.Buffer)); err == nil {
 			t.Errorf("accepted %d bytes", n)
 		}
+	}
+}
+
+func TestProofBindsChainMemberAndConsensusKey(t *testing.T) {
+	var file, proof bytes.Buffer
+	if err := expand(bytes.NewReader(make([]byte, 32)), &file); err != nil {
+		t.Fatal(err)
+	}
+	var key privval.FilePVKey
+	if err := cmtjson.Unmarshal(file.Bytes(), &key); err != nil {
+		t.Fatal(err)
+	}
+	account := strings.Repeat("01", 32)
+	if err := prove(&file, &proof, "chain-A", account); err != nil {
+		t.Fatal(err)
+	}
+	message := "xian-validator-key-v1\nchain-A\n" + account + "\n" + hex.EncodeToString(key.PubKey.Bytes())
+	if !key.PubKey.VerifySignature([]byte(message), proof.Bytes()) {
+		t.Fatal("invalid proof")
+	}
+	if key.PubKey.VerifySignature([]byte(strings.Replace(message, "chain-A", "chain-B", 1)), proof.Bytes()) {
+		t.Fatal("proof accepted on different chain")
 	}
 }
