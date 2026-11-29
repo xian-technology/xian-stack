@@ -628,10 +628,6 @@ def main():
     print("Start with: make localnet-up")
 
 
-def postgres_dependency() -> dict:
-    return {LOCALNET_POSTGRES_SERVICE: {"condition": "service_healthy"}}
-
-
 def node_host_ports(idx: int) -> tuple[int, int, int, int]:
     return (
         BASE_P2P_PORT + idx * PORT_STRIDE,
@@ -642,7 +638,7 @@ def node_host_ports(idx: int) -> tuple[int, int, int, int]:
 
 
 def integrated_node_services(
-    node: dict, *, integrated_service_base: dict, depends_on_postgres: bool
+    node: dict, *, integrated_service_base: dict, indexes_blocks: bool
 ) -> dict:
     """One container runs CometBFT and the ABCI app for this node."""
     idx = node["index"]
@@ -662,8 +658,7 @@ def integrated_node_services(
             f"{host_xian_metrics}:9108",
         ],
     }
-    if depends_on_postgres:
-        service["depends_on"] = postgres_dependency()
+    if indexes_blocks:
         service["secrets"] = [BDS_PASSWORD_SECRET]
     return {moniker: service}
 
@@ -744,12 +739,12 @@ def write_compose_file(
             "networks": ["localnet"],
         }
     for node in nodes:
-        depends_on_postgres = bds_enabled and node["index"] == bds_node_index
+        indexes_blocks = bds_enabled and node["index"] == bds_node_index
         services.update(
             integrated_node_services(
                 node,
                 integrated_service_base=integrated_service_base,
-                depends_on_postgres=depends_on_postgres,
+                indexes_blocks=indexes_blocks,
             )
         )
 

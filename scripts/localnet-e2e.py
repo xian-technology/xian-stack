@@ -5909,7 +5909,7 @@ class E2ERunner:
                 query_localnet_bds_db_json(typed_set_sql, label="primary recovered typed sets"),
                 typed_set_expected,
                 typed_set_hash,
-                label="primary spool recovery",
+                label="primary committed-block recovery",
             )
 
             secondary_start = await self.start_secondary_bds_postgres()

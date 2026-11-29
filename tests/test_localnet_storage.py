@@ -31,7 +31,8 @@ def test_bds_volume_is_unique_per_generation_and_preserves_node_mounts(tmp_path)
     assert "SELECT 1" in db["healthcheck"]["test"][-1]
     app = first["services"]["node-0"]
     assert "./.localnet/node-0/.cometbft:/root/.cometbft" in app["volumes"]
-    assert app["depends_on"]["localnet-postgres"]["condition"] == "service_healthy"
+    assert "localnet-postgres" not in app.get("depends_on", {})
+    assert app["secrets"] == ["xian_bds_password"]
 
 
 def test_no_database_volume_when_bds_is_disabled(tmp_path):
