@@ -164,8 +164,7 @@ wallet derivation seeds, private keys and raw workload output.
 
 The [paid account benchmark guide](../docs/ACCOUNT_BENCHMARK.md) covers
 `account_benchmark.py`, the native Comet tools and local migration checks.
-The shielded relayer and DEX deployer accept encrypted active backups with
-`XIAN_SHIELDED_RELAYER_ACTIVE_BACKUP_FILE` / `XIAN_SHIELDED_RELAYER_BACKUP_PASSWORD`
-and `XIAN_ACTIVE_BACKUP_FILE` / `XIAN_BACKUP_PASSWORD`, respectively.
+The DEX deployer accepts encrypted active backups with
+`XIAN_ACTIVE_BACKUP_FILE` and `XIAN_BACKUP_PASSWORD`.
 Select one credential source. The signer verifies the backup's role and
 chain when constructing a transaction.

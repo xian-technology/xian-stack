@@ -11,7 +11,8 @@ import re
 import subprocess
 from pathlib import Path
 
-RUST_WHEELS = ("xian-compiler-core", "xian-vm-core", "xian-zk")
+RUST_WHEELS = ("xian-compiler-core", "xian-vm-core")
+LEGACY_RUST_WHEELS = (*RUST_WHEELS, "xian-zk")
 INPUTS_ROOT = Path(__file__).resolve().parents[1] / "release" / "rust-inputs"
 
 
@@ -26,10 +27,14 @@ def check_checkout(source: Path, ref: str) -> None:
 
 
 def lock_plan(source: Path, selected: Path, metadata: dict) -> list[tuple[Path, bytes]]:
-    if set(metadata["sha256"]) != set(RUST_WHEELS):
-        raise ValueError("lock set must contain exactly the three Rust wheel roots")
+    version = metadata.get("schema_version", 1)
+    if version not in (1, 2):
+        raise ValueError("unsupported release wheel lock schema")
+    crates = LEGACY_RUST_WHEELS if version == 1 else RUST_WHEELS
+    if set(metadata["sha256"]) != set(crates):
+        raise ValueError("lock set must contain exactly the expected Rust wheel roots")
     plan = []
-    for crate in RUST_WHEELS:
+    for crate in crates:
         content = (selected / f"{crate}.lock").read_bytes()
         if hashlib.sha256(content).hexdigest() != metadata["sha256"][crate]:
             raise ValueError(f"lock checksum mismatch: {crate}")

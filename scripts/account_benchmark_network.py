@@ -34,7 +34,19 @@ def serve(home: Path):
     ABCIServer(app, socket_path=app.cometbft_config["proxy_app"].removeprefix("unix://")).run()
 
 
-def fixture_genesis(workspace, suite, wallets, records, *, enroll=False):
+def fixture_genesis(
+    workspace,
+    suite,
+    wallets,
+    records,
+    *,
+    enroll=False,
+    node_count=NODES,
+    wallet_funding=10000,
+    chain_id=CHAIN_ID,
+    network_name="local",
+    pool_id=None,
+):
     from xian.genesis_builder import build_local_network_genesis, hash_state_changes
     from xian.node_setup import generate_validator_material
     from xian.state_root import StateRootCache
@@ -42,7 +54,7 @@ def fixture_genesis(workspace, suite, wallets, records, *, enroll=False):
 
     founder = Wallet()
     validators = []
-    for i in range(NODES):
+    for i in range(node_count):
         if suite == "ed25519":
             material = generate_validator_material()
             operator = material["validator_public_key_hex"]
@@ -68,16 +80,21 @@ def fixture_genesis(workspace, suite, wallets, records, *, enroll=False):
         from xian_py.account_master import MasterAccountTransitionDraft
 
         for address in [founder.public_key, *(v["account_public_key"] for v in validators)]:
-            registry[address] = MasterAccountTransitionDraft(CHAIN_ID, address, 0).active["record"]
+            registry[address] = MasterAccountTransitionDraft(chain_id, address, 0).active["record"]
         profile = dict(
             account_policy={"version": 2, "transition_chi": 1000}, account_records=registry
         )
     genesis = build_local_network_genesis(
-        chain_id=CHAIN_ID,
+        chain_id=chain_id,
         founder_private_key=founder.private_key,
         validators=validators,
         contracts_dir=workspace / "xian-configs/contracts",
-        runtime_features={"zk": False},
+        network=network_name,
+        **(
+            {"runtime_features": {"zk": False, "matrict": True}, "matrict_pool_id": pool_id}
+            if pool_id
+            else {"runtime_features": {"zk": False}}
+        ),
         fee_policy={"tx_fee_mode": "paid_metered"},
         **profile,
     )
@@ -89,8 +106,8 @@ def fixture_genesis(workspace, suite, wallets, records, *, enroll=False):
         raise ValueError("expected paid metering")
     donor = "currency.balances:" + founder.public_key
     for wallet in wallets:
-        entries[donor] -= 10000
-        entries["currency.balances:" + wallet.public_key] = 10000
+        entries[donor] -= wallet_funding
+        entries["currency.balances:" + wallet.public_key] = wallet_funding
     if entries[donor] < 0:
         raise ValueError("benchmark funding exceeds the founder balance")
     state["genesis"] = [{"key": k, "value": v} for k, v in sorted(entries.items())]
@@ -123,6 +140,24 @@ def network(
     enroll=False,
     propose_timeout_ms=1000,
 ):
+    genesis, validators = fixture_genesis(workspace, suite, wallets, records, enroll=enroll)
+    with genesis_network(
+        binary, genesis, validators, base_port, directory, propose_timeout_ms
+    ) as processes:
+        yield processes
+
+
+@contextmanager
+def genesis_network(
+    binary,
+    genesis,
+    validators,
+    base_port,
+    directory,
+    propose_timeout_ms=1000,
+    *,
+    simulation_enabled=False,
+):
     from xian.node_setup import (
         MetricsOptions,
         NodeConfigOptions,
@@ -132,7 +167,6 @@ def network(
         render_node_configs,
     )
 
-    genesis, validators = fixture_genesis(workspace, suite, wallets, records, enroll=enroll)
     node_keys = [build_node_key() for _ in validators]
     with TemporaryDirectory(prefix="xian-pq-", dir="/tmp") as tmp, ExitStack() as stack:
         sockets = Path(tmp)
@@ -153,7 +187,7 @@ def network(
                     block_policy_mode="periodic",
                     block_policy_interval="1s",
                     metrics=MetricsOptions(enabled=False),
-                    simulation=SimulationOptions(enabled=False),
+                    simulation=SimulationOptions(enabled=simulation_enabled),
                     bds_enabled=False,
                     prometheus=False,
                 )

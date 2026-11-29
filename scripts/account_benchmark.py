@@ -76,10 +76,11 @@ def prepare(scheme, lanes, operations, *, strict=False):
 
 
 class LocalnetRPC:
-    def __init__(self, client, base_port, processes):
+    def __init__(self, client, base_port, processes, node_count=NODES):
         self.client = client
         self.base_port = base_port
         self.processes = processes
+        self.node_count = node_count
 
     async def request(self, method, params=None, node=0):
         url = f"http://127.0.0.1:{self.base_port + 2 * node + 1}"
@@ -103,7 +104,10 @@ class LocalnetRPC:
             while True:
                 self.check_nodes()
                 try:
-                    if min(await asyncio.gather(*(self.height(i) for i in range(NODES)))) >= target:
+                    if (
+                        min(await asyncio.gather(*(self.height(i) for i in range(self.node_count))))
+                        >= target
+                    ):
                         return
                 except aiohttp.ClientConnectionError:
                     pass
@@ -157,9 +161,9 @@ async def observe(rpc, first, submitted, confirmed, blocks, start, expected):
         await asyncio.sleep(0.05)
 
 
-def commit_vote_size(votes, suite):
+def commit_vote_size(votes, suite, node_count=NODES):
     commits = [vote for vote in votes if int(vote["block_id_flag"]) == 2]
-    if len({vote["validator_address"] for vote in commits}) * 3 <= 2 * NODES:
+    if len({vote["validator_address"] for vote in commits}) * 3 <= 2 * node_count:
         raise ValueError("commit lacks a distinct validator quorum")
     expected = 64 if suite == "ed25519" else 3309
     if any(len(base64.b64decode(vote["signature"], validate=True)) != expected for vote in commits):

@@ -58,8 +58,13 @@ def manifest_object(data: dict, name: str) -> dict:
     return value
 
 
+def release_component_names(components: dict) -> tuple[str, ...]:
+    # Older recipes exercise the node alone. New network acceptance also needs the wallet.
+    return (*REQUIRED_COMPONENTS, "xian-js") if "xian-js" in components else REQUIRED_COMPONENTS
+
+
 def validate_components(components: dict) -> None:
-    for name in REQUIRED_COMPONENTS:
+    for name in release_component_names(components):
         component = components.get(name)
         if not isinstance(component, dict):
             raise SystemExit(f"release manifest missing component: {name}")
@@ -67,6 +72,8 @@ def validate_components(components: dict) -> None:
             value = component.get(field)
             if not value or not isinstance(value, str):
                 raise SystemExit(f"component {name} is missing a {field} value")
+        if name == "xian-js" and re.fullmatch(r"[0-9a-f]{40}", component["ref"]) is None:
+            raise SystemExit("component xian-js requires a full lowercase commit hash")
 
 
 def validate_string_fields(values: dict, names: tuple[str, ...], prefix: str) -> None:

@@ -39,7 +39,6 @@ def test_preflight_is_serial_before_five_node_up_and_absent_on_resume(
                 "XIAN_LOCALNET_BDS_NODE_INDEX",
                 "XIAN_LOCALNET_PORT_OFFSET",
                 "XIAN_LOCALNET_APP_LOG_LEVEL",
-                "XIAN_LOCALNET_RUNTIME_FEATURE_ZK",
                 "LOCALNET_NODES",
             )
         },

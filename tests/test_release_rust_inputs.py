@@ -40,7 +40,7 @@ def frozen(tmp_path):
     selected = root / ref
     selected.mkdir(parents=True)
     hashes = {}
-    for crate in inputs.RUST_WHEELS:
+    for crate in inputs.LEGACY_RUST_WHEELS:
         (source / "packages" / crate).mkdir(parents=True)
         data = f"# {crate}\nversion = 4\n".encode()
         (selected / f"{crate}.lock").write_bytes(data)
@@ -56,7 +56,7 @@ def test_restores_all_reviewed_locks_and_can_be_repeated(frozen):
     manifest, source, root, selected, metadata = frozen
     for _ in range(2):
         assert inputs.restore(manifest, source, root) == metadata
-        for crate in inputs.RUST_WHEELS:
+        for crate in inputs.LEGACY_RUST_WHEELS:
             assert (source / "packages" / crate / "Cargo.lock").read_bytes() == (
                 selected / f"{crate}.lock"
             ).read_bytes()
@@ -68,11 +68,11 @@ def test_rejects_invalid_lock_sets_before_writing_anything(frozen, damage):
     if damage == "ref":
         metadata["contracting_ref"] = "0" * 40
     elif damage == "missing":
-        metadata["sha256"].pop(inputs.RUST_WHEELS[-1])
+        metadata["sha256"].pop(inputs.LEGACY_RUST_WHEELS[-1])
     elif damage == "extra":
         metadata["sha256"]["../other"] = "bad"
     else:
-        (selected / f"{inputs.RUST_WHEELS[-1]}.lock").write_text("changed")
+        (selected / f"{inputs.LEGACY_RUST_WHEELS[-1]}.lock").write_text("changed")
     (selected / "inputs.json").write_text(json.dumps(metadata))
     with pytest.raises(ValueError):
         inputs.restore(manifest, source, root)
@@ -119,7 +119,7 @@ def test_cannot_seed_modified_sources(frozen):
 
 def test_existing_different_lock_is_not_silently_replaced(frozen):
     manifest, source, root, *_ = frozen
-    destination = source / "packages" / inputs.RUST_WHEELS[-1] / "Cargo.lock"
+    destination = source / "packages" / inputs.LEGACY_RUST_WHEELS[-1] / "Cargo.lock"
     destination.write_text("local lock")
     with pytest.raises(ValueError, match="existing"):
         inputs.restore(manifest, source, root)
@@ -153,4 +153,14 @@ def test_release_manifest_selects_packaged_rust_inputs(tmp_path):
     metadata = json.loads((selected / "inputs.json").read_text())
 
     assert metadata["contracting_ref"] == ref
-    assert len(inputs.lock_plan(tmp_path, selected, metadata)) == len(inputs.RUST_WHEELS)
+    assert len(inputs.lock_plan(tmp_path, selected, metadata)) == len(metadata["sha256"])
+
+
+def test_schema_two_restores_only_the_current_native_wheels(frozen):
+    _, source, _, selected, metadata = frozen
+    metadata["schema_version"] = 2
+    with pytest.raises(ValueError, match="lock set"):
+        inputs.lock_plan(source, selected, metadata)
+    del metadata["sha256"]["xian-zk"]
+    plan = inputs.lock_plan(source, selected, metadata)
+    assert {target.parent.name for target, _ in plan} == {"xian-compiler-core", "xian-vm-core"}

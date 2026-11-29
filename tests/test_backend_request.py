@@ -132,9 +132,6 @@ class BackendRequestTests(unittest.TestCase):
             "dex_automation_host": "127.0.0.1",
             "dex_automation_port": 38280,
             "dex_automation_config": None,
-            "shielded_relayer_enabled": False,
-            "shielded_relayer_host": "127.0.0.1",
-            "shielded_relayer_port": 38180,
             "rpc_url": "http://rpc.local/status",
             "check_disk": False,
         }

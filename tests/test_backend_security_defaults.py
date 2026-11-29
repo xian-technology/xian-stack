@@ -39,8 +39,6 @@ def runtime_env_kwargs(**overrides: object) -> dict[str, object]:
         "dex_automation_enabled": False,
         "dex_automation_host": backend.DEFAULT_DEX_AUTOMATION_HOST,
         "dex_automation_config": None,
-        "shielded_relayer_host": backend.DEFAULT_SHIELDED_RELAYER_HOST,
-        "shielded_relayer_port": backend.DEFAULT_SHIELDED_RELAYER_PORT,
     }
     kwargs.update(overrides)
     return kwargs
@@ -247,8 +245,6 @@ class BackendSecurityDefaultsTests(unittest.TestCase):
                                 dex_automation_enabled=True,
                                 dex_automation_host="::1",
                                 dex_automation_port=backend.DEFAULT_DEX_AUTOMATION_PORT,
-                                shielded_relayer_enabled=True,
-                                shielded_relayer_host="::1",
                             )
                         )
 
@@ -265,7 +261,6 @@ class BackendSecurityDefaultsTests(unittest.TestCase):
         self.assertEqual("http://[::1]:38000", endpoints["intentkit"])
         self.assertEqual("http://[::1]:39000/static", endpoints["intentkit_static"])
         self.assertEqual("http://[::1]:38280", endpoints["dex_automation"])
-        self.assertEqual("http://[::1]:38180", endpoints["shielded_relayer"])
         self.assertTrue(endpoints["bds_status_query"].startswith("http://[::1]:26657/"))
 
     def test_default_runtime_rpc_status_url_follows_ipv6_rpc_bind(self) -> None:

@@ -43,7 +43,7 @@ def test_default_profile_summary(run_init, tmp_path):
 
     assert summary["chain_id"] == "xian-pin-1"
     assert summary["genesis_network"] == "local"
-    assert summary["runtime_features"] == {"zk": True}
+    assert summary["runtime_features"] == {"zk": False, "matrict": False}
     assert summary["localnet_profile"] == "default"
     assert summary["consensus"] == {
         "block_policy_mode": "periodic",

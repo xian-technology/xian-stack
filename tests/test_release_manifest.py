@@ -70,6 +70,15 @@ class ReleaseManifestTests(unittest.TestCase):
         ):
             self.assertIn(key, outputs)
 
+    def test_wallet_input_requires_an_immutable_ref_when_present(self) -> None:
+        manifest = load_manifest(Path(__file__).absolute().parents[1] / "release-manifest.json")
+        self.assertRegex(manifest["components"]["xian-js"]["ref"], r"^[0-9a-f]{40}$")
+        manifest["components"]["xian-js"]["ref"] = "main"
+        with self.assertRaisesRegex(SystemExit, "xian-js"):
+            validate_manifest(manifest)
+        del manifest["components"]["xian-js"]
+        validate_manifest(manifest)  # Historical release with no wallet phase.
+
     def test_validate_manifest_rejects_missing_go_image(self) -> None:
         manifest = load_manifest(Path(__file__).absolute().parents[1] / "release-manifest.json")
         manifest["build"].pop("go_image")

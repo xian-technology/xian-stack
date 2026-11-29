@@ -366,7 +366,6 @@ LOCALNET_E2E_SOAK_BATCH_SIZE ?= 9
 LOCALNET_E2E_SOAK_PROGRESS_INTERVAL_SECONDS ?= 20
 LOCALNET_E2E_INTENTKIT_X402 ?= 0
 LOCALNET_E2E_SUITE ?= core
-LOCALNET_E2E_REQUIRE_SHIELDED ?= 0
 LOCALNET_PROTOCOL_SAFETY_BOOTSTRAP ?= 1
 LOCALNET_PROTOCOL_SAFETY_BUILD ?= 0
 LOCALNET_PROTOCOL_SAFETY_NODES ?= 5
@@ -788,10 +787,17 @@ localnet-memwatch:
 localnet-leak-hunt:
 	uv run --project "$(XIAN_PY_DIR)" --python "$(XIAN_STACK_PYTHON)" python3 ./scripts/localnet-leak-hunt.py $(LOCALNET_LEAK_HUNT_MINUTES)
 
+ifneq ($(filter core full,$(LOCALNET_E2E_SUITE)),)
+localnet-e2e: matrict-localnet-inputs
+endif
+
+.PHONY: matrict-localnet-inputs
+matrict-localnet-inputs:
+	./scripts/prepare-matrict-localnet.sh
+
 localnet-e2e:
 	uv run --frozen --project "$(CURDIR)" --python "$(XIAN_STACK_PYTHON)" python3 ./scripts/localnet-e2e.py \
 		--suite "$(LOCALNET_E2E_SUITE)" \
-		$(if $(filter 1,$(LOCALNET_E2E_REQUIRE_SHIELDED)),--require-shielded,--no-require-shielded) \
 		$(if $(filter 0,$(LOCALNET_E2E_BOOTSTRAP)),--no-bootstrap,--bootstrap) \
 		$(if $(filter 1,$(LOCALNET_E2E_BUILD)),--build,--no-build) \
 		--nodes $(LOCALNET_E2E_NODES) \

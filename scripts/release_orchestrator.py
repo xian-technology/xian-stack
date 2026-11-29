@@ -10,7 +10,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from release_manifest import validate_manifest
+from release_manifest import release_component_names, validate_manifest
 
 WORKSPACE_ROOT = Path(__file__).resolve().parents[2]
 
@@ -132,16 +132,11 @@ UNITS = {
             display_name="xian-tech-vm-core",
             tag_glob="vm-core-v*",
             tag_prefix="vm-core-v",
-            include_prefixes=("packages/xian-vm-core/", "packages/xian-numeric/"),
-            stack_component="xian-contracting",
-        ),
-        ReleaseUnit(
-            key="xian-zk",
-            repo="xian-contracting",
-            display_name="xian-tech-zk",
-            tag_glob="zk-v*",
-            tag_prefix="zk-v",
-            include_prefixes=("packages/xian-zk/",),
+            include_prefixes=(
+                "packages/xian-vm-core/",
+                "packages/xian-numeric/",
+                "packages/xian-matrict/",
+            ),
             stack_component="xian-contracting",
         ),
         ReleaseUnit(
@@ -187,6 +182,7 @@ UNITS = {
             key="xian-js",
             repo="xian-js",
             display_name="xian-js",
+            stack_component="xian-js",
             tag_glob="v*",
             tag_prefix="v",
             exclude_prefixes=(
@@ -225,7 +221,6 @@ RELEASE_ORDER = (
     "xian-runtime-types",
     "xian-compiler-core",
     "xian-vm-core",
-    "xian-zk",
     "xian-contracting",
     "xian-py",
     "xian-abci",
@@ -577,12 +572,11 @@ def read_source_version(unit: ReleaseUnit) -> str | None:
                 )["version"],
             },
         )
-    if unit.key in {"xian-accounts", "xian-runtime-types", "xian-vm-core", "xian-zk"}:
+    if unit.key in {"xian-accounts", "xian-runtime-types", "xian-vm-core"}:
         package_dir = {
             "xian-accounts": "packages/xian-accounts",
             "xian-runtime-types": "packages/xian-runtime-types",
             "xian-vm-core": "packages/xian-vm-core",
-            "xian-zk": "packages/xian-zk",
         }[unit.key]
         return read_pyproject_version(repo_path / package_dir / "pyproject.toml")
     return read_pyproject_version(repo_path / "pyproject.toml")
@@ -804,21 +798,18 @@ def build_stack_manifest_updates(plans_by_key: dict[str, ReleasePlan]) -> dict[s
 
     updates: dict[str, str] = {}
 
-    for component in ("xian-abci", "xian-configs", "xian-contracting", "xian-py"):
+    for component in release_component_names(current_components):
         repo_name = component
         target_sha = run_git(REPOS[repo_name], "rev-parse", "origin/main")
 
-        if component == "xian-abci" and "xian-abci" in plans_by_key:
-            target_sha = run_git(REPOS["xian-abci"], "rev-parse", "HEAD")
-        if component == "xian-py" and "xian-py" in plans_by_key:
-            target_sha = run_git(REPOS["xian-py"], "rev-parse", "HEAD")
+        if component in {"xian-abci", "xian-py", "xian-js"} and component in plans_by_key:
+            target_sha = run_git(REPOS[repo_name], "rev-parse", "HEAD")
         if component == "xian-contracting":
             contracting_units = {
                 "xian-accounts",
                 "xian-runtime-types",
                 "xian-compiler-core",
                 "xian-vm-core",
-                "xian-zk",
                 "xian-contracting",
             }
             if contracting_units.intersection(plans_by_key):
@@ -857,7 +848,8 @@ def plan_releases(
                 {
                     planned.unit.stack_component
                     for planned in plans_by_key.values()
-                    if planned.unit.stack_component in {"xian-abci", "xian-contracting", "xian-py"}
+                    if planned.unit.stack_component
+                    in {"xian-abci", "xian-contracting", "xian-py", "xian-js"}
                 }
             )
             reason_parts: list[str] = []
@@ -1155,12 +1147,11 @@ def sync_unit_files(plan: ReleasePlan, plans_by_key: dict[str, ReleasePlan]) -> 
                 lock_path,
                 update_uv_lock_version(lock_path, "xian-tech-compiler-core", version),
             )
-    elif plan.unit.key in {"xian-accounts", "xian-runtime-types", "xian-vm-core", "xian-zk"}:
+    elif plan.unit.key in {"xian-accounts", "xian-runtime-types", "xian-vm-core"}:
         package_dir = {
             "xian-accounts": "packages/xian-accounts",
             "xian-runtime-types": "packages/xian-runtime-types",
             "xian-vm-core": "packages/xian-vm-core",
-            "xian-zk": "packages/xian-zk",
         }[plan.unit.key]
         target_path = repo_path / package_dir / "pyproject.toml"
         record_change(changed_paths, target_path, set_pyproject_version(target_path, version))
@@ -1180,7 +1171,6 @@ def commit_message(plan: ReleasePlan) -> str:
         "xian-runtime-types": "runtime-types",
         "xian-compiler-core": "compiler-core",
         "xian-vm-core": "vm-core",
-        "xian-zk": "zk",
         "xian-contracting": "contracting",
         "xian-py": "xian-py",
         "xian-abci": "xian-abci",

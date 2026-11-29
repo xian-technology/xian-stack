@@ -30,7 +30,6 @@ def test_environment_fee_policy_reaches_the_localnet_genesis():
         nodes,
         chain_id="xian-localnet-fee-1",
         genesis_network="local",
-        runtime_feature_zk=False,
         fee_policy=localnet.genesis_fee_policy(FREE),
     )
 
@@ -45,7 +44,6 @@ def test_chi_caps_apply_to_paid_localnets_and_defaults_fill_the_rest():
         nodes,
         chain_id="xian-localnet-fee-2",
         genesis_network="local",
-        runtime_feature_zk=False,
         fee_policy=localnet.genesis_fee_policy({"XIAN_MAX_TX_CHI": "100000"}),
     )
 

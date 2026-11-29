@@ -303,7 +303,6 @@ def build_localnet_genesis(
     *,
     chain_id: str,
     genesis_network: str,
-    runtime_feature_zk: bool,
     fee_policy: dict,
 ) -> dict:
     """Genesis for the localnet; the first node's key is the founder."""
@@ -322,7 +321,7 @@ def build_localnet_genesis(
         validators=validators,
         network=genesis_network,
         contracts_dir=CONFIGS_DIR / "contracts",
-        runtime_features={"zk": runtime_feature_zk},
+        runtime_features={"zk": False, "matrict": False},
         fee_policy=fee_policy,
     )
     # A nonempty official0.40 field6 exercises the real Go InitChain wire.
@@ -492,7 +491,6 @@ def write_network_summary(
     nodes: list[dict],
     *,
     consensus: dict,
-    runtime_feature_zk: bool,
     profiling: dict,
     localnet_profile: str,
     port_offset: int,
@@ -512,7 +510,8 @@ def write_network_summary(
             "mode": VM_EXECUTION_MODE,
         },
         "runtime_features": {
-            "zk": runtime_feature_zk,
+            "zk": False,
+            "matrict": False,
         },
         "nodes": [
             node_summary(
@@ -559,9 +558,6 @@ def main():
     if bds_enabled and not 0 <= bds_node_index < args.nodes:
         fail("XIAN_LOCALNET_BDS_NODE_INDEX must point to an existing node")
     log_settings = logging_settings()
-    # Localnet matches the in-process dev client (zk on); real-network genesis
-    # stays explicit opt-in via configure_node --runtime-feature-zk.
-    runtime_feature_zk = env_bool("XIAN_LOCALNET_RUNTIME_FEATURE_ZK", True)
     profiling_enabled = env_bool("XIAN_PERF_ENABLED", False)
     profiling_recent_blocks = env_int("XIAN_PERF_RECENT_BLOCKS", 32)
     localnet_profile = localnet_profile_name()
@@ -576,7 +572,6 @@ def main():
         nodes,
         chain_id=args.chain_id,
         genesis_network=args.genesis_network,
-        runtime_feature_zk=runtime_feature_zk,
         fee_policy=fee_policy,
     )
     print(f"  Genesis has {len(genesis.get('validators', []))} validators")
@@ -615,7 +610,6 @@ def main():
         args,
         nodes,
         consensus=consensus,
-        runtime_feature_zk=runtime_feature_zk,
         profiling={"enabled": profiling_enabled, "recent_blocks": profiling_recent_blocks},
         localnet_profile=localnet_profile,
         port_offset=port_offset,

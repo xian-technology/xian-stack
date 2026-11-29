@@ -121,7 +121,6 @@ RUN python -m pip install --upgrade \
     && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-compiler-core \
     && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-runtime-types \
     && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-vm-core \
-    && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-zk \
     && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-py \
     && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting \
     && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-abci
@@ -196,7 +195,6 @@ RUN uv pip install --system --no-cache --no-index --find-links /tmp/wheels --req
     /tmp/wheels/xian_tech_compiler_core-*.whl \
     /tmp/wheels/xian_tech_runtime_types-*.whl \
     /tmp/wheels/xian_tech_vm_core-*.whl \
-    /tmp/wheels/xian_tech_zk-*.whl \
     /tmp/wheels/xian_tech_py-*.whl \
     /tmp/wheels/xian_tech_contracting-*.whl \
     /tmp/wheels/xian_tech_abci-*.whl \

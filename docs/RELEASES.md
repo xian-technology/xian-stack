@@ -141,7 +141,6 @@ Trusted Publishing setup still has to be completed once in PyPI for each project
 - `xian-tech-accounts`: `pypi-xian-accounts`
 - `xian-tech-runtime-types`: `pypi-xian-runtime-types`
 - `xian-tech-compiler-core`: `pypi-xian-compiler-core`
-- `xian-tech-zk`: `pypi-xian-zk`
 - `xian-tech-abci`: `pypi`
 - `xian-tech-cli`: `pypi`
 - `xian-tech-py`: `pypi`
@@ -168,7 +167,6 @@ Current publisher matrix:
 | `xian-tech-contracting` | `xian-technology` | `xian-contracting` | `release.yml` | `pypi-xian-contracting` |
 | `xian-tech-runtime-types` | `xian-technology` | `xian-contracting` | `release.yml` | `pypi-xian-runtime-types` |
 | `xian-tech-compiler-core` | `xian-technology` | `xian-contracting` | `release.yml` | `pypi-xian-compiler-core` |
-| `xian-tech-zk` | `xian-technology` | `xian-contracting` | `release.yml` | `pypi-xian-zk` |
 | `xian-tech-abci` | `xian-technology` | `xian-abci` | `release.yml` | `pypi` |
 | `xian-tech-cli` | `xian-technology` | `xian-cli` | `release.yml` | `pypi` |
 | `xian-tech-py` | `xian-technology` | `xian-py` | `release.yml` | `pypi` |
@@ -234,7 +232,7 @@ The image workflow:
    - `xian-contracting/scripts/validate-release.sh`
    - `xian-abci/scripts/validate-release.sh`
    - `xian-stack/scripts/validate-stack.sh`
-   - `make localnet-e2e LOCALNET_E2E_REQUIRE_SHIELDED=1`
+   - `make localnet-e2e LOCALNET_E2E_SUITE=full`
    - `make localnet-node-report`
    - `make localnet-protocol-safety`
 3. checks out the exact pinned component refs

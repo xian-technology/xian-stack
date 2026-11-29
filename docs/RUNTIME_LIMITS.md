@@ -183,9 +183,8 @@ a 250 MiB total budget. `node-configure` forwards `XIAN_APP_LOG_RETENTION_DAYS`,
 `XIAN_APP_LOG_MAX_FILE_MB` and `XIAN_APP_LOG_MAX_TOTAL_MB`. Localnet initialization
 uses the corresponding `XIAN_LOCALNET_APP_LOG_*` settings.
 
-The local shielded-relayer and DEX-automation launchers retain bounded stdout and
-stderr under `.artifacts/shielded-relayer/shielded-relayer.log` and
-`.artifacts/dex-automation/dex-automation.log`. Their capture process owns the
+The DEX-automation launcher retains bounded stdout and stderr under
+`.artifacts/dex-automation/dex-automation.log`. Its capture process owns the
 service process group and drains shutdown output. Defaults are seven days,
 50 MiB segments and 250 MiB total, configurable with
 `XIAN_SERVICE_LOG_RETENTION_DAYS`, `XIAN_SERVICE_LOG_MAX_FILE_MB` and

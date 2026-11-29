@@ -15,6 +15,7 @@ def test_default_suite_exercises_chain_lifecycle():
         "03-contract-payment",
         "09-bds-chain-continuity",
         "12-governed-fees",
+        "15-native-xian-matrict",
         "16-block-ordering",
         "19-crash-recovery",
         "20-quorum-recovery",

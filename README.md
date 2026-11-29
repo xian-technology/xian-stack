@@ -23,7 +23,6 @@ flowchart LR
   Compose --> Sidecars["Optional sidecars"]
   Sidecars --> IntentKit["xian-intentkit"]
   Sidecars --> DexAutomation["xian-dex-automation"]
-  Sidecars --> ShieldedRelayer["Shielded relayer"]
 ```
 
 ## Quick Start
@@ -210,20 +209,6 @@ for the two submission modes, repeated measurements and regression checks.
 
 ### Optional Sidecars
 
-Shielded relayer (proof-bound private-submission HTTP surface):
-
-```bash
-export XIAN_SHIELDED_RELAYER_PRIVATE_KEY=<relayer-ed25519-private-key>
-python3 ./scripts/backend.py start --no-bds-enabled --shielded-relayer
-```
-
-Defaults to `127.0.0.1`. Binding to a non-loopback host requires
-`XIAN_SHIELDED_RELAYER_AUTH_TOKEN`. When enabled, exposes Prometheus metrics
-at `/metrics`. Relayer timeout and polling-interval values must be finite. Automatic
-submissions use the SDK's simulated chi plus its 2-chi margin. See
-[the service configuration](scripts/shielded_relayer_service.py) for the
-`XIAN_SHIELDED_RELAYER_*` environment variables.
-
 Deterministic DEX automation:
 
 ```bash
@@ -291,14 +276,10 @@ clean five-node network tells you that the validators can start and peer. The
 e2e harness tells you that the product stack still behaves under realistic
 contract, indexer, governance, recovery, and restart pressure.
 
-The E2E runner installs from the frozen `xian-stack` Python lockfile. The full suite
-also uses the native
-`xian_zk._native` binding used to generate shielded proofs. `make release-safety`
-requires this binding before starting the network and fails if the shielded
-phase is skipped. To enforce the same requirement in a standalone run, use
-`make localnet-e2e LOCALNET_E2E_SUITE=full LOCALNET_E2E_REQUIRE_SHIELDED=1`.
-A standalone full run reports unavailable shielded coverage as skipped. `make
-smoke` exercises installed proposal callbacks and application logging in one node. Building the
+The core and full E2E suites require a funded MatRiCT round trip on five local
+validators with strict accounts, ML-DSA validator keys and paid metering.
+See [the five-validator procedure](docs/MATRICT_LOCALNET.md) for build inputs,
+the disabled-profile check and receipt requirements. Building the
 native dependencies on a fresh host requires Rust 1.98 or newer and a C compiler;
 the node image builds with Rust 1.100.0.
 
@@ -339,16 +320,6 @@ checking their returned values and persisted state. Numeric checks pin exact V2 
 and agreement across validators. See the
 [contract coverage matrix](workloads/e2e/contract_suite/README.md) for scenarios
 and limits. The same sources run in a fast native test before network execution.
-
-The `15-zk-feature-toggle` phase switches the chain's zk runtime feature with
-governed state patches. With zk on (the localnet genesis default) it deploys and
-calls a contract using zk host syscalls, then a patch turns zk off: the probe
-call, a zk deploy and a call to the run's shielded note token (when the shielded
-phase ran) fail with ordinary receipts that charge chi, simulation reports the
-same reason, and a plain call in the same window succeeds. A second patch turns
-zk on again and the same calls succeed. Node-4 is stopped through each
-activation and restarted afterwards; every node must commit the patched value
-and the app hashes and block results must agree.
 
 Runtime regressions run inside the existing contract orchestration, storage,
 validator governance, and nonce phases. They check owned-contract access and
@@ -495,8 +466,8 @@ python3 ./scripts/backend.py localnet-e2e
 - **`scripts/backend.py` is the stable machine contract.** External callers
   (CLI, CI, automation) target it. The `Makefile` is for developers and
   debugging.
-- **Optional layers stay optional.** Monitoring, dashboard, BDS, shielded
-  relayer, DEX automation, and IntentKit are easy to enable without becoming
+- **Optional layers stay optional.** Monitoring, dashboard, BDS,
+  DEX automation, and IntentKit are easy to enable without becoming
   required to understand the core node.
 - **Fail-closed network bindings.** Loopback by default; public exposure is
   always an explicit opt-in flag.
@@ -550,8 +521,6 @@ shell access. Use `xian-cli` for human-facing operator workflows.
 - start optional dashboard, BDS, Prometheus, and Grafana layers
 - start an optional stack-managed DEX automation service for deterministic,
   rule-based DEX actions
-- start an optional stack-managed shielded relayer for proof-bound private
-  submission
 - attach a stack-managed `xian-intentkit` deployment while keeping its repo
   and Compose files independent
 - run smoke checks and CLI-driven smoke flows

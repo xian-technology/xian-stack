@@ -33,14 +33,6 @@ from intentkit_backend import (
 )
 from localnet_e2e_phases import DEFAULT_SUITE, SUITES
 from localnet_e2e_support import parse_json_stdout
-from shielded_relayer_backend import (
-    DEFAULT_SHIELDED_RELAYER_HOST,
-    DEFAULT_SHIELDED_RELAYER_PORT,
-    get_shielded_relayer_status,
-    shielded_relayer_endpoints,
-    start_shielded_relayer_runtime,
-    stop_shielded_relayer_runtime,
-)
 from stack_backend.net import http_url, is_loopback_host, url_host
 from stack_backend.request import (
     args_from_backend_request,
@@ -67,10 +59,6 @@ DEFAULT_GRAFANA_URL = "http://127.0.0.1:3000"
 DEFAULT_GRAPHQL_URL = "http://127.0.0.1:5000/graphql"
 DEFAULT_GRAPHIQL_URL = "http://127.0.0.1:5000/graphiql"
 DEFAULT_INTENTKIT_S3_PORT = 39000
-DEFAULT_SHIELDED_RELAYER_URL = http_url(
-    DEFAULT_SHIELDED_RELAYER_HOST,
-    DEFAULT_SHIELDED_RELAYER_PORT,
-)
 DEFAULT_BDS_SNAPSHOT_PATH = STACK_DIR / ".cometbft" / "snapshots" / "xian-bds-snapshot.tar.gz"
 TRUTHY_VALUES = {"1", "true", "yes", "on"}
 
@@ -625,8 +613,6 @@ def runtime_env(
     dex_automation_enabled: bool,
     dex_automation_host: str,
     dex_automation_config: str | None,
-    shielded_relayer_host: str,
-    shielded_relayer_port: int,
 ) -> dict[str, str]:
     env = os.environ.copy()
     env["XIAN_NODE_IMAGE_MODE"] = node_image_mode
@@ -700,11 +686,6 @@ def runtime_env(
     )
     if dex_automation_config is not None:
         env["XIAN_DEX_AUTOMATION_CONFIG"] = dex_automation_config
-    env["XIAN_SHIELDED_RELAYER_HOST"] = shielded_relayer_host
-    env["XIAN_SHIELDED_RELAYER_PUBLIC_HOST"] = url_host(
-        env.get("XIAN_SHIELDED_RELAYER_PUBLIC_HOST") or shielded_relayer_host
-    )
-    env["XIAN_SHIELDED_RELAYER_PORT"] = str(shielded_relayer_port)
     return ensure_stack_security_env(env)
 
 
@@ -843,9 +824,6 @@ def backend_start(
     dex_automation_host: str,
     dex_automation_port: int,
     dex_automation_config: str | None,
-    shielded_relayer_enabled: bool,
-    shielded_relayer_host: str,
-    shielded_relayer_port: int,
     wait_for_health: bool,
     rpc_timeout_seconds: float,
     rpc_url: str,
@@ -872,11 +850,8 @@ def backend_start(
         dex_automation_enabled=dex_automation_enabled,
         dex_automation_host=dex_automation_host,
         dex_automation_config=dex_automation_config,
-        shielded_relayer_host=shielded_relayer_host,
-        shielded_relayer_port=shielded_relayer_port,
     )
     rpc_url = runtime_rpc_status_url(env, rpc_url)
-    env["XIAN_SHIELDED_RELAYER_NODE_URL"] = rpc_base_url(rpc_url)
 
     run_make_target(node_target, stream_output=True, env=env)
     if monitoring_enabled:
@@ -902,7 +877,6 @@ def backend_start(
         "public_metrics_enabled": env_truthy(env.get("XIAN_PUBLIC_METRICS_ENABLED")),
         "intentkit_enabled": intentkit_enabled,
         "dex_automation_enabled": dex_automation_enabled,
-        "shielded_relayer_enabled": shielded_relayer_enabled,
         "rpc_checked": wait_for_health,
     }
     if dashboard_enabled:
@@ -918,18 +892,13 @@ def backend_start(
             env.get("XIAN_GRAFANA_HOST", "127.0.0.1"),
             env.get("XIAN_GRAFANA_PORT", "3000"),
         )
-    if shielded_relayer_enabled:
-        result["shielded_relayer_url"] = http_url(
-            env.get("XIAN_SHIELDED_RELAYER_PUBLIC_HOST") or shielded_relayer_host,
-            shielded_relayer_port,
-        )
     if dex_automation_enabled:
         result["dex_automation_url"] = http_url(
             env.get("XIAN_DEX_AUTOMATION_PUBLIC_HOST") or dex_automation_host,
             dex_automation_port,
         )
     rpc_status = None
-    if wait_for_health or intentkit_enabled or dex_automation_enabled or shielded_relayer_enabled:
+    if wait_for_health or intentkit_enabled or dex_automation_enabled:
         rpc_status = wait_for_rpc_ready(
             rpc_url=rpc_url,
             timeout_seconds=rpc_timeout_seconds,
@@ -960,14 +929,6 @@ def backend_start(
             rpc_url=rpc_base_url(rpc_url),
             env=env,
         )
-    if shielded_relayer_enabled:
-        if rpc_status is None:
-            raise RuntimeError("shielded relayer requires RPC readiness")
-        result["shielded_relayer_status"] = start_shielded_relayer_runtime(
-            bind_host=shielded_relayer_host,
-            port=shielded_relayer_port,
-            env=env,
-        )
     return result
 
 
@@ -992,9 +953,6 @@ def backend_stop(
     dex_automation_host: str,
     dex_automation_port: int,
     dex_automation_config: str | None,
-    shielded_relayer_enabled: bool,
-    shielded_relayer_host: str,
-    shielded_relayer_port: int,
 ) -> dict:
     container_target = "abci-bds-down" if bds_enabled else "abci-down"
     dashboard_target = "dashboard-bds-down" if bds_enabled else "dashboard-down"
@@ -1017,8 +975,6 @@ def backend_stop(
         dex_automation_enabled=dex_automation_enabled,
         dex_automation_host=dex_automation_host,
         dex_automation_config=dex_automation_config,
-        shielded_relayer_host=shielded_relayer_host,
-        shielded_relayer_port=shielded_relayer_port,
     )
     intentkit_result = None
     if intentkit_enabled:
@@ -1028,13 +984,6 @@ def backend_stop(
         dex_automation_result = stop_dex_automation_runtime(
             bind_host=dex_automation_host,
             port=dex_automation_port,
-            env=env,
-        )
-    shielded_relayer_result = None
-    if shielded_relayer_enabled:
-        shielded_relayer_result = stop_shielded_relayer_runtime(
-            bind_host=shielded_relayer_host,
-            port=shielded_relayer_port,
             env=env,
         )
     if dashboard_enabled:
@@ -1055,12 +1004,10 @@ def backend_stop(
         "public_metrics_enabled": env_truthy(env.get("XIAN_PUBLIC_METRICS_ENABLED")),
         "intentkit_enabled": intentkit_enabled,
         "dex_automation_enabled": dex_automation_enabled,
-        "shielded_relayer_enabled": shielded_relayer_enabled,
         "dashboard_target": dashboard_target if dashboard_enabled else None,
         "monitoring_target": monitoring_target if monitoring_enabled else None,
         "intentkit_status": intentkit_result,
         "dex_automation_status": dex_automation_result,
-        "shielded_relayer_status": shielded_relayer_result,
     }
 
 
@@ -1085,9 +1032,6 @@ def backend_status(
     dex_automation_host: str,
     dex_automation_port: int,
     dex_automation_config: str | None,
-    shielded_relayer_enabled: bool,
-    shielded_relayer_host: str,
-    shielded_relayer_port: int,
 ) -> dict:
     env = runtime_env(
         node_image_mode=node_image_mode,
@@ -1107,8 +1051,6 @@ def backend_status(
         dex_automation_enabled=dex_automation_enabled,
         dex_automation_host=dex_automation_host,
         dex_automation_config=dex_automation_config,
-        shielded_relayer_host=shielded_relayer_host,
-        shielded_relayer_port=shielded_relayer_port,
     )
     result = run_make_target("node-status", capture_output=True, env=env)
     payload = json.loads(result.stdout)
@@ -1116,7 +1058,6 @@ def backend_status(
     payload["monitoring_enabled"] = monitoring_enabled
     payload["intentkit_enabled"] = intentkit_enabled
     payload["dex_automation_enabled"] = dex_automation_enabled
-    payload["shielded_relayer_enabled"] = shielded_relayer_enabled
     payload["public_rpc_enabled"] = env_truthy(env.get("XIAN_PUBLIC_RPC_ENABLED"))
     payload["public_query_enabled"] = env_truthy(env.get("XIAN_PUBLIC_QUERY_ENABLED"))
     payload["public_metrics_enabled"] = env_truthy(env.get("XIAN_PUBLIC_METRICS_ENABLED"))
@@ -1142,9 +1083,6 @@ def backend_status(
         dex_automation_host=dex_automation_host,
         dex_automation_port=dex_automation_port,
         dex_automation_config=dex_automation_config,
-        shielded_relayer_enabled=shielded_relayer_enabled,
-        shielded_relayer_host=shielded_relayer_host,
-        shielded_relayer_port=shielded_relayer_port,
     )["endpoints"]
     payload["endpoints"] = endpoints
     if bds_enabled:
@@ -1288,33 +1226,6 @@ def backend_status(
         ) as exc:
             payload["dex_automation_reachable"] = False
             payload["dex_automation_error"] = str(exc)
-    if shielded_relayer_enabled:
-        payload["shielded_relayer_url"] = str(
-            endpoints.get("shielded_relayer", DEFAULT_SHIELDED_RELAYER_URL)
-        )
-        payload["shielded_relayer_status"] = get_shielded_relayer_status(
-            bind_host=shielded_relayer_host,
-            port=shielded_relayer_port,
-            env=env,
-        )
-        payload["shielded_relayer_running"] = bool(
-            payload["shielded_relayer_status"].get("shielded_relayer_running")
-        )
-        try:
-            payload["shielded_relayer_info"] = fetch_json(
-                str(endpoints["shielded_relayer_info"]),
-                timeout=2.0,
-            )
-            payload["shielded_relayer_reachable"] = True
-        except (
-            OSError,
-            URLError,
-            TimeoutError,
-            ValueError,
-            json.JSONDecodeError,
-        ) as exc:
-            payload["shielded_relayer_reachable"] = False
-            payload["shielded_relayer_error"] = str(exc)
     return payload
 
 
@@ -1339,9 +1250,6 @@ def backend_endpoints(
     dex_automation_host: str,
     dex_automation_port: int,
     dex_automation_config: str | None,
-    shielded_relayer_enabled: bool,
-    shielded_relayer_host: str,
-    shielded_relayer_port: int,
 ) -> dict:
     env = runtime_env(
         node_image_mode=node_image_mode,
@@ -1361,8 +1269,6 @@ def backend_endpoints(
         dex_automation_enabled=dex_automation_enabled,
         dex_automation_host=dex_automation_host,
         dex_automation_config=dex_automation_config,
-        shielded_relayer_host=shielded_relayer_host,
-        shielded_relayer_port=shielded_relayer_port,
     )
     rpc_port = env.get("XIAN_COMETBFT_RPC_PORT", "26657")
     rpc_base = http_url(env.get("XIAN_COMETBFT_RPC_HOST", "127.0.0.1"), rpc_port)
@@ -1434,14 +1340,6 @@ def backend_endpoints(
                 public_host=env.get("XIAN_DEX_AUTOMATION_PUBLIC_HOST"),
             )
         )
-    if shielded_relayer_enabled:
-        endpoints.update(
-            shielded_relayer_endpoints(
-                bind_host=shielded_relayer_host,
-                port=shielded_relayer_port,
-                public_host=env.get("XIAN_SHIELDED_RELAYER_PUBLIC_HOST"),
-            )
-        )
     endpoints.update(
         _discover_runtime_endpoints(
             bds_enabled=bds_enabled,
@@ -1470,7 +1368,6 @@ def backend_endpoints(
         "public_metrics_enabled": env_truthy(env.get("XIAN_PUBLIC_METRICS_ENABLED")),
         "intentkit_enabled": intentkit_enabled,
         "dex_automation_enabled": dex_automation_enabled,
-        "shielded_relayer_enabled": shielded_relayer_enabled,
         "intentkit_network_id": intentkit_network_id,
         "endpoints": endpoints,
     }
@@ -1497,9 +1394,6 @@ def backend_health(
     dex_automation_host: str,
     dex_automation_port: int,
     dex_automation_config: str | None,
-    shielded_relayer_enabled: bool,
-    shielded_relayer_host: str,
-    shielded_relayer_port: int,
     rpc_url: str,
     check_disk: bool,
 ) -> dict:
@@ -1523,9 +1417,6 @@ def backend_health(
         dex_automation_host=dex_automation_host,
         dex_automation_port=dex_automation_port,
         dex_automation_config=dex_automation_config,
-        shielded_relayer_enabled=shielded_relayer_enabled,
-        shielded_relayer_host=shielded_relayer_host,
-        shielded_relayer_port=shielded_relayer_port,
     )
     endpoints = status["endpoints"]
     if rpc_url == DEFAULT_RPC_STATUS_URL:
@@ -1710,15 +1601,6 @@ def backend_health(
                 "error": status.get("dex_automation_error"),
             },
         }
-    if shielded_relayer_enabled:
-        checks["shielded_relayer"] = {
-            "ok": bool(status.get("shielded_relayer_running"))
-            and bool(status.get("shielded_relayer_reachable")),
-            "detail": {
-                "url": endpoints.get("shielded_relayer"),
-                "error": status.get("shielded_relayer_error"),
-            },
-        }
 
     storage = None
     if check_disk:
@@ -1748,7 +1630,6 @@ def backend_health(
         "intentkit_enabled": intentkit_enabled,
         "intentkit_network_id": intentkit_network_id,
         "dex_automation_enabled": dex_automation_enabled,
-        "shielded_relayer_enabled": shielded_relayer_enabled,
         "state": state,
         "cometbft_binary_version": status.get("cometbft_binary_version"),
         "checks": checks,
@@ -2081,12 +1962,10 @@ def backend_localnet_e2e(
     resume_dir: str | None,
     invariant_rounds: int = 48,
     suite: str = DEFAULT_SUITE,
-    require_shielded: bool = False,
 ) -> dict:
     args = [
         "--suite",
         suite,
-        "--require-shielded" if require_shielded else "--no-require-shielded",
         "--nodes",
         str(nodes),
         "--genesis-network",
@@ -2224,23 +2103,6 @@ def add_dex_automation_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--dex-automation-config")
 
 
-def add_shielded_relayer_args(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "--shielded-relayer",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-    )
-    parser.add_argument(
-        "--shielded-relayer-host",
-        default=DEFAULT_SHIELDED_RELAYER_HOST,
-    )
-    parser.add_argument(
-        "--shielded-relayer-port",
-        type=int,
-        default=DEFAULT_SHIELDED_RELAYER_PORT,
-    )
-
-
 def add_public_surface_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--public-rpc",
@@ -2291,7 +2153,6 @@ def add_runtime_surface_args(parser: argparse.ArgumentParser) -> None:
     add_node_image_args(parser)
     add_intentkit_args(parser)
     add_dex_automation_args(parser)
-    add_shielded_relayer_args(parser)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -2586,9 +2447,6 @@ def build_parser() -> argparse.ArgumentParser:
     localnet_e2e = subparsers.add_parser("localnet-e2e")
     localnet_e2e.add_argument("--suite", choices=tuple(SUITES), default=DEFAULT_SUITE)
     localnet_e2e.add_argument(
-        "--require-shielded", action=argparse.BooleanOptionalAction, default=False
-    )
-    localnet_e2e.add_argument(
         "--bootstrap",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -2744,9 +2602,6 @@ def main(argv: list[str] | None = None) -> int:
             dex_automation_host=args.dex_automation_host,
             dex_automation_port=args.dex_automation_port,
             dex_automation_config=args.dex_automation_config,
-            shielded_relayer_enabled=args.shielded_relayer,
-            shielded_relayer_host=args.shielded_relayer_host,
-            shielded_relayer_port=args.shielded_relayer_port,
             wait_for_health=args.wait_for_health,
             rpc_timeout_seconds=args.rpc_timeout_seconds,
             rpc_url=args.rpc_url,
@@ -2772,9 +2627,6 @@ def main(argv: list[str] | None = None) -> int:
             dex_automation_host=args.dex_automation_host,
             dex_automation_port=args.dex_automation_port,
             dex_automation_config=args.dex_automation_config,
-            shielded_relayer_enabled=args.shielded_relayer,
-            shielded_relayer_host=args.shielded_relayer_host,
-            shielded_relayer_port=args.shielded_relayer_port,
         )
     elif args.command == "status":
         payload = backend_status(
@@ -2797,9 +2649,6 @@ def main(argv: list[str] | None = None) -> int:
             dex_automation_host=args.dex_automation_host,
             dex_automation_port=args.dex_automation_port,
             dex_automation_config=args.dex_automation_config,
-            shielded_relayer_enabled=args.shielded_relayer,
-            shielded_relayer_host=args.shielded_relayer_host,
-            shielded_relayer_port=args.shielded_relayer_port,
         )
     elif args.command == "endpoints":
         payload = backend_endpoints(
@@ -2822,9 +2671,6 @@ def main(argv: list[str] | None = None) -> int:
             dex_automation_host=args.dex_automation_host,
             dex_automation_port=args.dex_automation_port,
             dex_automation_config=args.dex_automation_config,
-            shielded_relayer_enabled=args.shielded_relayer,
-            shielded_relayer_host=args.shielded_relayer_host,
-            shielded_relayer_port=args.shielded_relayer_port,
         )
     elif args.command == "health":
         payload = backend_health(
@@ -2847,9 +2693,6 @@ def main(argv: list[str] | None = None) -> int:
             dex_automation_host=args.dex_automation_host,
             dex_automation_port=args.dex_automation_port,
             dex_automation_config=args.dex_automation_config,
-            shielded_relayer_enabled=args.shielded_relayer,
-            shielded_relayer_host=args.shielded_relayer_host,
-            shielded_relayer_port=args.shielded_relayer_port,
             rpc_url=args.rpc_url,
             check_disk=args.check_disk,
         )
@@ -2973,7 +2816,6 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "localnet-e2e":
         payload = backend_localnet_e2e(
             suite=args.suite,
-            require_shielded=args.require_shielded,
             bootstrap=args.bootstrap,
             build=args.build,
             nodes=args.nodes,

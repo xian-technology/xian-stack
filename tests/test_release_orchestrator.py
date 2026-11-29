@@ -12,6 +12,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import release_orchestrator as orchestrator
 
 
+def test_native_payment_verifier_versions_with_the_vm(monkeypatch):
+    changed = ["packages/xian-matrict/native/wallet.c"]
+    monkeypatch.setattr(orchestrator, "list_changed_files", lambda *_: changed)
+    assert orchestrator.relevant_changed_files(orchestrator.UNITS["xian-vm-core"], None) == changed
+    assert "xian-zk" not in orchestrator.UNITS
+    assert "xian-zk" not in orchestrator.RELEASE_ORDER
+    assert orchestrator.UNITS["xian-js"].stack_component == "xian-js"
+
+
 def repo_state(sha: str) -> orchestrator.RepoState:
     return orchestrator.RepoState(
         branch="main",

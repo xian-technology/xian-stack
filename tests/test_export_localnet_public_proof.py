@@ -73,9 +73,9 @@ def test_export_keeps_only_reviewed_phase_fields_and_never_runtime_files(tmp_pat
     write(run / "operator-bundle.json", {"private_key": secret})
     write(run / "homes/config/priv_validator_key.json", {"priv_key": {"value": secret}})
     write(
-        run / "15-shielded-note-token.json",
+        run / "15-native-xian-matrict.json",
         phase(
-            "15-shielded-note-token",
+            "15-native-xian-matrict",
             {
                 "token": "con_token",
                 "proof_config": {"spend_key": "private-note-key"},
@@ -89,7 +89,7 @@ def test_export_keeps_only_reviewed_phase_fields_and_never_runtime_files(tmp_pat
     assert files == {
         "20261116T000000Z/00-bootstrap.json",
         "20261116T000000Z/03-atomic-rollback.json",
-        "20261116T000000Z/15-shielded-note-token.json",
+        "20261116T000000Z/15-native-xian-matrict.json",
         "20261116T000000Z/summary.json",
         "manifest.json",
     }
