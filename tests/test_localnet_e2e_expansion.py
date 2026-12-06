@@ -310,8 +310,6 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
             "/state_for_tx/",
             "/state_for_block/",
             "/developer_rewards/",
-            "/shielded_output_tags/",
-            "/shielded_wallet_history/",
             "/state_patch_bundles",
             "/state_patches/limit=5/offset=0",
             "/state_changes_for_patch/",
@@ -325,8 +323,6 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
             "contracts",
             "events",
             "rewards",
-            "shielded_output_tags",
-            "shielded_outputs",
             "state",
             "state_changes",
             "state_patches",
@@ -340,7 +336,6 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
             "events",
             "state",
             "state_changes",
-            "shielded_output_tags",
         ):
             self.assertIn(table, localnet_e2e.BDS_REQUIRED_TABLE_INDEXES)
 

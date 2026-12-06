@@ -71,8 +71,8 @@ class BackendSecurityDefaultsTests(unittest.TestCase):
             self.assertEqual("omit", env["XIAN_POSTGRAPHILE_SIMPLE_COLLECTIONS"])
             self.assertEqual("60", env["XIAN_POSTGRAPHILE_SCHEMA_WAIT_TIMEOUT_SECONDS"])
             self.assertEqual(
-                "addresses,bds_meta,blocks,contracts,dex_markets,dex_trades,events,rewards,shielded_output_tags,"
-                "shielded_outputs,state,state_changes,state_patches,transactions",
+                "addresses,bds_meta,blocks,contracts,dex_markets,dex_trades,events,rewards,"
+                "state,state_changes,state_patches,transactions",
                 env["XIAN_POSTGRAPHILE_REQUIRED_TABLES"],
             )
             self.assertEqual("0", env["XIAN_PUBLIC_RPC_ENABLED"])
