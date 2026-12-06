@@ -78,7 +78,9 @@ jobs:
 
       - name: Audit PostGraphile npm dependencies
         working-directory: xian-stack/docker/postgraphile
-        run: npm audit --include=dev --audit-level=info
+        run: |
+          npm ci --dry-run --include=dev --ignore-scripts --no-audit --no-fund
+          npm audit --include=dev --audit-level=info
 
       - name: Check out pinned localnet dependencies
         uses: ./xian-stack/.github/actions/checkout-localnet
