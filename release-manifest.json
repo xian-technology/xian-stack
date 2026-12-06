@@ -40,8 +40,7 @@
     "s6_overlay_noarch_sha256": "b720f9d9340efc8bb07528b9743813c836e4b02f8693d90241f047998b4c53cf",
     "s6_overlay_x86_64_sha256": "a93f02882c6ed46b21e7adb5c0add86154f01236c93cd82c7d682722e8840563",
     "s6_overlay_aarch64_sha256": "0952056ff913482163cc30e35b2e944b507ba1025d78f5becbb89367bf344581",
-    "cometbft_source_commit": "0880b4d378f347ab16e54ec677ff50d803f37d62",
-    "cometbft_abci_flush_patch_sha256": "cd1b4d4fc38d108ad57e557cb9d15a0cdce044c2c2c21324166dee39e2cc8d00"
+    "cometbft_source_commit": "0880b4d378f347ab16e54ec677ff50d803f37d62"
   },
   "images": {
     "integrated": "xian-node"

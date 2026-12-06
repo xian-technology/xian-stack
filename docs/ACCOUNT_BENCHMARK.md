@@ -1,14 +1,13 @@
 # Paid account and validator benchmarks
 
 Run from the matching sibling checkouts. Use Go 1.25 or later, Python 3.14,
-`uv`, `bash`, `sha256sum`, `patch` and `tar` on the host. The builder fetches the
+`uv`, `bash`, `sha256sum` and `tar` on the host. The builder fetches the
 CometBFT archive named in the release manifest and verifies its SHA256 before
-compiling the node and validator key tool. It also verifies and applies the
-2 ms ABCI socket flush patch specified in the release manifest. The benchmark
-requires the exact upstream commit and patch identity and records the binary
-SHA256. Historical stock manifests require the upstream commit alone. Use
+compiling the node and validator key tool. The benchmark verifies the upstream
+commit and records the binary SHA256. Use
 `scripts/build_comet_tools.py --manifest PATH --output DIR` for a specific
-release.
+release. Reproducing a manifest that pins an ABCI socket flush patch also
+requires the `patch` command and includes the patch digest in the build identity.
 
 ```sh
 uv sync --locked --group dev

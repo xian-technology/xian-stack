@@ -208,7 +208,6 @@ The manifest pins:
 - a fixed `SOURCE_DATE_EPOCH` for deterministic wheel archives and image layers
 - pinned Python build-tool versions for `pip`, `packaging`, `wheel`, and `maturin`
 - the upstream CometBFT version, commit, archive URL and archive SHA256
-- the reviewed 2 ms ABCI socket patch digest in `cometbft_abci_flush_patch_sha256`
 - the s6-overlay version plus architecture-specific archive SHA256 values
 - the output image names
 
