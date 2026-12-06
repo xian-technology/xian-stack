@@ -274,9 +274,14 @@ def validate_manifest_sources(data):
     )
     require(matches(data["image_id"], r"sha256:[0-9a-f]{64}"), "Invalid source image ID")
     policy = data["execution_policy"]
-    exact_fields(policy, POLICY_PATTERNS, "execution policy")
+    patterns = POLICY_PATTERNS
+    if isinstance(policy, dict) and "account_authorization_revision" in policy:
+        patterns = patterns | {
+            "account_authorization_revision": r"xian-account-authorization-[1-9][0-9]*"
+        }
+    exact_fields(policy, patterns, "execution policy")
     require(
-        all(matches(policy[name], pattern) for name, pattern in POLICY_PATTERNS.items()),
+        all(matches(policy[name], pattern) for name, pattern in patterns.items()),
         "Invalid source execution policy",
     )
 

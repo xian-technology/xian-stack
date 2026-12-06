@@ -46,6 +46,15 @@ def manifest():
     }
 
 
+def test_recovery_authorization_revision_is_valid_manifest_source():
+    data = manifest()
+    data["execution_policy"]["account_authorization_revision"] = "xian-account-authorization-2"
+    bridge.validate_manifest_sources(data)
+    data["execution_policy"]["account_authorization_revision"] = "unknown"
+    with pytest.raises(ValueError, match="execution policy"):
+        bridge.validate_manifest_sources(data)
+
+
 def public_files():
     files = {
         "home/config/config.toml": (

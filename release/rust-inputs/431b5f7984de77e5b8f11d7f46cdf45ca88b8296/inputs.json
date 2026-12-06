@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "contracting_ref": "431b5f7984de77e5b8f11d7f46cdf45ca88b8296",
+  "sha256": {
+    "xian-compiler-core": "727feff7068bd782777c34a0f1c22065caadc5099ffb7c3acaa5ed638b2b84dd",
+    "xian-vm-core": "d6126a5f4b56dc46e4e70bd329faec1dafd99616a7d0020b6362c015dc68945a"
+  },
+  "provenance": {
+    "source": "The compiler and VM Cargo.lock files are tracked at this immutable contracting revision. Both dependency graphs were resolved on a clean checkout using cargo metadata --locked --offline."
+  }
+}

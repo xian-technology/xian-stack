@@ -28,6 +28,15 @@ def test_current_replay_requires_matching_image_policy():
         replay.validate_replay_policy({"execution_policy": POLICY}, {"execution_policy": None})
 
 
+def test_replay_preserves_historical_account_authorization():
+    hardened = POLICY | {"account_authorization_revision": "xian-account-authorization-2"}
+    for policy in (POLICY, hardened):
+        replay.validate_replay_policy({"execution_policy": policy}, {"execution_policy": policy})
+    for corpus, image in ((POLICY, hardened), (hardened, POLICY)):
+        with pytest.raises(E2EError, match="execution policy"):
+            replay.validate_replay_policy({"execution_policy": corpus}, {"execution_policy": image})
+
+
 def test_legacy_replay_requires_explicit_matching_image_id():
     image = {"image_id": "sha256:old", "execution_policy": None}
     replay.validate_replay_policy({}, image, legacy_image_id="sha256:old")
