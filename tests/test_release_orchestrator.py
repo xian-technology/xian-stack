@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tomllib
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -196,6 +197,51 @@ class ReleaseOrchestratorGithubCheckTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(orchestrator.ReleaseError, "packages/dex"):
                     orchestrator.read_source_version(orchestrator.UNITS["xian-js"])
+
+
+def test_linter_release_updates_both_package_versions_and_locks(tmp_path: Path) -> None:
+    unit = orchestrator.UNITS["xian-linter"]
+    plan = orchestrator.ReleasePlan(
+        unit=unit,
+        latest_tag="v0.4.3",
+        latest_version="0.4.3",
+        source_version="0.4.4",
+        target_version="0.4.5-rc.1",
+        version_mode="bump",
+        changed_files=[],
+        reason="test",
+    )
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "0.4.4"\n')
+    (tmp_path / "Cargo.toml").write_text('[package]\nversion = "0.4.4"\n')
+    (tmp_path / "Cargo.lock").write_text(
+        'version = 4\n\n[[package]]\nname = "xian-linter"\nversion = "0.4.4"\n'
+    )
+    (tmp_path / "uv.lock").write_text(
+        'version = 1\n\n[[package]]\nname = "xian-tech-linter"\nversion = "0.4.4"\n'
+    )
+    with patch.dict(
+        orchestrator.REPOS, {"xian-linter": orchestrator.RepoConfig("xian-linter", tmp_path)}
+    ):
+        changed = orchestrator.sync_unit_files(plan, {})
+
+    assert {path.name for path in changed} == {
+        "pyproject.toml",
+        "Cargo.toml",
+        "Cargo.lock",
+        "uv.lock",
+    }
+    assert (
+        tomllib.loads((tmp_path / "pyproject.toml").read_text())["project"]["version"]
+        == "0.4.5-rc.1"
+    )
+    assert (
+        tomllib.loads((tmp_path / "Cargo.toml").read_text())["package"]["version"] == "0.4.5-rc.1"
+    )
+    assert (
+        tomllib.loads((tmp_path / "Cargo.lock").read_text())["package"][0]["version"]
+        == "0.4.5-rc.1"
+    )
+    assert tomllib.loads((tmp_path / "uv.lock").read_text())["package"][0]["version"] == "0.4.5rc1"
 
 
 if __name__ == "__main__":

@@ -359,7 +359,7 @@ def read_pyproject_version(path: Path) -> str:
     return match.group(1)
 
 
-def set_pyproject_version(path: Path, version: str) -> bool:
+def set_toml_version(path: Path, version: str) -> bool:
     text = read_text(path)
     updated, count = PYPROJECT_VERSION_RE.subn(f'version = "{version}"', text, count=1)
     if count != 1:
@@ -448,7 +448,7 @@ def update_json_dependencies(path: Path, updates: dict[str, str]) -> bool:
     return changed
 
 
-def update_uv_lock_version(path: Path, project_name: str, version: str) -> bool:
+def update_lock_version(path: Path, project_name: str, version: str) -> bool:
     pattern = re.compile(
         rf'(\[\[package\]\]\nname = "{re.escape(project_name)}"\nversion = ")([^"]+)(")',
         re.MULTILINE,
@@ -1127,7 +1127,7 @@ def sync_unit_files(plan: ReleasePlan, plans_by_key: dict[str, ReleasePlan]) -> 
         record_change(
             changed_paths,
             repo_path / "packages/xian-compiler-core/pyproject.toml",
-            set_pyproject_version(
+            set_toml_version(
                 repo_path / "packages/xian-compiler-core/pyproject.toml",
                 version,
             ),
@@ -1145,8 +1145,21 @@ def sync_unit_files(plan: ReleasePlan, plans_by_key: dict[str, ReleasePlan]) -> 
             record_change(
                 changed_paths,
                 lock_path,
-                update_uv_lock_version(lock_path, "xian-tech-compiler-core", version),
+                update_lock_version(lock_path, "xian-tech-compiler-core", version),
             )
+    elif plan.unit.key == "xian-linter":
+        pep440_version = (
+            version.replace("-alpha.", "a").replace("-beta.", "b").replace("-rc.", "rc")
+        )
+        for filename in ("pyproject.toml", "Cargo.toml"):
+            path = repo_path / filename
+            record_change(changed_paths, path, set_toml_version(path, version))
+        for filename, package, locked_version in (
+            ("Cargo.lock", "xian-linter", version),
+            ("uv.lock", "xian-tech-linter", pep440_version),
+        ):
+            path = repo_path / filename
+            record_change(changed_paths, path, update_lock_version(path, package, locked_version))
     elif plan.unit.key in {"xian-accounts", "xian-runtime-types", "xian-vm-core"}:
         package_dir = {
             "xian-accounts": "packages/xian-accounts",
@@ -1154,12 +1167,12 @@ def sync_unit_files(plan: ReleasePlan, plans_by_key: dict[str, ReleasePlan]) -> 
             "xian-vm-core": "packages/xian-vm-core",
         }[plan.unit.key]
         target_path = repo_path / package_dir / "pyproject.toml"
-        record_change(changed_paths, target_path, set_pyproject_version(target_path, version))
+        record_change(changed_paths, target_path, set_toml_version(target_path, version))
     else:
         record_change(
             changed_paths,
             repo_path / "pyproject.toml",
-            set_pyproject_version(repo_path / "pyproject.toml", version),
+            set_toml_version(repo_path / "pyproject.toml", version),
         )
 
     return sorted(changed_paths)
