@@ -1,6 +1,6 @@
 import pg from "pg";
 
-const DEFAULT_REQUIRED_TABLES = "blocks,transactions,events,addresses,shielded_outputs,dex_markets,dex_trades";
+const DEFAULT_REQUIRED_TABLES = "blocks,transactions,events,addresses,dex_markets,dex_trades";
 const DEFAULT_TIMEOUT_SECONDS = 60;
 const POLL_INTERVAL_MS = 1000;
 
