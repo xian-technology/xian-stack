@@ -11,11 +11,11 @@
     },
     "xian-contracting": {
       "repository": "xian-technology/xian-contracting",
-      "ref": "431b5f7984de77e5b8f11d7f46cdf45ca88b8296"
+      "ref": "17d7c6010404289b9abb6947ed957aa5b10b41c5"
     },
     "xian-py": {
       "repository": "xian-technology/xian-py",
-      "ref": "52b554637142a7fd32f69404198074a05ba054a9"
+      "ref": "789d419751148782e507da3d5fdcfdc36f09b342"
     },
     "xian-js": {
       "repository": "xian-technology/xian-js",
