@@ -414,6 +414,7 @@ uv run python scripts/localnet_replay_corpus.py \
   --image xian-node-integrated:local --output .artifacts/replay-check
 ```
 
+The corpus must record an execution policy that matches the selected image.
 Use a fresh output directory for each replay. See the
 [public E2E guide](../xian-docs-web/node/localnet-e2e.md) for the coverage and
 interpretation of these checks.

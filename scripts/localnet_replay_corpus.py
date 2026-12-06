@@ -37,11 +37,10 @@ from localnet_sync_checks import set_config
 
 REPOS = ("xian-stack", "xian-abci", "xian-contracting", "xian-py", "xian-configs")
 IMAGE_POLICY_PROBE = """import json
-from xian import execution_policy
+from xian.execution_policy import current_execution_policy
 from xian.execution_engine import build_vm_runtime
 build_vm_runtime()
-policy = getattr(execution_policy, 'current_execution_policy', None)
-print(json.dumps(policy() if policy else None))
+print(json.dumps(current_execution_policy()))
 """
 
 
@@ -60,19 +59,11 @@ CORE_EXECUTION_POLICY_KEYS = frozenset(
 )
 
 
-def validate_replay_policy(manifest, image, *, legacy_image_id=None):
+def validate_replay_policy(manifest, image):
     policy = manifest.get("execution_policy")
-    if policy is None:
-        require(
-            legacy_image_id is not None
-            and image.get("image_id") == legacy_image_id
-            and image.get("execution_policy") is None,
-            "legacy corpus requires its explicitly pinned legacy image ID",
-        )
-        return
+    require(isinstance(policy, dict), "replay corpus requires an execution policy")
     require(
-        isinstance(policy, dict)
-        and CORE_EXECUTION_POLICY_KEYS <= set(policy)
+        CORE_EXECUTION_POLICY_KEYS <= set(policy)
         and all(isinstance(value, str) and value for value in policy.values())
         and policy == image.get("execution_policy"),
         "replay image execution policy does not match the corpus",
@@ -203,11 +194,11 @@ def replay_input_hashes(home):
     return expected
 
 
-async def verify_corpus(corpus, image, output, *, legacy_image_id=None):
+async def verify_corpus(corpus, image, output):
     manifest = json.loads((corpus / "manifest.json").read_text())
     require(not output.exists(), f"Replay output already exists: {output}")
     image_info = await inspect_replay_image(image)
-    validate_replay_policy(manifest, image_info, legacy_image_id=legacy_image_id)
+    validate_replay_policy(manifest, image_info)
     output.mkdir(parents=True)
     with tarfile.open(corpus / "blocks.tar.gz") as archive:
         archive.extractall(output, filter="data")
@@ -333,10 +324,6 @@ def main():
     parser.add_argument("--corpus", type=Path, required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument(
-        "--legacy-image-id",
-        help="Exact sha256 image ID required for an unversioned historical corpus",
-    )
     args = parser.parse_args()
     print(
         json.dumps(
@@ -345,7 +332,6 @@ def main():
                     args.corpus.resolve(),
                     args.image,
                     args.output.resolve(),
-                    legacy_image_id=args.legacy_image_id,
                 )
             ),
             indent=2,

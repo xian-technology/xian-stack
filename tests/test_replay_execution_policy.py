@@ -37,18 +37,6 @@ def test_replay_preserves_historical_account_authorization():
             replay.validate_replay_policy({"execution_policy": corpus}, {"execution_policy": image})
 
 
-def test_legacy_replay_requires_explicit_matching_image_id():
-    image = {"image_id": "sha256:old", "execution_policy": None}
-    replay.validate_replay_policy({}, image, legacy_image_id="sha256:old")
-    for identity in (None, "sha256:other"):
-        with pytest.raises(E2EError, match="legacy"):
-            replay.validate_replay_policy({}, image, legacy_image_id=identity)
-    with pytest.raises(E2EError, match="legacy"):
-        replay.validate_replay_policy(
-            {}, image | {"execution_policy": POLICY}, legacy_image_id="sha256:old"
-        )
-
-
 def test_incompatible_corpus_is_rejected_before_extraction_or_output_mutation(tmp_path):
     corpus = tmp_path / "corpus"
     corpus.mkdir()
@@ -59,7 +47,7 @@ def test_incompatible_corpus_is_rejected_before_extraction_or_output_mutation(tm
     with patch.object(
         replay, "inspect_replay_image", AsyncMock(return_value={"execution_policy": POLICY})
     ):
-        with pytest.raises(E2EError, match="legacy"):
+        with pytest.raises(E2EError, match="requires an execution policy"):
             asyncio.run(replay.verify_corpus(corpus, "new-image", output))
     assert not output.exists()
     assert source.read_bytes() == before
