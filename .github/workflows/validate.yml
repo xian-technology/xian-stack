@@ -141,6 +141,15 @@ jobs:
         working-directory: xian-stack
         run: uv run --locked pytest -q
 
+      - name: Set up Node.js for the PostGraphile audit
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+
+      - name: Audit PostGraphile npm dependencies
+        working-directory: xian-stack/docker/postgraphile
+        run: npm audit --include=dev --audit-level=info
+
       - name: Exercise native PostGraphile against PostgreSQL
         working-directory: xian-stack
         env:
