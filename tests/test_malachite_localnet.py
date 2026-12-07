@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import random
 import socket
 import stat
 import subprocess
@@ -279,17 +280,14 @@ def test_start_refuses_an_occupied_port(network):
 
 def free_port_offset(validators):
     port_count = validators * 3
-    for _ in range(20):
+    # Keep the range outside the default client ephemeral ports on macOS and Linux.
+    for base_port in random.sample(range(20_000, 30_000 - port_count + 1), 20):
         with ExitStack() as stack:
-            first = stack.enter_context(socket.socket())
-            first.bind(("127.0.0.1", 0))
-            base_port = first.getsockname()[1]
-            if base_port + port_count - 1 > 65535:
-                continue
             try:
-                for port in range(base_port + 1, base_port + port_count):
+                for port in range(base_port, base_port + port_count):
                     extra = stack.enter_context(socket.socket())
                     extra.bind(("127.0.0.1", port))
+                    extra.listen(1)
             except OSError:
                 continue
             return base_port - 37000
