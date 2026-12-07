@@ -46,9 +46,8 @@ These harness defaults do not change ordinary node block-policy defaults.
 
 ## Release Orchestrator
 
-Use the local orchestrator in `xian-stack` when you want one command to release
-every repo whose `origin/main` changed since its latest relevant tag
-(`<workspace>` is the directory that holds the sibling repos):
+Use the local orchestrator in `xian-stack` to release changed components and
+promote prereleases. `<workspace>` is the directory that holds the sibling repos.
 
 ```bash
 cd <workspace>/xian-stack
@@ -58,7 +57,8 @@ python3 ./scripts/release_orchestrator.py apply
 
 Use the default stable flow unless a prerelease was explicitly requested. Do not
 pass `--beta` for normal releases.
-A default patch release promotes a prerelease such as `0.5.0-rc.2` to `0.5.0`.
+A default patch release promotes a prerelease such as `0.5.0-rc.2` to `0.5.0`
+even when the component has no changes since the prerelease tag.
 
 For the beta channel, pass the channel option before the subcommand:
 

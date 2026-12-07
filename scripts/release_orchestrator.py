@@ -806,6 +806,99 @@ def build_stack_manifest_updates(plans_by_key: dict[str, ReleasePlan]) -> dict[s
     return updates
 
 
+def stack_dependency_reasons(
+    plans_by_key: dict[str, ReleasePlan], manifest_updates: dict[str, str]
+) -> list[str]:
+    reasons = []
+    if manifest_updates:
+        refs = ", ".join(f"{name}@{sha[:12]}" for name, sha in sorted(manifest_updates.items()))
+        reasons.append(f"release-manifest.json will advance {refs}")
+    future_releases = sorted(
+        {
+            plan.unit.stack_component
+            for plan in plans_by_key.values()
+            if plan.unit.stack_component in {"xian-abci", "xian-contracting", "xian-py", "xian-js"}
+        }
+    )
+    if future_releases:
+        reasons.append("upstream release commits will advance " + ", ".join(future_releases))
+    return reasons
+
+
+def release_change_reasons(
+    latest_tag: str | None,
+    latest_version: str | None,
+    changed_files: list[str],
+    *,
+    promote_prereleases: bool,
+) -> list[str]:
+    if changed_files:
+        if latest_tag is None:
+            return [f"{len(changed_files)} tracked file(s) present for initial release"]
+        return [f"{len(changed_files)} file(s) changed since {latest_tag}"]
+    if promote_prereleases and latest_version is not None and "-" in latest_version:
+        return [f"promote prerelease {latest_tag}"]
+    return []
+
+
+def plan_release_unit(
+    unit: ReleaseUnit,
+    plans_by_key: dict[str, ReleasePlan],
+    *,
+    bump: str,
+    prerelease_channel: str | None,
+    force_all: bool,
+) -> ReleasePlan | None:
+    latest_tag = latest_tag_for_unit(unit)
+    latest_version = version_from_tag(unit, latest_tag)
+    changed_files = relevant_changed_files(unit, latest_tag)
+    reason_parts = release_change_reasons(
+        latest_tag,
+        latest_version,
+        changed_files,
+        promote_prereleases=prerelease_channel is None and bump == "patch",
+    )
+    manifest_updates = None
+    is_stack = unit.key == "xian-stack"
+    if is_stack:
+        manifest_updates = build_stack_manifest_updates(plans_by_key)
+        reason_parts.extend(stack_dependency_reasons(plans_by_key, manifest_updates))
+    else:
+        reason_parts.extend(
+            f"{key} will release {plans_by_key[key].target_version}"
+            for key in unit.trigger_units
+            if key in plans_by_key
+        )
+
+    if not reason_parts:
+        if not force_all:
+            return None
+        reason_parts.append("forced release requested")
+
+    source_version = None if is_stack else read_source_version(unit)
+    target_version, version_mode = choose_target_version(
+        unit,
+        latest_version,
+        source_version,
+        bump,
+        prerelease_channel,
+    )
+    plan = ReleasePlan(
+        unit=unit,
+        latest_tag=latest_tag,
+        latest_version=latest_version,
+        source_version=source_version,
+        target_version=target_version,
+        version_mode=version_mode,
+        changed_files=changed_files,
+        reason="; ".join(reason_parts),
+        stack_manifest_updates=manifest_updates,
+    )
+    if tag_exists(REPOS[unit.repo], plan.tag):
+        raise ReleaseError(f"{unit.key}: tag {plan.tag} already exists")
+    return plan
+
+
 def plan_releases(
     repo_states: dict[str, RepoState],
     *,
@@ -814,117 +907,23 @@ def plan_releases(
     force_all: bool = False,
     skip_units: set[str] | None = None,
 ) -> list[ReleasePlan]:
-    plans: list[ReleasePlan] = []
     plans_by_key: dict[str, ReleasePlan] = {}
     skipped = skip_units or set()
 
     for key in RELEASE_ORDER:
         if key in skipped:
             continue
-        unit = UNITS[key]
-        latest_tag = latest_tag_for_unit(unit)
-        latest_version = version_from_tag(unit, latest_tag)
-
-        if unit.key == "xian-stack":
-            direct_changes = relevant_changed_files(unit, latest_tag)
-            manifest_updates = build_stack_manifest_updates(plans_by_key)
-            future_component_releases = sorted(
-                {
-                    planned.unit.stack_component
-                    for planned in plans_by_key.values()
-                    if planned.unit.stack_component
-                    in {"xian-abci", "xian-contracting", "xian-py", "xian-js"}
-                }
-            )
-            reason_parts: list[str] = []
-            if direct_changes:
-                reason_parts.append(
-                    f"{len(direct_changes)} repo file(s) changed since {latest_tag}"
-                )
-            if manifest_updates:
-                reason_parts.append(
-                    "release-manifest.json will advance "
-                    + ", ".join(
-                        f"{name}@{sha[:12]}" for name, sha in sorted(manifest_updates.items())
-                    )
-                )
-            if future_component_releases:
-                reason_parts.append(
-                    "upstream release commits will advance " + ", ".join(future_component_releases)
-                )
-            if force_all and not reason_parts:
-                reason_parts.append("forced release requested")
-            if not reason_parts:
-                continue
-            target_version, version_mode = choose_target_version(
-                unit,
-                latest_version,
-                None,
-                bump,
-                prerelease_channel,
-            )
-            if tag_exists(REPOS[unit.repo], f"{unit.tag_prefix}{target_version}"):
-                raise ReleaseError(
-                    f"{unit.key}: tag {unit.tag_prefix}{target_version} already exists"
-                )
-            plan = ReleasePlan(
-                unit=unit,
-                latest_tag=latest_tag,
-                latest_version=latest_version,
-                source_version=None,
-                target_version=target_version,
-                version_mode=version_mode,
-                changed_files=direct_changes,
-                reason="; ".join(reason_parts),
-                stack_manifest_updates=manifest_updates,
-            )
-            plans.append(plan)
-            plans_by_key[unit.key] = plan
-            continue
-
-        changed_files = relevant_changed_files(unit, latest_tag)
-        reason_parts = []
-        if changed_files:
-            if latest_tag is None:
-                reason_parts.append(
-                    f"{len(changed_files)} tracked file(s) present for initial release"
-                )
-            else:
-                reason_parts.append(f"{len(changed_files)} file(s) changed since {latest_tag}")
-        for dependency in unit.trigger_units:
-            if dependency in plans_by_key:
-                dependency_plan = plans_by_key[dependency]
-                reason_parts.append(f"{dependency} will release {dependency_plan.target_version}")
-        if force_all and not reason_parts:
-            reason_parts.append("forced release requested")
-        if not reason_parts:
-            continue
-
-        source_version = read_source_version(unit)
-        target_version, version_mode = choose_target_version(
-            unit,
-            latest_version,
-            source_version,
-            bump,
-            prerelease_channel,
+        plan = plan_release_unit(
+            UNITS[key],
+            plans_by_key,
+            bump=bump,
+            prerelease_channel=prerelease_channel,
+            force_all=force_all,
         )
-        if tag_exists(REPOS[unit.repo], f"{unit.tag_prefix}{target_version}"):
-            raise ReleaseError(f"{unit.key}: tag {unit.tag_prefix}{target_version} already exists")
+        if plan is not None:
+            plans_by_key[key] = plan
 
-        plan = ReleasePlan(
-            unit=unit,
-            latest_tag=latest_tag,
-            latest_version=latest_version,
-            source_version=source_version,
-            target_version=target_version,
-            version_mode=version_mode,
-            changed_files=changed_files,
-            reason="; ".join(reason_parts),
-        )
-        plans.append(plan)
-        plans_by_key[unit.key] = plan
-
-    return plans
+    return list(plans_by_key.values())
 
 
 def record_change(changed_paths: set[Path], path: Path, changed: bool) -> None:
@@ -1380,8 +1379,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Plan or apply coordinated release tags across the Xian workspace. "
-            "The script releases only units whose origin/main changed since their "
-            "latest matching tag."
+            "The default stable plan also promotes units whose latest tag is a prerelease."
         )
     )
     parser.add_argument(

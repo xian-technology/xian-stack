@@ -38,6 +38,38 @@ def test_requested_stack_prerelease_continues_the_release_candidate_series():
     assert (target, mode) == ("0.5.0-rc.3", "rc-bump")
 
 
+@pytest.mark.parametrize("unit_key", ["xian-linter", "xian-stack"])
+@pytest.mark.parametrize(
+    ("latest", "bump", "channel", "expected"),
+    [
+        ("0.5.0-rc.2", "patch", None, ["v0.5.0"]),
+        ("0.5.0-rc.2", "minor", None, []),
+        ("0.5.0-rc.2", "patch", "rc", []),
+        ("0.5.0", "patch", None, []),
+    ],
+)
+def test_stable_release_plan_promotes_an_unchanged_candidate(
+    monkeypatch, unit_key, latest, bump, channel, expected
+):
+    monkeypatch.setattr(
+        orchestrator, "latest_tag_for_unit", lambda unit: f"{unit.tag_prefix}{latest}"
+    )
+    monkeypatch.setattr(orchestrator, "relevant_changed_files", lambda *_: [])
+    monkeypatch.setattr(orchestrator, "build_stack_manifest_updates", lambda _: {})
+    monkeypatch.setattr(orchestrator, "read_source_version", lambda _: latest)
+    monkeypatch.setattr(orchestrator, "tag_exists", lambda *_: False)
+
+    plans = orchestrator.plan_releases(
+        {},
+        bump=bump,
+        prerelease_channel=channel,
+        skip_units=set(orchestrator.UNITS) - {unit_key},
+    )
+
+    assert [plan.tag for plan in plans] == expected
+    assert all("promote" in plan.reason for plan in plans)
+
+
 def test_native_payment_verifier_versions_with_the_vm(monkeypatch):
     changed = ["packages/xian-matrict/native/wallet.c"]
     monkeypatch.setattr(orchestrator, "list_changed_files", lambda *_: changed)
