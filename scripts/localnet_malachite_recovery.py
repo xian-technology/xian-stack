@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -138,6 +139,10 @@ async def make_observer(runner, label):
     config_dir = observer.home / "app/config"
     config_dir.mkdir(mode=0o700, parents=True)
     (config_dir / GENESIS).symlink_to(runner.genesis_path(None))
+    # Replay re-applies governed patches from the verified local bundle files.
+    bundles = runner.patch_directory(runner.nodes[0])
+    if bundles.is_dir():
+        shutil.copytree(bundles, config_dir / "state-patches")
     key = observer.home / NETWORK_KEY
     await command(runner.native.node_bin, "keygen", "--output", key)
     settings = {
