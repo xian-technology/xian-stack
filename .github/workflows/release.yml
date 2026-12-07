@@ -61,10 +61,7 @@ jobs:
         id: resolve
         shell: bash
         run: |
-          manifest=release-manifest.json
-          if [[ -f release-manifest.malachite.json ]]; then
-            manifest=release-manifest.malachite.json
-          fi
+          manifest="$(python ./scripts/release_manifest.py select)"
           python ./scripts/release_manifest.py --manifest "$manifest" github-output --github-output "$GITHUB_OUTPUT"
           echo "manifest_file=$manifest" >> "$GITHUB_OUTPUT"
 

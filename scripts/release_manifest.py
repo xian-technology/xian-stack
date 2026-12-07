@@ -176,6 +176,22 @@ def validated_manifest(path: Path) -> dict:
     return data
 
 
+def active_manifest_path(root: Path) -> Path:
+    malachite = root / "release-manifest.malachite.json"
+    return malachite if malachite.is_file() else root / "release-manifest.json"
+
+
+def malachite_source_inputs(abci_dir: Path, ref: str) -> tuple[str, str]:
+    cargo = git_bytes(abci_dir, "show", f"{ref}:malachite-node/Cargo.toml")
+    lock = git_bytes(abci_dir, "show", f"{ref}:malachite-node/Cargo.lock")
+    version = tomllib.loads(cargo.decode("utf-8"))["package"]["version"]
+    return version, hashlib.sha256(lock).hexdigest()
+
+
+def git_bytes(root: Path, *command: str) -> bytes:
+    return subprocess.check_output(["git", "-C", str(root), *command])
+
+
 def flatten_outputs(data: dict) -> dict[str, str]:
     engine = consensus_engine(data)
     outputs = {
@@ -194,6 +210,10 @@ def flatten_outputs(data: dict) -> dict[str, str]:
 
 def command_validate(args: argparse.Namespace) -> None:
     validated_manifest(args.manifest)
+
+
+def command_select(_args: argparse.Namespace) -> None:
+    print(active_manifest_path(Path.cwd()).name)
 
 
 def command_github_output(args: argparse.Namespace) -> None:
@@ -231,12 +251,8 @@ def malachite_candidate(
 
 
 def command_prepare_malachite(args: argparse.Namespace) -> None:
-    def git_bytes(root: Path, *command: str) -> bytes:
-        return subprocess.check_output(["git", "-C", str(root), *command])
-
     ref = git_bytes(args.abci_dir, "rev-parse", "HEAD").decode("ascii").strip()
-    cargo = git_bytes(args.abci_dir, "show", f"{ref}:malachite-node/Cargo.toml")
-    lock = git_bytes(args.abci_dir, "show", f"{ref}:malachite-node/Cargo.lock")
+    version, lock_sha256 = malachite_source_inputs(args.abci_dir, ref)
     py_ref = (
         git_bytes(args.py_dir, "rev-parse", "HEAD").decode("ascii").strip()
         if args.py_dir is not None
@@ -245,8 +261,8 @@ def command_prepare_malachite(args: argparse.Namespace) -> None:
     candidate = malachite_candidate(
         validated_manifest(args.manifest),
         ref,
-        tomllib.loads(cargo.decode("utf-8"))["package"]["version"],
-        hashlib.sha256(lock).hexdigest(),
+        version,
+        lock_sha256,
         args.image_name,
         py_ref=py_ref,
     )
@@ -266,6 +282,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     validate_parser = subparsers.add_parser("validate", help="Validate a release manifest.")
     validate_parser.set_defaults(func=command_validate)
+
+    select = subparsers.add_parser(
+        "select", help="Name the active release recipe in this checkout."
+    )
+    select.set_defaults(func=command_select)
 
     github_output_parser = subparsers.add_parser(
         "github-output",
