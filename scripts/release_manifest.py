@@ -205,10 +205,18 @@ def command_github_output(args: argparse.Namespace) -> None:
 
 
 def malachite_candidate(
-    base: dict, abci_ref: str, node_version: str, lock_sha256: str, image_name: str
+    base: dict,
+    abci_ref: str,
+    node_version: str,
+    lock_sha256: str,
+    image_name: str,
+    *,
+    py_ref: str | None = None,
 ) -> dict:
     components = dict(base["components"])
     components["xian-abci"] = {**components["xian-abci"], "ref": abci_ref}
+    if py_ref is not None:
+        components["xian-py"] = {**components["xian-py"], "ref": py_ref}
     build = {field: base["build"][field] for field in SHARED_BUILD_FIELDS}
     build.update(malachite_version=node_version, malachite_cargo_lock_sha256=lock_sha256)
     candidate = {
@@ -223,18 +231,24 @@ def malachite_candidate(
 
 
 def command_prepare_malachite(args: argparse.Namespace) -> None:
-    def git_bytes(*command: str) -> bytes:
-        return subprocess.check_output(["git", "-C", str(args.abci_dir), *command])
+    def git_bytes(root: Path, *command: str) -> bytes:
+        return subprocess.check_output(["git", "-C", str(root), *command])
 
-    ref = git_bytes("rev-parse", "HEAD").decode("ascii").strip()
-    cargo = git_bytes("show", f"{ref}:malachite-node/Cargo.toml")
-    lock = git_bytes("show", f"{ref}:malachite-node/Cargo.lock")
+    ref = git_bytes(args.abci_dir, "rev-parse", "HEAD").decode("ascii").strip()
+    cargo = git_bytes(args.abci_dir, "show", f"{ref}:malachite-node/Cargo.toml")
+    lock = git_bytes(args.abci_dir, "show", f"{ref}:malachite-node/Cargo.lock")
+    py_ref = (
+        git_bytes(args.py_dir, "rev-parse", "HEAD").decode("ascii").strip()
+        if args.py_dir is not None
+        else None
+    )
     candidate = malachite_candidate(
         validated_manifest(args.manifest),
         ref,
         tomllib.loads(cargo.decode("utf-8"))["package"]["version"],
         hashlib.sha256(lock).hexdigest(),
         args.image_name,
+        py_ref=py_ref,
     )
     with args.output.open("x", encoding="utf-8") as handle:
         handle.write(json.dumps(candidate, indent=2) + "\n")
@@ -268,6 +282,7 @@ def build_parser() -> argparse.ArgumentParser:
         "prepare-malachite", help="Prepare a release recipe from committed Malachite sources."
     )
     prepare.add_argument("--abci-dir", type=Path, required=True)
+    prepare.add_argument("--py-dir", type=Path, help="pin the Xian Python client checkout")
     prepare.add_argument("--image-name", required=True)
     prepare.add_argument("--output", type=Path, required=True)
     prepare.set_defaults(func=command_prepare_malachite)

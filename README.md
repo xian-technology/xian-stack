@@ -287,7 +287,7 @@ committed Xian application and node source.
 
 ```bash
 python3 scripts/release_manifest.py prepare-malachite \
-  --abci-dir ../xian-abci --image-name xian-node-malachite \
+  --abci-dir ../xian-abci --py-dir ../xian-py --image-name xian-node-malachite \
   --output release-manifest.candidate.json
 ```
 

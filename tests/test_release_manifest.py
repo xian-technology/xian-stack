@@ -87,7 +87,9 @@ class ReleaseManifestTests(unittest.TestCase):
 
     def test_malachite_release_binds_locked_node_and_selects_native_target(self) -> None:
         manifest = load_manifest(Path(__file__).absolute().parents[1] / "release-manifest.json")
-        candidate = malachite_candidate(manifest, "b" * 40, "0.1.0", "a" * 64, "xian-native")
+        candidate = malachite_candidate(
+            manifest, "b" * 40, "0.1.0", "a" * 64, "xian-native", py_ref="c" * 40
+        )
         outputs = flatten_outputs(candidate)
         self.assertEqual(outputs["consensus_engine"], "malachite")
         self.assertEqual(outputs["integrated_target"], "integrated-malachite")
@@ -95,6 +97,7 @@ class ReleaseManifestTests(unittest.TestCase):
         self.assertNotIn("cometbft_source_url", outputs)
         self.assertNotIn("go_image", outputs)
         self.assertEqual(outputs["xian_abci_ref"], "b" * 40)
+        self.assertEqual(outputs["xian_py_ref"], "c" * 40)
         self.assertEqual(manifest["schema_version"], 1)
 
         with self.assertRaisesRegex(SystemExit, "malachite_cargo_lock_sha256"):
