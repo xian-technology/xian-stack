@@ -7,6 +7,7 @@ __pycache__
 .artifacts/
 .bds.db
 .localnet/
+.malachite-localnet/
 .mcp-local/
 .stack-secrets.env
 .stack-secrets.env.lock

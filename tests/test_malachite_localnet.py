@@ -1,0 +1,326 @@
+import json
+import os
+import socket
+import stat
+import subprocess
+import sys
+import time
+from contextlib import ExitStack
+from pathlib import Path
+from textwrap import dedent
+from urllib.request import urlopen
+
+import pytest
+
+BACKEND = Path(__file__).resolve().parents[1] / "scripts" / "backend.py"
+WORKSPACE = BACKEND.parents[2]
+
+
+def backend(command, home, *args, check=True, timeout=30):
+    return subprocess.run(
+        [sys.executable, BACKEND, f"malachite-localnet-{command}", "--home", home, *args],
+        check=check,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+
+
+def payload(command, home, *args, timeout=30):
+    result = backend(command, home, *args, check=False, timeout=timeout)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def fixture_binary(root, name, source):
+    path = root / name
+    path.write_text(f"#!{sys.executable}\n{dedent(source)}", encoding="utf-8")
+    path.chmod(0o700)
+    return path
+
+
+@pytest.fixture
+def network(tmp_path):
+    home = tmp_path / "malachite-localnet"
+    node_home = home / "node-0"
+    node_home.mkdir(parents=True)
+    with ExitStack() as stack:
+        ports = []
+        for _ in range(3):
+            port_socket = stack.enter_context(socket.socket())
+            port_socket.bind(("127.0.0.1", 0))
+            ports.append(port_socket.getsockname()[1])
+
+    (home / "network.json").write_text(
+        json.dumps(
+            {
+                "chain_id": "xian-malachite-local-1",
+                "nodes": [
+                    {
+                        "index": 0,
+                        "rpc_port": ports[0],
+                        "p2p_port": ports[1],
+                        "mempool_port": ports[2],
+                        "peer_id": "unused-single-validator-peer-id",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (home / "genesis.json").write_text('{"chain_id":"xian-malachite-local-1"}', encoding="utf-8")
+
+    app_bin = fixture_binary(
+        tmp_path,
+        "xian-abci",
+        """
+        import socket
+        import sys
+
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(sys.argv[sys.argv.index("--socket") + 1])
+            server.listen()
+            print("application ready", flush=True)
+            server.accept()
+        """,
+    )
+    node_bin = fixture_binary(
+        tmp_path,
+        "xian-malachite",
+        """
+        import json
+        import os
+        import sys
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from pathlib import Path
+
+        config = json.loads(Path(sys.argv[sys.argv.index("--config") + 1]).read_text())
+        assert Path(config["abci_addr"]).is_socket()
+        host, port = config["rpc_addr"].split(":")
+        chain_id = os.getenv("FAKE_XIAN_CHAIN_ID", "xian-malachite-local-1")
+
+        class StatusHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                status = {"result": {
+                    "node_info": {"network": chain_id},
+                    "sync_info": {"latest_block_height": "7", "latest_app_hash": "test-hash"},
+                }}
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(status).encode())
+
+        with HTTPServer((host, int(port)), StatusHandler) as server:
+            print("node ready", flush=True)
+            server.serve_forever()
+        """,
+    )
+    return home, ports, ("--app-bin", app_bin, "--node-bin", node_bin)
+
+
+def test_backend_starts_monitors_and_stops_a_native_localnet(network, monkeypatch):
+    home, ports, binaries = network
+    assert payload("status", home)["running"] is False
+    monkeypatch.setenv("PATH", f"{home.parent}{os.pathsep}{os.environ.get('PATH', '')}")
+    try:
+        started = payload("start", home, "--abci-dir", home.parent / "no-checkout")
+        assert started["running"] is True
+        assert started["nodes"][0]["height"] == 7
+        assert started["nodes"][0]["catching_up"] is False
+        assert started["nodes"][0]["rpc_url"] == f"http://127.0.0.1:{ports[0]}"
+        assert backend("start", home, *binaries, check=False).returncode == 1
+        logs = payload("logs", home, "--lines", "20")
+        assert "application ready" in logs["app"]
+        assert "node ready" in logs["node"]
+    finally:
+        backend("stop", home, check=False)
+    assert payload("stop", home)["running"] is False
+
+
+def test_backend_json_request_returns_the_same_status(network):
+    home, _, _ = network
+    result = subprocess.run(
+        [sys.executable, BACKEND, "--request-json", "-"],
+        input=json.dumps(
+            {
+                "schema_version": 1,
+                "command": "malachite-localnet-status",
+                "options": {"home": str(home)},
+            }
+        ),
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert json.loads(result.stdout) == payload("status", home)
+
+
+def test_init_writes_shared_genesis_and_private_keys(tmp_path):
+    home = tmp_path / "chain-home"
+    args = [
+        sys.executable,
+        BACKEND.with_name("malachite_localnet_init.py"),
+        home,
+        "xian-malachite-init-check-1",
+        "4",
+        "200",
+        WORKSPACE / "xian-configs",
+    ]
+    result = subprocess.run(args, check=True, capture_output=True, text=True, timeout=30)
+    status = json.loads(result.stdout)
+    genesis_path = Path(status["genesis_file"])
+    genesis = json.loads(genesis_path.read_bytes())
+    assert genesis["chain_id"] == "xian-malachite-init-check-1"
+    assert len(genesis["validators"]) == 4
+    assert stat.S_IMODE(home.stat().st_mode) == 0o700
+    assert [node["rpc_url"] for node in status["nodes"]] == [
+        "http://127.0.0.1:37200",
+        "http://127.0.0.1:37203",
+        "http://127.0.0.1:37206",
+        "http://127.0.0.1:37209",
+    ]
+    keys = set()
+    for node in status["nodes"]:
+        node_home = home / node["name"]
+        assert (node_home / "app/config/genesis.json").samefile(genesis_path)
+        key = node_home / "validator.key"
+        assert stat.S_IMODE(key.stat().st_mode) == 0o600
+        keys.add(bytes.fromhex(key.read_text().strip()))
+    assert len(keys) == 4
+    assert {len(key) for key in keys} == {32}
+
+    manifest = json.loads((home / "network.json").read_bytes())
+    peer_ids = [node["peer_id"] for node in manifest["nodes"]]
+    assert len(set(peer_ids)) == 4
+    assert all(peer_id.startswith("12D3KooW") for peer_id in peer_ids)
+
+    original_genesis = genesis_path.read_bytes()
+    duplicate = subprocess.run(args, capture_output=True, text=True, timeout=30)
+    assert duplicate.returncode == 1
+    assert "home already exists" in duplicate.stderr
+    assert genesis_path.read_bytes() == original_genesis
+
+
+def test_failed_readiness_stops_the_processes(network, monkeypatch):
+    home, _, binaries = network
+    monkeypatch.setenv("FAKE_XIAN_CHAIN_ID", "different-chain")
+    result = backend("start", home, *binaries, "--timeout-seconds", "1", check=False)
+    assert result.returncode == 1
+    assert "did not start" in result.stderr
+    assert payload("status", home)["running"] is False
+
+
+def test_start_refuses_an_occupied_port(network):
+    home, ports, binaries = network
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", ports[1]))
+        listener.listen()
+        result = backend("start", home, *binaries, check=False)
+        assert result.returncode == 1
+        assert str(ports[1]) in result.stderr
+    assert payload("status", home)["running"] is False
+
+
+def free_port_offset():
+    for _ in range(20):
+        with ExitStack() as stack:
+            first = stack.enter_context(socket.socket())
+            first.bind(("127.0.0.1", 0))
+            base_port = first.getsockname()[1]
+            if base_port + 11 > 65535:
+                continue
+            try:
+                for port in range(base_port + 1, base_port + 12):
+                    extra = stack.enter_context(socket.socket())
+                    extra.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return base_port - 37000
+    pytest.fail("could not find twelve consecutive loopback ports for the four validators")
+
+
+def rpc(url, request):
+    with urlopen(f"{url}/{request}", timeout=5) as response:
+        result = json.load(response)
+    assert "result" in result, result
+    return result["result"]
+
+
+def wait_for_height(urls, height):
+    deadline = time.monotonic() + 30
+    while True:
+        heights = [int(rpc(url, "status")["sync_info"]["latest_block_height"]) for url in urls]
+        if min(heights) >= height:
+            return
+        assert time.monotonic() < deadline, f"validators did not reach {height}: {heights}"
+        time.sleep(0.2)
+
+
+def relay_payment(started, recipient):
+    from xian_py import Wallet, Xian
+
+    submit_url = started["nodes"][0]["rpc_url"]
+    genesis = json.loads(Path(started["genesis_file"]).read_bytes())
+    sender_address = genesis["validators"][0]["address"]
+    founder = Wallet(Path(started["founder_key_file"]).read_text().strip())
+    with Xian(submit_url, chain_id=started["chain_id"], wallet=founder) as client:
+        # A transaction may land in the submitting validator's next block. Wait for a
+        # block proposed by another validator to prove that admission crossed peers.
+        for amount in range(1, 5):
+            payment = client.send_tx(
+                "currency",
+                "transfer",
+                {"amount": 1, "to": recipient},
+                chi=100000,
+                mode="checktx",
+                wait_for_tx=True,
+                timeout_seconds=18.0,
+                poll_interval_seconds=0.1,
+            )
+            assert payment.finalized and payment.receipt.success, payment.message
+            height = int(payment.receipt.raw["result"]["height"])
+            proposer = rpc(submit_url, f"block?height={height}")["block"]["header"]
+            if proposer["proposer_address"] != sender_address:
+                return payment.tx_hash, height, amount
+    pytest.fail("none of the submitted transfers reached a different proposer")
+
+
+def verify_payment(urls, chain_id, tx_hash, height, recipient, amount):
+    from xian_py import Xian
+
+    wait_for_height(urls, height)
+    hashes = set()
+    for url in urls:
+        with Xian(url, chain_id=chain_id) as client:
+            assert client.get_tx(tx_hash).success
+            assert client.get_balance(recipient) == amount
+        hashes.add(rpc(url, f"block_results?height={height}")["app_hash"])
+    assert len(hashes) == 1 and "" not in hashes
+    return hashes.pop()
+
+
+def test_native_malachite_relay_and_restart(tmp_path):
+    from xian_py import Wallet
+
+    node_bin = os.environ.get("XIAN_MALACHITE_E2E_NODE_BIN")
+    if node_bin is None:
+        pytest.skip("set XIAN_MALACHITE_E2E_NODE_BIN to a built xian-malachite binary")
+
+    home = tmp_path / "four-validator-localnet"
+    payload("init", home, "--port-offset", str(free_port_offset()), timeout=180)
+    try:
+        start_args = ("--node-bin", node_bin, "--timeout-seconds", "60")
+        started = payload("start", home, *start_args, timeout=80)
+        urls = [node["rpc_url"] for node in started["nodes"]]
+        assert len(urls) == 4
+        chain_id = started["chain_id"]
+        recipient = Wallet().public_key
+        transaction, height, amount = relay_payment(started, recipient)
+        app_hash = verify_payment(urls, chain_id, transaction, height, recipient, amount)
+
+        assert payload("stop", home)["running"] is False
+        restarted = payload("start", home, *start_args, timeout=80)
+        wait_for_height(urls, max(node["height"] for node in restarted["nodes"]) + 2)
+        assert verify_payment(urls, chain_id, transaction, height, recipient, amount) == app_hash
+    finally:
+        payload("stop", home)

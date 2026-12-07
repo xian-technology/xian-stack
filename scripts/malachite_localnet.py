@@ -1,0 +1,305 @@
+"""Native development topology for a fresh Xian chain backed by Malachite."""
+
+from __future__ import annotations
+
+import argparse
+import http.client
+import json
+import math
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from contextlib import ExitStack
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import IO
+
+LOOPBACK = "127.0.0.1"
+DEFAULT_CHAIN_ID = "xian-malachite-local-1"
+DEFAULT_VALIDATORS = 4
+MANIFEST = "network.json"
+GENESIS = "genesis.json"
+VALIDATOR_KEY = "validator.key"
+CONTROL = "runtime.json"
+SUPERVISOR_LOG = "supervisor.log"
+SUPERVISOR_LOCK = ".supervisor.lock"
+POLL_INTERVAL = 0.1
+STOP_TIMEOUT = 15
+
+
+@dataclass(frozen=True)
+class Node:
+    index: int
+    rpc_port: int
+    p2p_port: int
+    mempool_port: int
+    peer_id: str
+
+    @property
+    def name(self) -> str:
+        return f"node-{self.index}"
+
+    @property
+    def rpc_url(self) -> str:
+        return f"http://{LOOPBACK}:{self.rpc_port}"
+
+    @property
+    def p2p_addr(self) -> str:
+        return f"/ip4/{LOOPBACK}/tcp/{self.p2p_port}"
+
+    @property
+    def peer_addr(self) -> str:
+        return f"{self.p2p_addr}/p2p/{self.peer_id}"
+
+    @property
+    def mempool_addr(self) -> str:
+        return f"{LOOPBACK}:{self.mempool_port}"
+
+
+@dataclass(frozen=True)
+class Localnet:
+    home: Path
+    chain_id: str
+    nodes: tuple[Node, ...]
+
+    @classmethod
+    def load(cls, home: Path) -> Localnet:
+        try:
+            manifest = json.loads((home / MANIFEST).read_text(encoding="utf-8"))
+            nodes = tuple(Node(**data) for data in manifest["nodes"])
+            chain_id = manifest["chain_id"]
+        except FileNotFoundError as exc:
+            raise ValueError(
+                f"Malachite localnet metadata not found in {home}. Run init first."
+            ) from exc
+        except (KeyError, TypeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"invalid Malachite localnet metadata in {home}") from exc
+        if not nodes or not isinstance(chain_id, str) or not chain_id:
+            raise ValueError(f"invalid Malachite localnet metadata in {home}")
+        return cls(home, chain_id, nodes)
+
+    def record(self) -> None:
+        manifest_path = self.home / MANIFEST
+        temporary = manifest_path.with_suffix(".tmp")
+        manifest = {"chain_id": self.chain_id, "nodes": [asdict(node) for node in self.nodes]}
+        temporary.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
+        temporary.replace(manifest_path)
+
+    def node_home(self, node: Node) -> Path:
+        return self.home / node.name
+
+    def node_config(self, node: Node, socket_path: Path) -> dict:
+        home = self.node_home(node)
+        peers = [other for other in self.nodes if other != node]
+        return {
+            "genesis_path": str(self.home / GENESIS),
+            "data_dir": str(home / "consensus"),
+            "abci_addr": str(socket_path),
+            "rpc_addr": f"{LOOPBACK}:{node.rpc_port}",
+            "p2p_addr": node.p2p_addr,
+            "peers": [peer.peer_addr for peer in peers],
+            "mempool_addr": node.mempool_addr,
+            "mempool_peers": [peer.mempool_addr for peer in peers],
+            "validator_key": str(home / VALIDATOR_KEY),
+            "moniker": node.name,
+        }
+
+    def status(self, *, running: bool) -> dict:
+        nodes = [node_status(node, self.chain_id, running) for node in self.nodes]
+        return {
+            "engine": "malachite",
+            "home": str(self.home),
+            "chain_id": self.chain_id,
+            "genesis_file": str(self.home / GENESIS),
+            "founder_key_file": str(self.node_home(self.nodes[0]) / VALIDATOR_KEY),
+            "running": running,
+            "ready": all(node["ready"] for node in nodes),
+            "nodes": nodes,
+        }
+
+
+def node_status(node: Node, chain_id: str, running: bool) -> dict:
+    status = {"index": node.index, "name": node.name, "rpc_url": node.rpc_url, "ready": False}
+    if not running:
+        return status
+    connection = http.client.HTTPConnection(LOOPBACK, node.rpc_port, timeout=0.25)
+    try:
+        connection.request("GET", "/status")
+        response = connection.getresponse()
+        if response.status != 200:
+            return status
+        result = json.loads(response.read(65536))["result"]
+        sync_info = result["sync_info"]
+        height = int(sync_info["latest_block_height"])
+        if result["node_info"]["network"] == chain_id:
+            catching_up = sync_info.get("catching_up", False)
+            status.update(
+                height=height,
+                app_hash=sync_info.get("latest_app_hash"),
+                catching_up=catching_up,
+                ready=height > 0 and not catching_up,
+            )
+    except (OSError, http.client.HTTPException, KeyError, TypeError, ValueError):
+        pass
+    finally:
+        connection.close()
+    return status
+
+
+def require_available_ports(network: Localnet) -> None:
+    with ExitStack() as stack:
+        for node in network.nodes:
+            for port in (node.rpc_port, node.p2p_port, node.mempool_port):
+                listener = stack.enter_context(socket.socket())
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                try:
+                    listener.bind((LOOPBACK, port))
+                    listener.listen(1)
+                except OSError as exc:
+                    raise ValueError(
+                        f"cannot bind Malachite localnet port {port}: {exc.strerror}"
+                    ) from exc
+
+
+def acquire_lock(lock: IO[bytes]) -> bool:
+    import fcntl
+
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        return False
+
+
+def is_running(network: Localnet) -> bool:
+    with (network.home / SUPERVISOR_LOCK).open("a+b") as lock:
+        return not acquire_lock(lock)
+
+
+def find_binary(explicit: str | None, in_repo: Path, name: str) -> Path:
+    if explicit is not None:
+        candidate = Path(explicit).expanduser().resolve()
+        if shutil.which(candidate) is not None:
+            return candidate
+        raise ValueError(f"executable {name} not found at {candidate}")
+    default = shutil.which(in_repo) or shutil.which(name)
+    if default is not None:
+        return Path(default).absolute()
+    raise ValueError(f"executable {name} not found. Expected {in_repo} or {name} on PATH.")
+
+
+def start(network: Localnet, *, app_bin: Path, node_bin: Path, timeout_seconds: float) -> dict:
+    if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+        raise ValueError("--timeout-seconds must be positive and finite")
+    supervisor_script = Path(__file__).with_name("malachite_localnet_supervisor.py")
+    with (network.home / SUPERVISOR_LOCK).open("a+b") as lock:
+        if not acquire_lock(lock):
+            raise ValueError(f"Malachite localnet is already running in {network.home}")
+        require_available_ports(network)
+        fd = lock.fileno()
+        with (network.home / SUPERVISOR_LOG).open("ab") as log:
+            supervisor = subprocess.Popen(
+                [sys.executable, supervisor_script, network.home, app_bin, node_bin, str(fd)],
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+                pass_fds=(fd,),
+            )
+    try:
+        return wait_for_start(network, supervisor, timeout_seconds)
+    except BaseException:
+        if supervisor.poll() is None:
+            supervisor.terminate()
+            supervisor.wait(timeout=STOP_TIMEOUT)
+        raise
+
+
+def wait_for_start(network: Localnet, supervisor: subprocess.Popen, timeout_seconds: float) -> dict:
+    deadline = time.monotonic() + timeout_seconds
+    while supervisor.poll() is None and time.monotonic() < deadline:
+        status = network.status(running=True)
+        if status["ready"]:
+            return status
+        time.sleep(POLL_INTERVAL)
+    raise RuntimeError(f"Malachite localnet did not start. See {network.home / SUPERVISOR_LOG}.")
+
+
+def stop(network: Localnet) -> dict:
+    deadline = time.monotonic() + STOP_TIMEOUT
+    control_file = network.home / CONTROL
+    while is_running(network) and time.monotonic() < deadline:
+        try:
+            control_path = Path(json.loads(control_file.read_text(encoding="utf-8"))["socket"])
+        except FileNotFoundError:
+            time.sleep(POLL_INTERVAL)
+            continue
+        request_shutdown(control_path)
+        while is_running(network) and time.monotonic() < deadline:
+            time.sleep(POLL_INTERVAL)
+        break
+    if is_running(network):
+        raise RuntimeError(f"Malachite localnet did not stop. See {network.home / SUPERVISOR_LOG}.")
+    return network.status(running=False)
+
+
+def request_shutdown(control_path: Path) -> None:
+    try:
+        with socket.socket(socket.AF_UNIX) as control:
+            control.settimeout(1)
+            control.connect(str(control_path))
+            control.sendall(b"stop")
+    except (FileNotFoundError, ConnectionRefusedError):
+        return
+
+
+def log_tail(path: Path, lines: int) -> str:
+    try:
+        with path.open("rb") as log:
+            log.seek(max(0, log.seek(0, os.SEEK_END) - 65536))
+            return "\n".join(log.read(65536).decode(errors="replace").splitlines()[-lines:])
+    except FileNotFoundError:
+        return ""
+
+
+def logs(network: Localnet, index: int, lines: int) -> dict:
+    if not 0 <= index < len(network.nodes):
+        raise ValueError("--node must identify an initialized localnet validator")
+    if lines < 1:
+        raise ValueError("--lines must be positive")
+    node_home = network.node_home(network.nodes[index])
+    return {
+        "node_index": index,
+        "node": log_tail(node_home / "node.log", lines),
+        "app": log_tail(node_home / "app.log", lines),
+        "supervisor": log_tail(network.home / SUPERVISOR_LOG, lines),
+    }
+
+
+def add_localnet_commands(subparsers: argparse._SubParsersAction, *, default_home: Path) -> None:
+    parsers = {}
+    for action in ("init", "start", "stop", "status", "logs"):
+        parser = subparsers.add_parser(f"malachite-localnet-{action}")
+        parser.set_defaults(malachite_action=action)
+        parser.add_argument("--home", default=str(default_home))
+        parsers[action] = parser
+
+    init = parsers["init"]
+    init.add_argument("--chain-id", default=DEFAULT_CHAIN_ID)
+    init.add_argument("--nodes", type=int, default=DEFAULT_VALIDATORS)
+    init.add_argument("--port-offset", type=int, default=0)
+    init.add_argument("--configs-dir")
+    init.add_argument("--abci-dir")
+
+    start_parser = parsers["start"]
+    start_parser.add_argument("--abci-dir")
+    start_parser.add_argument("--node-bin")
+    start_parser.add_argument("--app-bin")
+    start_parser.add_argument("--timeout-seconds", type=float, default=90.0)
+
+    logs_parser = parsers["logs"]
+    logs_parser.add_argument("--node", type=int, default=0)
+    logs_parser.add_argument("--lines", type=int, default=50)

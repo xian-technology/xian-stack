@@ -139,6 +139,40 @@ that directory. `XIAN_POSTGRES_IMAGE` overrides the single-node image.
 
 ### Localnet
 
+Run a fresh Malachite localnet on Linux or macOS with Rust, `uv`, and the Xian
+sibling checkouts. Build the Rust node, then use the stack backend to generate
+the Xian application genesis and launch four validators. `init` also installs
+the Python application into the sibling `xian-abci` project's environment.
+
+```bash
+cargo build --locked --release --manifest-path ../xian-abci/malachite-node/Cargo.toml
+python3 scripts/backend.py malachite-localnet-init
+python3 scripts/backend.py malachite-localnet-start
+python3 scripts/backend.py malachite-localnet-status
+python3 scripts/backend.py malachite-localnet-logs --node 0
+python3 scripts/backend.py malachite-localnet-stop
+```
+
+These commands use `.malachite-localnet/` by default. Supply `--home PATH` on
+each command to keep another chain there and `--port-offset N` on `init` to
+run both chains at once. The validator RPCs bind to `127.0.0.1`, beginning at
+port `37000` with three ports per validator. `--nodes 1` is available for
+single-validator development. With an external Cargo target directory or Python
+environment, pass `--node-bin` or `--app-bin` to `start`. The same home can be
+started again after `stop`, retaining its genesis, keys, state, and logs.
+
+Initialization reports a local-only founder key file for signing development
+transactions. Treat the home as private. It contains every validator seed.
+
+The signed transfer and restart smoke creates a disposable four-validator
+chain.
+
+```bash
+XIAN_MALACHITE_E2E_NODE_BIN="$PWD/../xian-abci/malachite-node/target/release/xian-malachite" \
+  uv run --locked --group dev pytest -q \
+  tests/test_malachite_localnet.py::test_native_malachite_relay_and_restart
+```
+
 [Paid account and validator benchmarks](docs/ACCOUNT_BENCHMARK.md) cover the four-node hybrid and ML-DSA-65 profiles.
 
 Initialize, start, and exercise a multi-node localnet:

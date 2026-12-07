@@ -1,0 +1,141 @@
+"""Keep a native Malachite localnet alive between backend invocations."""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Collection
+from pathlib import Path
+
+from malachite_localnet import CONTROL, POLL_INTERVAL, Localnet, Node
+
+
+class Supervisor:
+    def __init__(self, network: Localnet, app_bin: Path, node_bin: Path, run_dir: Path):
+        self.network = network
+        self.app_bin = app_bin
+        self.node_bin = node_bin
+        self.run_dir = run_dir
+        self.apps: dict[Node, subprocess.Popen] = {}
+        self.nodes: dict[Node, subprocess.Popen] = {}
+        self.stopping = False
+
+    def stop(self, _signum: int, _frame: object) -> None:
+        self.stopping = True
+
+    def abci_socket(self, node: Node) -> Path:
+        return self.run_dir / f"{node.index}.sock"
+
+    def spawn(self, node: Node, role: str, cmd: list[str | Path]) -> subprocess.Popen:
+        home = self.network.node_home(node)
+        with (home / f"{role}.log").open("ab") as log:
+            return subprocess.Popen(
+                cmd,
+                cwd=home,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+
+    def start_apps(self) -> None:
+        for node in self.network.nodes:
+            self.apps[node] = self.spawn(
+                node,
+                "app",
+                [
+                    self.app_bin,
+                    "--malachite-home",
+                    self.network.node_home(node) / "app",
+                    "--socket",
+                    self.abci_socket(node),
+                ],
+            )
+
+    def start_listening_nodes(self) -> None:
+        for node, app in self.apps.items():
+            if node in self.nodes:
+                continue
+            if app.poll() is not None:
+                raise RuntimeError(f"{node.name} application exited before consensus startup")
+            abci_socket = self.abci_socket(node)
+            if not abci_socket.is_socket():
+                continue
+            config = self.run_dir / f"{node.name}.json"
+            settings = self.network.node_config(node, abci_socket)
+            config.write_text(json.dumps(settings), encoding="utf-8")
+            self.nodes[node] = self.spawn(node, "node", [self.node_bin, "--config", config])
+
+    def run(self, control: socket.socket) -> None:
+        self.start_apps()
+        while not self.stopping:
+            self.start_listening_nodes()
+            if len(self.nodes) == len(self.apps) and all(
+                node.poll() is not None for node in self.nodes.values()
+            ):
+                raise RuntimeError("all Malachite processes exited")
+            if shutdown_requested(control):
+                self.stopping = True
+
+    def cleanup(self) -> None:
+        stop_processes(self.nodes.values())
+        stop_processes(self.apps.values())
+
+
+def shutdown_requested(control: socket.socket) -> bool:
+    try:
+        conn, _ = control.accept()
+        with conn:
+            conn.settimeout(POLL_INTERVAL)
+            return conn.recv(4) == b"stop"
+    except TimeoutError:
+        return False
+
+
+def stop_processes(processes: Collection[subprocess.Popen]) -> None:
+    for process in processes:
+        if process.poll() is None:
+            process.terminate()
+    deadline = time.monotonic() + 5.0
+    for process in processes:
+        try:
+            process.wait(timeout=max(0.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def serve(network: Localnet, app_bin: Path, node_bin: Path) -> None:
+    # Unix socket names are limited to roughly 100 bytes on Linux and macOS.
+    with tempfile.TemporaryDirectory(prefix="xian-mal-", dir="/tmp") as directory:
+        run_dir = Path(directory)
+        control_path = run_dir / "control.sock"
+        state_file = network.home / CONTROL
+        state_tmp = state_file.with_suffix(".tmp")
+        supervisor = Supervisor(network, app_bin, node_bin, run_dir)
+        signal.signal(signal.SIGTERM, supervisor.stop)
+        signal.signal(signal.SIGINT, supervisor.stop)
+        with socket.socket(socket.AF_UNIX) as control:
+            control.bind(str(control_path))
+            control.listen()
+            control.settimeout(POLL_INTERVAL)
+            state_tmp.write_text(json.dumps({"socket": str(control_path)}), encoding="utf-8")
+            state_tmp.replace(state_file)
+            try:
+                supervisor.run(control)
+            finally:
+                supervisor.cleanup()
+                state_file.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    home_arg, app_arg, node_arg, lock_arg = sys.argv[1:]
+    try:
+        serve(Localnet.load(Path(home_arg)), Path(app_arg), Path(node_arg))
+    finally:
+        os.close(int(lock_arg))

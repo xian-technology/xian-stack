@@ -15,6 +15,7 @@ from urllib.error import URLError
 from urllib.parse import quote, urlsplit, urlunsplit
 from urllib.request import urlopen
 
+import malachite_localnet as localnet
 from dex_automation_backend import (
     DEFAULT_DEX_AUTOMATION_HOST,
     DEFAULT_DEX_AUTOMATION_PORT,
@@ -220,8 +221,8 @@ def ensure_stack_security_env(env: dict[str, str]) -> dict[str, str]:
     return env
 
 
-def resolve_repo_dir(name: str, env_var: str) -> Path:
-    explicit = os.environ.get(env_var)
+def resolve_repo_dir(name: str, env_var: str, *, override: str | None = None) -> Path:
+    explicit = override or os.environ.get(env_var)
     if explicit:
         return Path(explicit).expanduser().resolve()
     return (STACK_DIR.parent / name).resolve()
@@ -2058,6 +2059,49 @@ def backend_localnet_node_report(
     return payload
 
 
+def backend_malachite_localnet_init(args: argparse.Namespace, home: Path) -> dict:
+    abci = resolve_repo_dir("xian-abci", "XIAN_ABCI_DIR", override=args.abci_dir)
+    configs = resolve_repo_dir("xian-configs", "XIAN_CONFIGS_DIR", override=args.configs_dir)
+    result = run_python_script(
+        STACK_DIR / "scripts" / "malachite_localnet_init.py",
+        str(home),
+        args.chain_id,
+        str(args.nodes),
+        str(args.port_offset),
+        str(configs),
+        capture_output=True,
+        uv_project=abci,
+        uv_lock_mode="locked",
+        uv_python=STACK_UV_PYTHON,
+    )
+    return parse_json_stdout(result.stdout, label="malachite-localnet-init")
+
+
+def backend_malachite_localnet(args: argparse.Namespace) -> dict:
+    home = Path(args.home).expanduser().resolve()
+    if args.malachite_action == "init":
+        return backend_malachite_localnet_init(args, home)
+
+    network = localnet.Localnet.load(home)
+    if args.malachite_action == "start":
+        abci = resolve_repo_dir("xian-abci", "XIAN_ABCI_DIR", override=args.abci_dir)
+        return localnet.start(
+            network,
+            app_bin=localnet.find_binary(args.app_bin, abci / ".venv/bin/xian-abci", "xian-abci"),
+            node_bin=localnet.find_binary(
+                args.node_bin,
+                abci / "malachite-node/target/release/xian-malachite",
+                "xian-malachite",
+            ),
+            timeout_seconds=args.timeout_seconds,
+        )
+    if args.malachite_action == "stop":
+        return localnet.stop(network)
+    if args.malachite_action == "logs":
+        return localnet.logs(network, args.node, args.lines)
+    return network.status(running=localnet.is_running(network))
+
+
 def add_intentkit_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--intentkit",
@@ -2565,6 +2609,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("localnet-build")
     subparsers.add_parser("localnet-down")
     subparsers.add_parser("localnet-clean")
+    localnet.add_localnet_commands(subparsers, default_home=STACK_DIR / ".malachite-localnet")
     return parser
 
 
@@ -2741,6 +2786,8 @@ def main(argv: list[str] | None = None) -> int:
         payload = backend_make_result("localnet-down")
     elif args.command == "localnet-clean":
         payload = backend_make_result("localnet-clean")
+    elif hasattr(args, "malachite_action"):
+        payload = backend_malachite_localnet(args)
     elif args.command == "localnet-status":
         payload = backend_localnet_status(timeout_seconds=args.timeout_seconds)
     elif args.command == "localnet-dex-bootstrap":
