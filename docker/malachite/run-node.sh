@@ -5,19 +5,25 @@ umask 077
 home=/var/lib/xian/malachite
 config="$home/node.json"
 socket=/run/xian/malachite.sock
+operation=${1:-}
 app_pid=
 node_pid=
 
-case "${1:-}" in
-    "")
+case "$operation" in
+    "" | checkpoint-restore | prune-history)
         ;;
-    checkpoint-export)
+    checkpoint-export | snapshot-witness)
         exec xian-malachite --config "$config" "$@"
         ;;
-    checkpoint-restore)
+    snapshot-export | snapshot-restore)
+        shift
+        exec xian-malachite --config "$config" "$operation" --app-home "$home/app" "$@"
+        ;;
+    signer-keygen | signer-init | signer-serve)
+        exec xian-malachite "$@"
         ;;
     *)
-        echo "Expected no command, checkpoint-export, or checkpoint-restore" >&2
+        echo "Unknown Malachite container command: $operation" >&2
         exit 2
         ;;
 esac
@@ -58,9 +64,9 @@ fi
 
 xian-malachite --config "$config" "$@" &
 node_pid=$!
-if [[ "${1:-}" == checkpoint-restore ]]; then
+if [[ -n "$operation" ]]; then
     wait "$node_pid"
-    exit
+    exit 0
 fi
 
 exit_code=0

@@ -16,6 +16,7 @@ import pytest
 
 BACKEND = Path(__file__).resolve().parents[1] / "scripts" / "backend.py"
 WORKSPACE = BACKEND.parents[2]
+ENTRYPOINT = BACKEND.parents[1] / "docker" / "malachite" / "run-node.sh"
 
 
 def backend(command, home, *args, check=True, timeout=30):
@@ -39,6 +40,39 @@ def fixture_binary(root, name, source):
     path.write_text(f"#!{sys.executable}\n{dedent(source)}", encoding="utf-8")
     path.chmod(0o700)
     return path
+
+
+NODE_CONFIG = ["--config", "/var/lib/xian/malachite/node.json"]
+APP_HOME = ["--app-home", "/var/lib/xian/malachite/app"]
+
+
+@pytest.mark.parametrize(
+    ("operation", "operator_args", "native_prefix", "native_options"),
+    [
+        (
+            "snapshot-export",
+            ["--output", "/archive/a b.bin", "--witness-config", "/peer/node.json"],
+            NODE_CONFIG,
+            APP_HOME,
+        ),
+        ("snapshot-restore", ["--archive", "/archive/a b.bin"], NODE_CONFIG, APP_HOME),
+        ("snapshot-witness", ["--snapshot-height", "42"], NODE_CONFIG, []),
+        ("signer-keygen", ["--home", "/signer/private"], [], []),
+        ("signer-init", ["--home", "/signer/private"], [], []),
+        ("signer-serve", ["--home", "/signer/private"], [], []),
+    ],
+)
+def test_container_recovery_commands_run_without_an_application(
+    tmp_path, monkeypatch, operation, operator_args, native_prefix, native_options
+):
+    fixture_binary(tmp_path, "xian-abci", "raise RuntimeError('application startup is unexpected')")
+    fixture_binary(tmp_path, "xian-malachite", "import json, sys\nprint(json.dumps(sys.argv[1:]))")
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}")
+    result = subprocess.run(
+        ["bash", ENTRYPOINT, operation, *operator_args], capture_output=True, text=True, timeout=5
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == [*native_prefix, operation, *native_options, *operator_args]
 
 
 @pytest.fixture

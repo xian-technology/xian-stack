@@ -434,6 +434,7 @@ class MalachiteE2EMixin:
         return await limits_workload(self, session, max_block=max_block, max_tx=4 * 1024 * 1024)
 
     async def replay_corpus_phase(self, session):
-        from localnet_malachite_recovery import replay_checkpoint
+        from localnet_malachite_recovery import check_certified_snapshot, replay_checkpoint
 
-        return await replay_checkpoint(self, session)
+        replay = await replay_checkpoint(self, session)
+        return {**replay, "certified_snapshot": await check_certified_snapshot(self, session)}

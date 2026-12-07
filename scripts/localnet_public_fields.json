@@ -400,6 +400,7 @@
       "checkpoint",
       "followed",
       "bad_digest_rejected",
+      "certified_snapshot",
       "corpus",
       "replay",
       "positive_unbond_retained"

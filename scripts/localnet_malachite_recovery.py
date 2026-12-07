@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
 import shutil
 import subprocess
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from time import monotonic
 
 from localnet_chain_checks import (
     PROBE_SOURCE,
@@ -185,12 +188,25 @@ async def check_observer(runner, session, observer, target):
 async def sync_observer(runner, session, label):
     observer = await make_observer(runner, label)
     target = await height(session, runner.nodes[0]) + 2
-    app = await start_application(runner, observer)
-    node = launch(observer, "node", runner.native.node_bin, "--config", observer.config)
-    try:
+    return await follow_observer(runner, session, observer, target)
+
+
+async def follow_observer(runner, session, observer, target):
+    async with running_observer(runner, observer):
         return await check_observer(runner, session, observer, target)
+
+
+@asynccontextmanager
+async def running_observer(runner, observer):
+    app = await start_application(runner, observer)
+    try:
+        node = launch(observer, "node", runner.native.node_bin, "--config", observer.config)
+        try:
+            yield
+        finally:
+            await asyncio.to_thread(stop_processes, [node])
     finally:
-        await asyncio.to_thread(stop_processes, [node, app])
+        await asyncio.to_thread(stop_processes, [app])
 
 
 async def export_checkpoint(runner, session, path):
@@ -255,9 +271,7 @@ async def replay_checkpoint(runner, session):
     observer = await make_observer(runner, "native-replayed-observer")
     expected = await export_checkpoint(runner, session, archive)
     await restore_checkpoint(runner, observer, archive, expected)
-    app = await start_application(runner, observer)
-    node = launch(observer, "node", runner.native.node_bin, "--config", observer.config)
-    try:
+    async with running_observer(runner, observer):
         target = max(expected["height"] + 1, await height(session, runner.nodes[0]))
         proof = await check_observer(runner, session, observer, target)
         result = await rpc(session, observer, "block_results", height=expected["height"])
@@ -266,5 +280,149 @@ async def replay_checkpoint(runner, session):
             "historical result root changed after replica catch-up",
         )
         return {"checkpoint": expected, "followed": proof, "bad_digest_rejected": True}
+
+
+async def snapshot_with_successor(runner, session, donor, archive):
+    witness = runner.nodes[-1]
+    lmdb = donor.home / "app/xian/lmdb"
+    point = json.loads(await command(runner.native.app_bin, "--inspect-malachite-lmdb", lmdb))
+    await wait_height(session, witness, int(point["height"]) + 1)
+    proof = archive.with_suffix(".witness")
+    await runner.stop_node_runtime(witness)
+    try:
+        await command(
+            runner.native.node_bin,
+            "--config",
+            runner.socket_home / f"{witness.moniker}.json",
+            "snapshot-witness",
+            "--snapshot-height",
+            point["height"],
+            "--output",
+            proof,
+        )
     finally:
-        await asyncio.to_thread(stop_processes, [node, app])
+        await runner.start_node_runtime(session, witness)
+    return json.loads(
+        await command(
+            runner.native.node_bin,
+            "--config",
+            donor.config,
+            "snapshot-export",
+            "--app-home",
+            donor.home / "app",
+            "--app-bin",
+            runner.native.app_bin,
+            "--witness",
+            proof,
+            "--output",
+            archive,
+            timeout=180,
+        )
+    )
+
+
+def damaged_application_copy(archive, target, donor):
+    # The uncompressed application image is the final file in the bundle.
+    size = (donor.home / "app/xian/lmdb/data.mdb").stat().st_size
+    shutil.copyfile(archive, target)
+    with target.open("r+b") as bundle:
+        bundle.seek(-size, 2)
+        bundle.write(bytes(min(size, 64 * 1024)))
+        bundle.seek(0)
+        return hashlib.file_digest(bundle, "sha256").hexdigest()
+
+
+async def reject_snapshot(args, archive, digest, error):
+    rejected = await asyncio.to_thread(
+        subprocess.run,
+        list(map(str, [*args, "--archive", archive, "--sha256", digest])),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    require(
+        rejected.returncode != 0 and error in rejected.stderr,
+        f"snapshot rejection did not report {error!r}: {rejected.stderr}",
+    )
+
+
+async def check_certified_snapshot(runner, session):
+    source = runner.nodes[0]
+    signer = wallet(runner, "snapshot-payer")
+    recipient = wallet(runner, "snapshot-recipient").public_key
+    await runner.fund_wallets(session, [signer], amount=3000)
+    payment = prepared(runner, signer, 0, "currency", "transfer", {"amount": 1, "to": recipient})
+    await broadcast(session, source, payment)
+    paid = await receipt(session, source, payment)
+
+    donor = await make_observer(runner, "native-snapshot-donor")
+    await follow_observer(runner, session, donor, int(paid["height"]) + 1)
+    archive = runner.output_dir / "native-state-snapshot.bin"
+    checkpoint = await snapshot_with_successor(runner, session, donor, archive)
+    restored = await make_observer(runner, "native-snapshot-observer")
+    identities = await asyncio.gather(
+        *(
+            command(runner.native.node_bin, "--config", peer.config, "check-config")
+            for peer in (donor, restored)
+        )
+    )
+    require(
+        len({json.loads(identity)["peer_id"] for identity in identities}) == 2,
+        "snapshot donor and recipient need independent networking keys",
+    )
+    args = [
+        runner.native.node_bin,
+        "--config",
+        restored.config,
+        "snapshot-restore",
+        "--app-home",
+        restored.home / "app",
+        "--app-bin",
+        runner.native.app_bin,
+        "--height",
+        checkpoint["height"],
+        "--block-hash",
+        checkpoint["block_hash"],
+        "--app-hash",
+        checkpoint["app_hash"],
+    ]
+    trusted = checkpoint["sha256"]
+    wrong = ("1" if trusted.startswith("0") else "0") + trusted[1:]
+    await reject_snapshot(args, archive, wrong, "SHA-256")
+    damaged = runner.output_dir / "damaged-state-snapshot.bin"
+    try:
+        damaged_digest = await asyncio.to_thread(damaged_application_copy, archive, damaged, donor)
+        await reject_snapshot(args, damaged, damaged_digest, "Xian rejected snapshot LMDB")
+    finally:
+        damaged.unlink(missing_ok=True)
+    require(
+        not (restored.home / "app/xian/lmdb/data.mdb").exists()
+        and not (restored.home / "consensus/chain.redb").exists(),
+        "a rejected snapshot installed files into the replica",
+    )
+    restore = [*args, "--archive", archive, "--sha256", trusted]
+    started = monotonic()
+    verified = json.loads(await command(*restore, timeout=300))
+    restore_seconds = monotonic() - started
+    require(verified == checkpoint, "installed snapshot differs from the trusted checkpoint")
+    require(
+        json.loads(await command(*restore, timeout=300)) == checkpoint,
+        "retrying the same snapshot changed the installed checkpoint",
+    )
+    async with running_observer(runner, restored):
+        follow = await check_observer(runner, session, restored, int(checkpoint["height"]) + 1)
+        historical = await receipt(session, restored, payment, timeout=15)
+        require(historical == paid, "snapshot lost or changed a paid historical receipt")
+        result = await rpc(session, restored, "block_results", height=checkpoint["height"])
+        require(
+            base64.b64decode(result["app_hash"]).hex() == checkpoint["app_hash"],
+            "installed checkpoint root changed after rejoining",
+        )
+    return {
+        "checkpoint": checkpoint,
+        "followed": follow,
+        "paid_tx": payment.tx_hash,
+        "restore_seconds": restore_seconds,
+        "bad_digest_rejected": True,
+        "damaged_application_rejected": True,
+    }
