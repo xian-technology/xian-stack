@@ -37,14 +37,16 @@ make release-safety
 Lint and run the Python test suite as CI does. The locked environment builds the
 sibling `xian-abci`, `xian-contracting` and `xian-py` checkouts; the DEX
 automation backend tests also need `xian-dex-automation` with its own synced
-environment:
+environment. The ML-DSA localnet test uses `xian-validator-key` on `PATH`.
+Build it with Go from the pinned CometBFT source before running the suite:
 
 ```bash
 uv sync --locked --group dev
 (cd ../xian-dex-automation && uv sync --locked)
 uv run --locked ruff check .
 uv run --locked ruff format --check .
-uv run --locked pytest -q
+python3 scripts/build_comet_tools.py --output .artifacts/comet-bin
+PATH="$PWD/.artifacts/comet-bin:$PATH" uv run --locked pytest -q
 ```
 
 Run a stack-managed local development node with indexed reads and the local

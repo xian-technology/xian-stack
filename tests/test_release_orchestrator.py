@@ -8,9 +8,34 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import release_orchestrator as orchestrator
+
+
+@pytest.mark.parametrize(
+    ("unit", "latest", "source", "bump", "expected"),
+    [
+        ("xian-linter", "0.5.0-rc.2", "0.5.0-rc.2", "patch", "0.5.0"),
+        ("xian-linter", "0.5.0", "0.5.1-rc.2", "patch", "0.5.1"),
+        ("xian-linter", None, "0.5.0-rc.2", "patch", "0.5.0"),
+        ("xian-linter", "0.5.0-rc.2", "0.5.0-rc.2", "minor", "0.6.0"),
+        ("xian-stack", "0.5.0-rc.2", None, "patch", "0.5.0"),
+        ("xian-stack", "0.5.0", None, "patch", "0.5.1"),
+    ],
+)
+def test_default_release_plan_targets_stable_versions(unit, latest, source, bump, expected):
+    target, _ = orchestrator.choose_target_version(orchestrator.UNITS[unit], latest, source, bump)
+    assert target == expected
+
+
+def test_requested_stack_prerelease_continues_the_release_candidate_series():
+    target, mode = orchestrator.choose_target_version(
+        orchestrator.UNITS["xian-stack"], "0.5.0-rc.2", None, "patch", "rc"
+    )
+    assert (target, mode) == ("0.5.0-rc.3", "rc-bump")
 
 
 def test_native_payment_verifier_versions_with_the_vm(monkeypatch):

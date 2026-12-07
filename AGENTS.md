@@ -42,8 +42,9 @@
 - Preflight: `make validate`
 - Lint and tests (CI runs them): `uv sync --locked --group dev`, then
   `uv run --locked ruff check .`, `uv run --locked ruff format --check .` and
-  `uv run --locked pytest -q`. The DEX automation backend tests need the
-  `xian-dex-automation` sibling with its own `uv sync --locked` environment.
+  `uv run --locked pytest -q`. The README's test setup builds
+  `xian-validator-key` for the ML-DSA localnet test and syncs the
+  `xian-dex-automation` sibling for the automation backend tests.
 - Runtime smoke: `make smoke`
 - Inspect resolved paths: `make print-env`
 - Validate the smallest affected runtime flow after preflight.

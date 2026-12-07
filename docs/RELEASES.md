@@ -58,6 +58,7 @@ python3 ./scripts/release_orchestrator.py apply
 
 Use the default stable flow unless a prerelease was explicitly requested. Do not
 pass `--beta` for normal releases.
+A default patch release promotes a prerelease such as `0.5.0-rc.2` to `0.5.0`.
 
 For the beta channel, pass the channel option before the subcommand:
 

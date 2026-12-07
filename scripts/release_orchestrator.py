@@ -648,27 +648,11 @@ def format_semver(version: SemVer) -> str:
     return f"{base}-{suffix}"
 
 
-def bump_version(version: str, bump: str) -> str:
+def bump_stable_version(version: str, bump: str) -> str:
     parsed = parse_semver(version)
-    if bump == "major":
-        return f"{parsed.major + 1}.0.0"
-    if bump == "minor":
-        return f"{parsed.major}.{parsed.minor + 1}.0"
-    if parsed.prerelease:
-        prerelease = list(parsed.prerelease)
-        if isinstance(prerelease[-1], int):
-            prerelease[-1] = prerelease[-1] + 1
-        else:
-            prerelease.append(1)
-        return format_semver(
-            SemVer(
-                major=parsed.major,
-                minor=parsed.minor,
-                patch=parsed.patch,
-                prerelease=tuple(prerelease),
-            )
-        )
-    return f"{parsed.major}.{parsed.minor}.{parsed.patch + 1}"
+    if bump == "patch" and parsed.prerelease is not None:
+        return format_semver(strip_prerelease(parsed))
+    return format_semver(bump_semver_core(parsed, bump))
 
 
 def strip_prerelease(version: SemVer) -> SemVer:
@@ -733,21 +717,21 @@ def choose_target_version(
     if unit.key == "xian-stack":
         if latest_version is None:
             raise ReleaseError("xian-stack requires at least one existing tag")
-        return bump_version(latest_version, bump), "bump"
+        return bump_stable_version(latest_version, bump), "bump"
 
     if source_version is None:
         raise ReleaseError(f"{unit.key}: source version is required")
-    if latest_version is None:
-        return source_version, "initial"
+    if latest_version is not None:
+        comparison = compare_semver(source_version, latest_version)
+        if comparison < 0:
+            raise ReleaseError(
+                f"{unit.key}: source version {source_version} is behind latest tag {latest_version}"
+            )
+        if comparison == 0:
+            return bump_stable_version(latest_version, bump), "bump"
 
-    comparison = compare_semver(source_version, latest_version)
-    if comparison < 0:
-        raise ReleaseError(
-            f"{unit.key}: source version {source_version} is behind latest tag {latest_version}"
-        )
-    if comparison == 0:
-        return bump_version(latest_version, bump), "bump"
-    return source_version, "prebumped"
+    mode = "initial" if latest_version is None else "prebumped"
+    return format_semver(strip_prerelease(parse_semver(source_version))), mode
 
 
 def choose_prerelease_target_version(
