@@ -108,9 +108,10 @@ def write_private_seed(path: Path, seed: str) -> None:
 def genesis_profile_inputs(
     network: Localnet, founder: Ed25519Account, validators: tuple[Validator, ...]
 ) -> tuple[dict, dict | None]:
-    features = {"zk": False, "matrict": network.genesis_profile is GenesisProfile.MATRICT}
-    if not features["matrict"]:
-        return {"runtime_features": features}, None
+    profile = network.genesis_profile
+    settings = {"runtime_features": {"zk": False, "matrict": profile is GenesisProfile.MATRICT}}
+    if not profile.requires_hybrid_accounts:
+        return settings, None
 
     from xian_py.account_master import create_account_master
 
@@ -123,13 +124,12 @@ def genesis_profile_inputs(
         if validator.operator is not None
     }
     account_records[founder.public_key] = founder_account["record"]
-    return {
-        "network": "local-matrict",
-        "runtime_features": features,
-        "matrict_pool_id": f"{secrets.randbelow(2**256 - 1) + 1:064x}",
-        "account_policy": STRICT_ACCOUNT_POLICY,
-        "account_records": account_records,
-    }, founder_account
+    settings.update(account_policy=STRICT_ACCOUNT_POLICY, account_records=account_records)
+    if profile is GenesisProfile.MATRICT:
+        settings.update(
+            network="local-matrict", matrict_pool_id=f"{secrets.randbelow(2**256 - 1) + 1:064x}"
+        )
+    return settings, founder_account
 
 
 def record_node_secrets(
@@ -150,10 +150,10 @@ def record_node_secrets(
 
 def localnet_fee_policy(profile: GenesisProfile, validator_count: int) -> dict[str, object]:
     fees = genesis_fee_policy(os.environ)
-    if profile is not GenesisProfile.MATRICT:
+    if not profile.requires_hybrid_accounts:
         return fees
     if fees.setdefault("tx_fee_mode", "paid_metered") != "paid_metered":
-        raise ValueError("the MatRiCT genesis profile requires paid metering")
+        raise ValueError(f"the {profile} genesis profile requires paid metering")
     if validator_count > MAX_MEMBERS:
         raise ValueError(f"strict genesis allows up to {MAX_MEMBERS} validators")
     return fees
@@ -174,7 +174,7 @@ def initialize(
         founder = Ed25519Account.generate()
         validators = tuple(
             Validator.ml_dsa_65(chain_id)
-            if profile is GenesisProfile.MATRICT
+            if profile.requires_hybrid_accounts
             else Validator.ed25519()
             for _ in ports
         )

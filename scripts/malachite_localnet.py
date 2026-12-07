@@ -36,7 +36,12 @@ STOP_TIMEOUT = 15
 
 class GenesisProfile(StrEnum):
     STANDARD = "standard"
+    STRICT = "strict"
     MATRICT = "matrict"
+
+    @property
+    def requires_hybrid_accounts(self) -> bool:
+        return self in (GenesisProfile.STRICT, GenesisProfile.MATRICT)
 
 
 @dataclass(frozen=True)
@@ -125,7 +130,7 @@ class Localnet:
 
     def status(self, *, running: bool) -> dict:
         nodes = [node_status(node, self.chain_id, running) for node in self.nodes]
-        if self.genesis_profile is GenesisProfile.MATRICT:
+        if self.genesis_profile.requires_hybrid_accounts:
             founder = {"founder_account_file": str(self.home / FOUNDER_ACCOUNT)}
         else:
             founder = {"founder_key_file": str(self.home / FOUNDER_KEY)}

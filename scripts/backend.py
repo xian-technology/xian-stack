@@ -2063,7 +2063,7 @@ def backend_malachite_localnet_init(args: argparse.Namespace, home: Path) -> dic
     abci = resolve_repo_dir("xian-abci", "XIAN_ABCI_DIR", override=args.abci_dir)
     configs = resolve_repo_dir("xian-configs", "XIAN_CONFIGS_DIR", override=args.configs_dir)
     wallet_sdk = None
-    if args.genesis_profile is localnet.GenesisProfile.MATRICT:
+    if args.genesis_profile.requires_hybrid_accounts:
         wallet_sdk = [f"{resolve_repo_dir('xian-py', 'XIAN_PY_DIR')}[hybrid]"]
     result = run_python_script(
         STACK_DIR / "scripts" / "malachite_localnet_init.py",

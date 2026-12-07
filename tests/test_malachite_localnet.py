@@ -176,6 +176,7 @@ def test_init_writes_shared_genesis_and_private_keys(tmp_path):
     genesis = json.loads(genesis_path.read_bytes())
     assert genesis["chain_id"] == "xian-malachite-init-check-1"
     assert len(genesis["validators"]) == 4
+    assert genesis["consensus_params"]["validator"]["pub_key_types"] == ["ed25519"]
     entries = {row["key"]: row["value"] for row in genesis["abci_genesis"]["genesis"]}
     assert entries["__runtime_features.matrict"] is False
     assert "con_native_shielded_pool.__source__" not in entries
@@ -212,21 +213,28 @@ def test_init_writes_shared_genesis_and_private_keys(tmp_path):
     assert genesis_path.read_bytes() == original_genesis
 
 
-def test_private_profile_genesis_uses_strict_custody_and_ml_dsa(tmp_path, monkeypatch):
+@pytest.mark.parametrize("profile", ["strict", "matrict"])
+def test_strict_genesis_profiles_use_hybrid_custody_and_ml_dsa(tmp_path, monkeypatch, profile):
     from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
     from xian_py.account_master import account_backup_from_master
     from xian_py.hybrid import HybridWallet
     from xian_runtime_types.encoding import decode_wire_numbers
 
-    monkeypatch.setenv("XIAN_TX_FEE_MODE", "paid_metered")
-    home = tmp_path / "private-genesis"
-    result = payload("init", home, "--genesis-profile", "matrict", timeout=90)
+    monkeypatch.delenv("XIAN_TX_FEE_MODE", raising=False)
+    home = tmp_path / "genesis"
+    result = payload("init", home, "--genesis-profile", profile, timeout=90)
     genesis = json.loads(Path(result["genesis_file"]).read_bytes())
     entries = {row["key"]: row["value"] for row in genesis["abci_genesis"]["genesis"]}
-    assert result["genesis_profile"] == "matrict"
-    assert entries["__runtime_features.matrict"] is True
+    assert result["genesis_profile"] == profile
+    assert payload("status", home) == result
+    assert "founder_key_file" not in result
+    assert entries["__runtime_features.matrict"] is (profile == "matrict")
     assert entries["__runtime_features.zk"] is False
-    assert len(bytes.fromhex(entries["__matrict_pool_id"])) == 32
+    if profile == "matrict":
+        assert len(bytes.fromhex(entries["__matrict_pool_id"])) == 32
+    else:
+        assert "__matrict_pool_id" not in entries
+        assert "con_native_shielded_pool.__source__" not in entries
     assert entries["__fee_policy"]["tx_fee_mode"] == "paid_metered"
     assert entries["_accounts.policy"]["version"] == 2
     assert genesis["consensus_params"]["validator"]["pub_key_types"] == ["ml_dsa_65"]
@@ -249,10 +257,11 @@ def test_private_profile_genesis_uses_strict_custody_and_ml_dsa(tmp_path, monkey
         assert operator["record"] == entries[f"_accounts.records:{operator['sender']}"]
 
 
-def test_private_profile_rejects_free_fees_before_creating_the_home(tmp_path, monkeypatch):
+@pytest.mark.parametrize("profile", ["strict", "matrict"])
+def test_strict_profiles_reject_free_fees_before_creating_the_home(tmp_path, monkeypatch, profile):
     monkeypatch.setenv("XIAN_TX_FEE_MODE", "free_metered")
-    home = tmp_path / "private-genesis"
-    result = backend("init", home, "--genesis-profile", "matrict", check=False, timeout=90)
+    home = tmp_path / "genesis"
+    result = backend("init", home, "--genesis-profile", profile, check=False, timeout=90)
     assert result.returncode == 1
     assert "requires paid metering" in result.stderr
     assert not home.exists()
