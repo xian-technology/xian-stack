@@ -79,6 +79,76 @@ def test_native_payment_verifier_versions_with_the_vm(monkeypatch):
     assert orchestrator.UNITS["xian-js"].stack_component == "xian-js"
 
 
+@pytest.fixture
+def release_repo(tmp_path, monkeypatch):
+    repo = orchestrator.RepoConfig("xian-stack", tmp_path)
+    monkeypatch.setitem(orchestrator.REPOS, repo.name, repo)
+
+    def git(*args):
+        return orchestrator.run_git(repo, *args)
+
+    git("init", "--quiet")
+    git("config", "user.name", "Release Tests")
+    git("config", "user.email", "release@example.com")
+    git("config", "commit.gpgsign", "false")
+    git("config", "tag.gpgsign", "false")
+    git("config", "diff.renames", "true")
+    (tmp_path / "app.py").write_text("VERSION = 1\n")
+    (tmp_path / "runtime settings.toml").write_text("enabled = true\n")
+    git("add", "app.py", "runtime settings.toml")
+    git("commit", "-qm", "Initial release")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    return git
+
+
+def test_release_planning_includes_the_source_of_a_move_to_excluded_docs(tmp_path, release_repo):
+    git = release_repo
+    unit = orchestrator.UNITS["xian-stack"]
+    git("tag", "v1.0.0")
+    (tmp_path / "docs").mkdir()
+    git("mv", "app.py", "docs/example.py")
+    git("commit", "-qm", "Move an application file into the docs")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    assert orchestrator.relevant_changed_files(unit, "v1.0.0") == ["app.py"]
+
+
+@pytest.mark.parametrize("stable_tag", [None, "v1.0.0"])
+def test_release_planning_distinguishes_unpromoted_and_promoted_candidates(
+    release_repo, monkeypatch, stable_tag
+):
+    git = release_repo
+    unit = orchestrator.UNITS["xian-stack"]
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
+    if stable_tag is not None:
+        git("tag", "-am", "Stable", stable_tag)
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-02T00:00:00Z")
+    git("tag", "-am", "Candidate", "v1.0.0-rc.2")
+
+    assert orchestrator.latest_tag_for_unit(unit) == (stable_tag or "v1.0.0-rc.2")
+
+
+def test_release_planning_follows_the_nearest_tag_across_version_resets(release_repo):
+    git = release_repo
+    unit = orchestrator.UNITS["xian-stack"]
+    git("tag", "v1.0.0")
+    git("commit", "--allow-empty", "-qm", "Restart the version series")
+    git("tag", "v0.1.0")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    assert orchestrator.latest_tag_for_unit(unit) == "v0.1.0"
+
+
+def test_initial_release_planning_reads_the_origin_main_tree(tmp_path, release_repo):
+    git = release_repo
+    unit = orchestrator.UNITS["xian-stack"]
+    git("rm", "app.py")
+    (tmp_path / "local-only.py").write_text("VERSION = 2\n")
+    git("add", "local-only.py")
+
+    assert orchestrator.relevant_changed_files(unit, None) == ["app.py", "runtime settings.toml"]
+
+
 def repo_state(sha: str) -> orchestrator.RepoState:
     return orchestrator.RepoState(
         branch="main",

@@ -299,11 +299,20 @@ def get_repo_state(repo: RepoConfig) -> RepoState:
 def latest_tag_for_unit(unit: ReleaseUnit) -> str | None:
     repo = REPOS[unit.repo]
     try:
-        return run_git(
+        latest_tag = run_git(
             repo, "describe", "--tags", "--abbrev=0", "--match", unit.tag_glob, "origin/main"
         )
     except ReleaseError:
         return None
+
+    base_version, separator, _ = latest_tag.removeprefix(unit.tag_prefix).partition("-")
+    if not separator:
+        return latest_tag
+
+    # Git can prefer an annotated candidate when both tags name the same commit.
+    stable_tag = f"{unit.tag_prefix}{base_version}"
+    promoted = run_git(repo, "tag", "--points-at", f"{latest_tag}^{{commit}}", "--list", stable_tag)
+    return promoted or latest_tag
 
 
 def tag_exists(repo: RepoConfig, tag: str) -> bool:
@@ -324,10 +333,13 @@ def path_matches_prefix(path: str, prefix: str) -> bool:
 
 def list_changed_files(repo: RepoConfig, latest_tag: str | None) -> list[str]:
     if latest_tag is None:
-        output = run_git(repo, "ls-files")
+        output = run_git(repo, "ls-tree", "-r", "--name-only", "-z", "origin/main")
     else:
-        output = run_git(repo, "diff", "--name-only", f"{latest_tag}..origin/main")
-    return [line for line in output.splitlines() if line]
+        # A move across release-unit boundaries affects both the old and new paths.
+        output = run_git(
+            repo, "diff", "--no-renames", "--name-only", "-z", f"{latest_tag}..origin/main"
+        )
+    return output.split("\0")[:-1]
 
 
 def relevant_changed_files(unit: ReleaseUnit, latest_tag: str | None) -> list[str]:

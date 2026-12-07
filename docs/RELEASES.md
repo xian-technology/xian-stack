@@ -70,7 +70,9 @@ python3 ./scripts/release_orchestrator.py --beta apply
 The orchestrator:
 
 - fetches `origin` and tags for every relevant repo
-- detects changed release units against `origin/main`
+- detects changed paths from each unit's nearest tag to `origin/main`, including
+  both paths of files moved between release units
+- uses the stable tag when it shares a commit with the corresponding candidate
 - reuses a pre-bumped version if `main` already carries it
 - otherwise applies a conservative patch bump
 - checks the latest GitHub check runs for every `origin/main` ref it will use
