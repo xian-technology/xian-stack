@@ -1,6 +1,10 @@
 name: Check out localnet dependencies
 description: Match the host tools and node build contexts to the release being exercised
 inputs:
+  manifest:
+    description: Stack release recipe relative to the Stack checkout
+    required: false
+    default: release-manifest.json
   products:
     description: Include the contract catalog, DEX and recovery worker for the full suite
     required: false
@@ -12,7 +16,9 @@ runs:
       id: manifest
       shell: bash
       working-directory: xian-stack
-      run: python3 scripts/release_manifest.py github-output --github-output "$GITHUB_OUTPUT"
+      env:
+        STACK_RELEASE_MANIFEST: ${{ inputs.manifest }}
+      run: python3 scripts/release_manifest.py --manifest "$STACK_RELEASE_MANIFEST" github-output --github-output "$GITHUB_OUTPUT"
     - name: Check out xian-abci
       uses: actions/checkout@v7
       with:

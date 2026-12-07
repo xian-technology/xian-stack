@@ -15,6 +15,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      manifest_file: ${{ steps.resolve.outputs.manifest_file }}
       xian_abci_repository: ${{ steps.resolve.outputs.xian_abci_repository }}
       xian_abci_ref: ${{ steps.resolve.outputs.xian_abci_ref }}
       xian_configs_repository: ${{ steps.resolve.outputs.xian_configs_repository }}
@@ -33,6 +34,10 @@ jobs:
       packaging_version: ${{ steps.resolve.outputs.packaging_version }}
       wheel_version: ${{ steps.resolve.outputs.wheel_version }}
       maturin_version: ${{ steps.resolve.outputs.maturin_version }}
+      consensus_engine: ${{ steps.resolve.outputs.consensus_engine }}
+      integrated_target: ${{ steps.resolve.outputs.integrated_target }}
+      malachite_version: ${{ steps.resolve.outputs.malachite_version }}
+      malachite_cargo_lock_sha256: ${{ steps.resolve.outputs.malachite_cargo_lock_sha256 }}
       cometbft_version: ${{ steps.resolve.outputs.cometbft_version }}
       cometbft_source_url: ${{ steps.resolve.outputs.cometbft_source_url }}
       cometbft_source_sha256: ${{ steps.resolve.outputs.cometbft_source_sha256 }}
@@ -52,12 +57,16 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Validate release manifest
-        run: python ./scripts/release_manifest.py validate
-
-      - name: Export release manifest outputs
+      - name: Select and validate the approved release recipe
         id: resolve
-        run: python ./scripts/release_manifest.py github-output --github-output "${GITHUB_OUTPUT}"
+        shell: bash
+        run: |
+          manifest=release-manifest.json
+          if [[ -f release-manifest.malachite.json ]]; then
+            manifest=release-manifest.malachite.json
+          fi
+          python ./scripts/release_manifest.py --manifest "$manifest" github-output --github-output "$GITHUB_OUTPUT"
+          echo "manifest_file=$manifest" >> "$GITHUB_OUTPUT"
 
   release-safety:
     needs: release-manifest
@@ -85,6 +94,7 @@ jobs:
       - name: Check out pinned localnet dependencies
         uses: ./xian-stack/.github/actions/checkout-localnet
         with:
+          manifest: ${{ needs.release-manifest.outputs.manifest_file }}
           products: 'true'
 
       - name: Set up Python
@@ -95,7 +105,7 @@ jobs:
       - name: Restore frozen Rust wheel dependencies
         run: |
           python xian-stack/scripts/release_rust_inputs.py \
-            --manifest xian-stack/release-manifest.json \
+            --manifest xian-stack/${{ needs.release-manifest.outputs.manifest_file }} \
             --contracting-root xian-contracting
 
       - name: Install uv
@@ -121,6 +131,10 @@ jobs:
             cargo audit --no-fetch --deny unsound --deny yanked --file "xian-contracting/packages/$crate/Cargo.lock"
           done
 
+      - name: Audit the pinned Malachite node dependency lock
+        if: needs.release-manifest.outputs.consensus_engine == 'malachite'
+        run: cargo audit --no-fetch --deny unsound --deny yanked --file xian-abci/malachite-node/Cargo.lock
+
       - name: Install shared compiler tooling
         run: |
           rustup target add wasm32-unknown-unknown
@@ -130,12 +144,26 @@ jobs:
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y pkg-config build-essential
 
-      - name: Run release safety gate
+      - name: Run CometBFT release safety gate
+        if: needs.release-manifest.outputs.consensus_engine == 'cometbft'
         working-directory: xian-stack
         run: ./scripts/release-safety.sh
 
+      - name: Verify native Malachite relay and restart
+        if: needs.release-manifest.outputs.consensus_engine == 'malachite'
+        working-directory: xian-stack
+        env:
+          MALACHITE_CARGO_LOCK_SHA256: ${{ needs.release-manifest.outputs.malachite_cargo_lock_sha256 }}
+        run: |
+          node_source=../xian-abci/malachite-node
+          echo "${MALACHITE_CARGO_LOCK_SHA256}  ${node_source}/Cargo.lock" | sha256sum -c -
+          cargo build --locked --release --manifest-path "${node_source}/Cargo.toml"
+          XIAN_MALACHITE_E2E_NODE_BIN="$(realpath "${node_source}/target/release/xian-malachite")"
+          export XIAN_MALACHITE_E2E_NODE_BIN
+          uv run --locked pytest -q tests/test_malachite_localnet.py
+
       - name: Export public localnet proof
-        if: always()
+        if: always() && needs.release-manifest.outputs.consensus_engine == 'cometbft'
         working-directory: xian-stack
         run: |
           python3 scripts/export_localnet_public_proof.py --kind e2e \
@@ -146,7 +174,7 @@ jobs:
             --network .localnet/network.json
 
       - name: Upload localnet safety artifacts
-        if: always()
+        if: always() && needs.release-manifest.outputs.consensus_engine == 'cometbft'
         uses: actions/upload-artifact@v7
         with:
           name: xian-stack-release-safety-artifacts
@@ -202,7 +230,7 @@ jobs:
       - name: Restore frozen Rust wheel dependencies
         run: |
           python xian-stack/scripts/release_rust_inputs.py \
-            --manifest xian-stack/release-manifest.json \
+            --manifest xian-stack/${{ needs.release-manifest.outputs.manifest_file }} \
             --contracting-root xian-contracting
 
       - name: Normalize registry owner
@@ -238,8 +266,8 @@ jobs:
             type=sha
           labels: |
             org.opencontainers.image.title=Xian Node
-            org.opencontainers.image.description=Integrated Xian node image with CometBFT and xian-abci
-            io.xian.release.manifest-sha=${{ hashFiles('xian-stack/release-manifest.json') }}
+            org.opencontainers.image.description=Integrated Xian node with ${{ needs.release-manifest.outputs.consensus_engine }} consensus
+            io.xian.release.manifest-sha=${{ hashFiles(format('xian-stack/{0}', needs.release-manifest.outputs.manifest_file)) }}
 
       - name: Build and publish integrated image
         id: build-integrated
@@ -247,7 +275,7 @@ jobs:
         with:
           context: ./xian-stack
           file: ./xian-stack/docker/xian-node.Dockerfile
-          target: integrated
+          target: ${{ needs.release-manifest.outputs.integrated_target }}
           platforms: linux/amd64,linux/arm64
           provenance: mode=max
           sbom: true
@@ -261,7 +289,7 @@ jobs:
             xian-py=./xian-py
           build-args: |
             PYTHON_IMAGE=${{ needs.release-manifest.outputs.python_image }}
-            GO_IMAGE=${{ needs.release-manifest.outputs.go_image }}
+            ${{ needs.release-manifest.outputs.go_image && format('GO_IMAGE={0}', needs.release-manifest.outputs.go_image) || '' }}
             RUST_IMAGE=${{ needs.release-manifest.outputs.rust_image }}
             UV_IMAGE=${{ needs.release-manifest.outputs.uv_image }}
             DEBIAN_SNAPSHOT=${{ needs.release-manifest.outputs.debian_snapshot }}
@@ -270,6 +298,8 @@ jobs:
             PACKAGING_VERSION=${{ needs.release-manifest.outputs.packaging_version }}
             WHEEL_VERSION=${{ needs.release-manifest.outputs.wheel_version }}
             MATURIN_VERSION=${{ needs.release-manifest.outputs.maturin_version }}
+            MALACHITE_VERSION=${{ needs.release-manifest.outputs.malachite_version }}
+            MALACHITE_CARGO_LOCK_SHA256=${{ needs.release-manifest.outputs.malachite_cargo_lock_sha256 }}
             COMETBFT_VERSION=${{ needs.release-manifest.outputs.cometbft_version }}
             COMETBFT_SOURCE_URL=${{ needs.release-manifest.outputs.cometbft_source_url }}
             COMETBFT_SOURCE_SHA256=${{ needs.release-manifest.outputs.cometbft_source_sha256 }}
@@ -301,11 +331,12 @@ jobs:
       - name: Stage release assets
         run: |
           mkdir -p /tmp/release-assets
-          cp xian-stack/release-manifest.json /tmp/release-assets/
+          cp xian-stack/${{ needs.release-manifest.outputs.manifest_file }} /tmp/release-assets/release-manifest.json
           python3 xian-stack/scripts/package_monitoring.py /tmp/release-assets
           cat > /tmp/release-assets/image-release.txt <<EOF
           integrated_image=ghcr.io/${{ steps.registry.outputs.owner }}/${{ needs.release-manifest.outputs.integrated_image_name }}:${GITHUB_REF_NAME#v}
           integrated_digest=${{ steps.build-integrated.outputs.digest }}
+          consensus_engine=${{ needs.release-manifest.outputs.consensus_engine }}
           xian_abci_ref=${{ needs.release-manifest.outputs.xian_abci_ref }}
           xian_configs_ref=${{ needs.release-manifest.outputs.xian_configs_ref }}
           xian_contracting_ref=${{ needs.release-manifest.outputs.xian_contracting_ref }}
@@ -447,7 +478,7 @@ jobs:
       - name: Restore frozen Rust wheel dependencies
         run: |
           python xian-stack/scripts/release_rust_inputs.py \
-            --manifest xian-stack/release-manifest.json \
+            --manifest xian-stack/${{ needs.release-manifest.outputs.manifest_file }} \
             --contracting-root xian-contracting
 
       - name: Verify release reproducibility
@@ -456,7 +487,7 @@ jobs:
           cmp release-assets/xian-monitoring.tar /tmp/rebuilt-monitoring/xian-monitoring.tar
           cmp release-assets/xian-monitoring.tar.sha256 /tmp/rebuilt-monitoring/xian-monitoring.tar.sha256
           python xian-stack/scripts/verify_release_reproducibility.py \
-            --manifest xian-stack/release-manifest.json \
+            --manifest xian-stack/${{ needs.release-manifest.outputs.manifest_file }} \
             --image-release release-assets/image-release.json \
             --workspace-root "${GITHUB_WORKSPACE}"
 

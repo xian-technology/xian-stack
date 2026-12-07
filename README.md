@@ -282,6 +282,23 @@ Release images are built from digest-pinned base images and checksum-pinned
 external inputs, signed by digest, and accompanied by signed release assets.
 See `docs/RELEASES.md` for verification commands.
 
+For a fresh-chain Malachite release, derive a candidate recipe from the
+committed Xian application and node source.
+
+```bash
+python3 scripts/release_manifest.py prepare-malachite \
+  --abci-dir ../xian-abci --image-name xian-node-malachite \
+  --output release-manifest.candidate.json
+```
+
+The recipe pins the application commit, native version, and native
+`Cargo.lock` SHA-256. Select the reviewed recipe as
+`release-manifest.malachite.json` in the release commit. The release workflow
+checks native relay and restart,
+builds the Malachite image, and signs the image digest and recipe. The native
+image starts the Rust node and Xian application together and connects them
+through a private Unix socket.
+
 ## Runtime Recipes
 
 `xian-stack` has two surfaces by design:

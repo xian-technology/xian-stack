@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1] / "scripts"))
 
-from release_manifest import flatten_outputs, load_manifest, validate_manifest
+from release_manifest import flatten_outputs, load_manifest, malachite_candidate, validate_manifest
 
 
 class ReleaseManifestTests(unittest.TestCase):
@@ -84,6 +84,23 @@ class ReleaseManifestTests(unittest.TestCase):
         manifest["build"].pop("go_image")
         with self.assertRaisesRegex(SystemExit, "build.go_image"):
             validate_manifest(manifest)
+
+    def test_malachite_release_binds_locked_node_and_selects_native_target(self) -> None:
+        manifest = load_manifest(Path(__file__).absolute().parents[1] / "release-manifest.json")
+        candidate = malachite_candidate(manifest, "b" * 40, "0.1.0", "a" * 64, "xian-native")
+        outputs = flatten_outputs(candidate)
+        self.assertEqual(outputs["consensus_engine"], "malachite")
+        self.assertEqual(outputs["integrated_target"], "integrated-malachite")
+        self.assertEqual(outputs["malachite_cargo_lock_sha256"], "a" * 64)
+        self.assertNotIn("cometbft_source_url", outputs)
+        self.assertNotIn("go_image", outputs)
+        self.assertEqual(outputs["xian_abci_ref"], "b" * 40)
+        self.assertEqual(manifest["schema_version"], 1)
+
+        with self.assertRaisesRegex(SystemExit, "malachite_cargo_lock_sha256"):
+            malachite_candidate(manifest, "b" * 40, "0.1.0", "a" * 63, "xian-native")
+        with self.assertRaisesRegex(SystemExit, "xian-abci"):
+            malachite_candidate(manifest, "main", "0.1.0", "a" * 64, "xian-native")
 
 
 if __name__ == "__main__":
