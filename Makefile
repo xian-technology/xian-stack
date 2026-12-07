@@ -17,6 +17,7 @@ XIAN_ABCI_DIR ?= ../xian-abci
 XIAN_CONFIGS_DIR ?= ../xian-configs
 XIAN_CONTRACTING_DIR ?= ../xian-contracting
 XIAN_INTENTKIT_DIR ?= ../xian-intentkit
+XIAN_JS_DIR ?= ../xian-js
 XIAN_PY_DIR ?= ../xian-py
 XIAN_DEX_BUNDLE ?= ../xian-dex/contract-bundle.json
 XIAN_DEX_CONTRACTS_DIR ?=
@@ -337,6 +338,7 @@ LOCALNET_TPS_BENCH_RECEIPT_TIMEOUT_SECONDS ?= 90
 LOCALNET_TPS_BENCH_HEAVY_ROUNDS ?= 64
 LOCALNET_TPS_BENCH_ARGS ?=
 LOCALNET_E2E_BOOTSTRAP ?= 1
+LOCALNET_E2E_ENGINE ?= malachite
 LOCALNET_E2E_BUILD ?= 1
 LOCALNET_E2E_NODES ?= 5
 LOCALNET_E2E_GENESIS_NETWORK ?= local
@@ -793,10 +795,12 @@ endif
 
 .PHONY: matrict-localnet-inputs
 matrict-localnet-inputs:
-	./scripts/prepare-matrict-localnet.sh
+	XIAN_JS_DIR="$(XIAN_JS_DIR)" ./scripts/prepare-matrict-localnet.sh $(if $(filter malachite,$(LOCALNET_E2E_ENGINE)),--native)
 
 localnet-e2e:
 	uv run --frozen --project "$(CURDIR)" --python "$(XIAN_STACK_PYTHON)" python3 ./scripts/localnet-e2e.py \
+		--engine "$(LOCALNET_E2E_ENGINE)" \
+		--xian-js-dir "$(XIAN_JS_DIR)" \
 		--suite "$(LOCALNET_E2E_SUITE)" \
 		$(if $(filter 0,$(LOCALNET_E2E_BOOTSTRAP)),--no-bootstrap,--bootstrap) \
 		$(if $(filter 1,$(LOCALNET_E2E_BUILD)),--build,--no-build) \

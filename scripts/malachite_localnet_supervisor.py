@@ -32,7 +32,9 @@ class Supervisor:
     def abci_socket(self, node: Node) -> Path:
         return self.run_dir / f"{node.index}.sock"
 
-    def spawn(self, node: Node, role: str, cmd: list[str | Path]) -> subprocess.Popen:
+    def spawn(
+        self, node: Node, role: str, cmd: list[str | Path], *, env: dict | None = None
+    ) -> subprocess.Popen:
         home = self.network.node_home(node)
         with (home / f"{role}.log").open("ab") as log:
             return subprocess.Popen(
@@ -41,21 +43,28 @@ class Supervisor:
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=subprocess.STDOUT,
+                env=env,
             )
+
+    def start_app(self, node: Node) -> None:
+        self.apps[node] = self.spawn(
+            node,
+            "app",
+            [
+                self.app_bin,
+                "--malachite-home",
+                self.network.node_home(node) / "app",
+                "--socket",
+                self.abci_socket(node),
+            ],
+        )
 
     def start_apps(self) -> None:
         for node in self.network.nodes:
-            self.apps[node] = self.spawn(
-                node,
-                "app",
-                [
-                    self.app_bin,
-                    "--malachite-home",
-                    self.network.node_home(node) / "app",
-                    "--socket",
-                    self.abci_socket(node),
-                ],
-            )
+            self.start_app(node)
+
+    def node_settings(self, node: Node) -> dict:
+        return self.network.node_config(node, self.abci_socket(node))
 
     def start_listening_nodes(self) -> None:
         for node, app in self.apps.items():
@@ -67,7 +76,7 @@ class Supervisor:
             if not abci_socket.is_socket():
                 continue
             config = self.run_dir / f"{node.name}.json"
-            settings = self.network.node_config(node, abci_socket)
+            settings = self.node_settings(node)
             config.write_text(json.dumps(settings), encoding="utf-8")
             self.nodes[node] = self.spawn(node, "node", [self.node_bin, "--config", config])
 

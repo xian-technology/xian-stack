@@ -58,7 +58,7 @@ def test_release_wrapper_requires_full_suite_and_preserves_failure(tmp_path, e2e
     )
     assert result.returncode == e2e_exit, result.stderr
     assert calls == [
-        ["localnet-e2e", "LOCALNET_E2E_SUITE=full"],
+        ["localnet-e2e", "LOCALNET_E2E_ENGINE=cometbft", "LOCALNET_E2E_SUITE=full"],
         ["localnet-down"],
     ]
 

@@ -1963,10 +1963,13 @@ def backend_localnet_e2e(
     resume_dir: str | None,
     invariant_rounds: int = 48,
     suite: str = DEFAULT_SUITE,
+    engine: str = "cometbft",
 ) -> dict:
     args = [
         "--suite",
         suite,
+        "--engine",
+        engine,
         "--nodes",
         str(nodes),
         "--genesis-network",
@@ -2495,6 +2498,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     localnet_e2e = subparsers.add_parser("localnet-e2e")
+    localnet_e2e.add_argument("--engine", choices=("cometbft", "malachite"), default="cometbft")
     localnet_e2e.add_argument("--suite", choices=tuple(SUITES), default=DEFAULT_SUITE)
     localnet_e2e.add_argument(
         "--bootstrap",
@@ -2868,6 +2872,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     elif args.command == "localnet-e2e":
         payload = backend_localnet_e2e(
+            engine=args.engine,
             suite=args.suite,
             bootstrap=args.bootstrap,
             build=args.build,

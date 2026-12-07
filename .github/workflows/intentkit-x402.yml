@@ -63,7 +63,7 @@ jobs:
           PY
       - name: Run required payment checks against five validators
         working-directory: xian-stack
-        run: make localnet-e2e LOCALNET_E2E_SUITE=intentkit-x402 LOCALNET_E2E_INTENTKIT_X402=1
+        run: make localnet-e2e LOCALNET_E2E_ENGINE=cometbft LOCALNET_E2E_SUITE=intentkit-x402 LOCALNET_E2E_INTENTKIT_X402=1
       - name: Ensure IntentKit sources and lock stayed unchanged
         run: git -C xian-intentkit diff --exit-code
       - name: Stop disposable network

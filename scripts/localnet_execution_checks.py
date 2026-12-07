@@ -24,7 +24,7 @@ from localnet_chain_checks import (
     wallet,
     write_config,
 )
-from localnet_recovery_checks import partition
+from localnet_recovery_checks import peer_partition
 from localnet_sync_checks import set_config
 
 
@@ -52,7 +52,7 @@ async def nonce_phase(runner, session):
     lower = transfer(0, 70)
     duplicate_nonce = transfer(7, 71)
     checks = {}
-    async with partition(runner, runner.nodes[3:]):
+    async with peer_partition(runner, runner.nodes[3:]):
         # The connected validators lack quorum. Both gaps and competing
         # pending transactions can be admitted without advancing chain state.
         await asyncio.sleep(3)
@@ -127,16 +127,16 @@ async def limits_phase(runner, session):
         await agreement(session, runner.nodes, window=1)
 
 
-async def limits_workload(runner, session):
+async def limits_workload(runner, session, *, max_block=None, max_tx=None):
     name = await deploy(runner, session, "block-limits", PROBE_SOURCE)
-    params = await rpc(session, runner.nodes[0], "consensus_params")
-    max_block = int(params["consensus_params"]["block"]["max_bytes"])
-    # Node admission defaults to the same 4 MiB ceiling as localnet CometBFT.
-    # Read the actual CometBFT setting; the E2E configuration owns both sides.
-    import tomllib
+    native_limits = max_block is not None and max_tx is not None
+    if max_block is None or max_tx is None:
+        params = await rpc(session, runner.nodes[0], "consensus_params")
+        max_block = int(params["consensus_params"]["block"]["max_bytes"])
+        import tomllib
 
-    comet = tomllib.loads(config_path(runner.nodes[0]).with_name("config.toml").read_text())
-    max_tx = int(comet["mempool"]["max_tx_bytes"])
+        comet = tomllib.loads(config_path(runner.nodes[0]).with_name("config.toml").read_text())
+        max_tx = int(comet["mempool"]["max_tx_bytes"])
     require(
         4096 <= max_tx <= 4 * 1024 * 1024 and max_block <= 32 * 1024 * 1024,
         "Boundary workload requires bounded localnet limits",
@@ -157,7 +157,7 @@ async def limits_workload(runner, session):
     txs = [exact] + [sized(w, int(max_tx * 0.75)) for w in signers[1:count]]
     total = sum(len(tx.submitted_bytes) for tx in txs)
     require(total > max_block, "Boundary workload does not exceed one block")
-    async with partition(runner, runner.nodes[3:]):
+    async with peer_partition(runner, runner.nodes[3:]):
         await asyncio.sleep(3)
         for tx in txs:
             await broadcast(session, runner.nodes[0], tx)
@@ -169,10 +169,13 @@ async def limits_workload(runner, session):
         block = (await rpc(session, runner.nodes[0], "block", height=h))["block"]
         tx_bytes = sum(len(base64.b64decode(tx)) for tx in block["data"]["txs"] or [])
         require(tx_bytes <= max_block, f"Block {h} exceeds configured byte limit")
-        metadata = await rpc(session, runner.nodes[0], "blockchain", minHeight=h, maxHeight=h)
-        block_size = int(metadata["block_metas"][0]["block_size"])
-        require(block_size <= max_block, f"Serialized block {h} exceeds the configured limit")
-        blocks.append({"height": h, "transaction_bytes": tx_bytes, "block_bytes": block_size})
+        report = {"height": h, "transaction_bytes": tx_bytes}
+        if not native_limits:
+            metadata = await rpc(session, runner.nodes[0], "blockchain", minHeight=h, maxHeight=h)
+            block_size = int(metadata["block_metas"][0]["block_size"])
+            require(block_size <= max_block, f"Serialized block {h} exceeds the configured limit")
+            report["block_bytes"] = block_size
+        blocks.append(report)
     # Meter exhaustion must fail the call while preserving later progress.
     exhausted = prepared(runner, signers[-2], 0, name, "work", {"rounds": 100000}, chi=100)
     await broadcast(session, runner.nodes[0], exhausted)

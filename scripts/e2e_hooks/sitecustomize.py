@@ -13,7 +13,8 @@ from pathlib import Path
 from contracting.storage.driver import Driver
 
 commit_module = importlib.import_module("xian.methods.commit")
-arm_path = Path("/root/.cometbft/e2e-fault.json")
+native_arm = os.environ.get("XIAN_E2E_TEST_ARM")
+arm_path = Path(native_arm or "/root/.cometbft/e2e-fault.json")
 hit_path = arm_path.with_suffix(".hit.json")
 original_commit = Driver.commit
 original_mirror = commit_module.try_write_latest_block
@@ -50,6 +51,20 @@ def write_mirror(*args, **kwargs):
     if candidate is not None and candidate["stage"] == "before_response":
         crash(candidate)
     return result
+
+
+if native_arm:
+    from xian.xian_abci import Xian
+
+    original_response = Xian.commit_decided_block
+
+    async def commit_response(self, request):
+        result = await original_response(self, request)
+        if candidate is not None and candidate["stage"] == "before_response":
+            crash(candidate)
+        return result
+
+    Xian.commit_decided_block = commit_response
 
 
 Driver.commit = commit

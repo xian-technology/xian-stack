@@ -2,6 +2,9 @@
   "schema_version": 1,
   "e2e": {
     "00-bootstrap": [
+      "engine",
+      "chain_id",
+      "validators",
       "network",
       "network_addresses",
       "idle_unbond_preflight"
@@ -37,6 +40,8 @@
     ],
     "02-block-cadence": [
       "cadence",
+      "idle_headers",
+      "consensus",
       "positive_unbond"
     ],
     "03-atomic-rollback": [
@@ -183,11 +188,20 @@
       "transfer_fanout"
     ],
     "09-bds-chain-continuity": [
+      "receipt",
+      "indexed_transaction",
+      "typed_sets",
       "backlog",
       "recovered",
       "consensus"
     ],
     "09-bds-catchup": [
+      "receipt",
+      "indexed_claims",
+      "backlog",
+      "recovered",
+      "indexed_transaction",
+      "typed_sets",
       "baseline_status",
       "catchup_height",
       "catchup_receipts",
@@ -208,6 +222,7 @@
       "typed_sets_primary_recovered"
     ],
     "10-retrieval-surfaces": [
+      "native_certificate",
       "bds_db_schema_surface",
       "bds_query_surface",
       "bds_status",
@@ -290,11 +305,15 @@
       "proposal_vote"
     ],
     "14-logging": [
+      "native_startup_logs",
       "debug_receipts",
       "rejected_submission",
       "trace_receipts"
     ],
     "15-native-xian-matrict": [
+      "engine",
+      "consensus_suite",
+      "restart_checkpoint",
       "default_off",
       "genesis_commitment",
       "funded_snapshot",
@@ -331,11 +350,17 @@
       "whole_network_restart"
     ],
     "21-observer-catchup": [
+      "height",
+      "app_hash",
+      "block_id",
       "common_block",
       "consensus",
       "voting_power"
     ],
     "21-fresh-node-sync": [
+      "height",
+      "app_hash",
+      "block_id",
       "observers",
       "snapshot",
       "negative_restores",
@@ -372,6 +397,9 @@
       "proposal_timeout"
     ],
     "26-replay-determinism": [
+      "checkpoint",
+      "followed",
+      "bad_digest_rejected",
       "corpus",
       "replay",
       "positive_unbond_retained"

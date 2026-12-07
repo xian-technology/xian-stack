@@ -108,10 +108,10 @@ from decimal import Decimal
 from pathlib import Path
 from contracting.storage.driver import Driver
 from xian.utils.block import get_committed_latest_block
-p=Path('/root/.cometbft/xian')
+p=Path(sys.argv[1])
 d=Driver(vm_profile="xian_vm_v2", storage_home=p)
 s=d._store.items()
-actors=json.loads(sys.argv[1])
+actors=json.loads(sys.argv[2])
 values=[Decimal(str(v)) for k,v in s.items() if k.startswith('currency.balances:')]
 print(json.dumps({'total':str(sum(values,Decimal(0))), 'balance_count':len(values),
  'balances':{a:str(s.get('currency.balances:'+a,0)) for a in actors},
@@ -119,18 +119,20 @@ print(json.dumps({'total':str(sum(values,Decimal(0))), 'balance_count':len(value
  'burn_ratio':str(s['rewards.S:value'][1]),
  'height':get_committed_latest_block(d)['height']}))
 """
-    return json.loads(
-        await command(
+    node = runner.nodes[0]
+    if runner.network.get("engine") == "malachite":
+        args = [*runner.workload_interpreter(), "-", runner.app_home / node.moniker / "app/xian"]
+    else:
+        args = [
             "docker",
             "exec",
             "-i",
-            runner.nodes[0].abci_container,
+            node.abci_container,
             "python",
             "-",
-            json.dumps(actors),
-            input=script,
-        )
-    )
+            "/root/.cometbft/xian",
+        ]
+    return json.loads(await command(*args, json.dumps(actors), input=script))
 
 
 async def accounting_phase(runner, session):

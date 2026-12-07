@@ -63,6 +63,7 @@ from localnet_e2e_support import (
     write_private_json,
 )
 from localnet_json_logging import execution_hash, trace_record
+from localnet_malachite_e2e import MalachiteE2EMixin
 from localnet_network import pin_localnet_addresses
 from localnet_node_report import collect_localnet_node_report
 from localnet_set_storage_checks import (
@@ -1168,12 +1169,14 @@ def parse_psql_json(stdout: str, *, label: str) -> Any:
         raise E2EError(f"BDS DB {label} query did not return JSON: {text[:200]}") from exc
 
 
-def query_localnet_bds_db_json(sql: str, *, label: str) -> Any:
+def query_localnet_bds_db_json(
+    sql: str, *, label: str, container: str = LOCALNET_POSTGRES_CONTAINER
+) -> Any:
     result = run_cmd(
         [
             "docker",
             "exec",
-            LOCALNET_POSTGRES_CONTAINER,
+            container,
             "psql",
             "-X",
             "-v",
@@ -1194,8 +1197,12 @@ def load_bds_db_schema_snapshot(
     tx_hash: str,
     block_height: int,
     state_key: str,
+    container: str = LOCALNET_POSTGRES_CONTAINER,
 ) -> dict[str, Any]:
-    tables = query_localnet_bds_db_json(
+    def query(sql, *, label):
+        return query_localnet_bds_db_json(sql, label=label, container=container)
+
+    tables = query(
         """
         SELECT jsonb_agg(table_name ORDER BY table_name)
         FROM information_schema.tables
@@ -1204,7 +1211,7 @@ def load_bds_db_schema_snapshot(
         """,
         label="tables",
     )
-    columns = query_localnet_bds_db_json(
+    columns = query(
         """
         SELECT jsonb_object_agg(table_name, columns)
         FROM (
@@ -1216,7 +1223,7 @@ def load_bds_db_schema_snapshot(
         """,
         label="columns",
     )
-    indexes = query_localnet_bds_db_json(
+    indexes = query(
         """
         SELECT jsonb_object_agg(tablename, indexes)
         FROM (
@@ -1228,7 +1235,7 @@ def load_bds_db_schema_snapshot(
         """,
         label="indexes",
     )
-    row_counts = query_localnet_bds_db_json(
+    row_counts = query(
         """
         SELECT jsonb_build_object(
             'addresses', (SELECT count(*) FROM public.addresses),
@@ -1244,7 +1251,7 @@ def load_bds_db_schema_snapshot(
         """,
         label="row_counts",
     )
-    probes = query_localnet_bds_db_json(
+    probes = query(
         f"""
         SELECT jsonb_build_object(
             'transaction_sample',
@@ -1308,11 +1315,13 @@ def exercise_bds_db_schema_surface(
     tx_hash: str,
     block_height: int,
     state_key: str,
+    container: str = LOCALNET_POSTGRES_CONTAINER,
 ) -> dict[str, Any]:
     snapshot = load_bds_db_schema_snapshot(
         tx_hash=tx_hash,
         block_height=block_height,
         state_key=state_key,
+        container=container,
     )
     assert_bds_db_schema_snapshot(snapshot)
     return {
@@ -1515,12 +1524,15 @@ def json_file_name(phase_name: str) -> str:
     return phase_name.replace(" ", "_").replace("/", "_") + ".json"
 
 
-def local_log_paths(node: LocalnetNode) -> list[Path]:
-    log_dir = STACK_DIR / ".localnet" / node.moniker / ".cometbft" / "xian" / "logs"
+def engine_log_paths(log_dir: Path) -> list[Path]:
     if not log_dir.exists():
         return []
     paths = [*log_dir.glob("xian-abci-*.log"), *log_dir.glob("xian-abci.log")]
     return sorted(paths, key=lambda path: path.stat().st_mtime)
+
+
+def local_log_paths(node: LocalnetNode) -> list[Path]:
+    return engine_log_paths(STACK_DIR / ".localnet" / node.moniker / ".cometbft" / "xian/logs")
 
 
 def log_file_positions(paths: list[Path]) -> dict[Path, tuple[int, int]]:
@@ -1570,10 +1582,11 @@ def collect_log_matches(
     matcher: Callable[[str], bool],
     *,
     limit: int = 3,
+    paths: Callable[[LocalnetNode], list[Path]] = local_log_paths,
 ) -> dict[str, list[str]]:
     matches: dict[str, list[str]] = {}
     for node in nodes:
-        logs = local_log_paths(node)
+        logs = paths(node)
         if not logs:
             matches[node.moniker] = []
             continue
@@ -1590,11 +1603,12 @@ async def wait_for_log_matches(
     label: str,
     timeout_seconds: float,
     poll_interval_seconds: float = 0.5,
+    paths: Callable[[LocalnetNode], list[Path]] = local_log_paths,
 ) -> dict[str, list[str]]:
     deadline = time.monotonic() + timeout_seconds
     last_matches: dict[str, list[str]] = {}
     while True:
-        last_matches = collect_log_matches(nodes, positions_by_node, matcher)
+        last_matches = collect_log_matches(nodes, positions_by_node, matcher, paths=paths)
         missing = [node.moniker for node in nodes if not last_matches[node.moniker]]
         if not missing:
             return last_matches
@@ -1609,8 +1623,11 @@ def update_logging_config(
     level: str,
     trace_logging: bool,
     json_logging: bool,
+    config_paths: list[Path] | None = None,
 ) -> None:
-    for config_path in sorted((STACK_DIR / ".localnet").glob("node-*/.cometbft/config/xian.toml")):
+    if config_paths is None:
+        config_paths = sorted((STACK_DIR / ".localnet").glob("node-*/.cometbft/config/xian.toml"))
+    for config_path in config_paths:
         text = config_path.read_text(encoding="utf-8")
         replacements = {
             "transaction_trace_logging": "true" if trace_logging else "false",
@@ -1728,6 +1745,8 @@ def resume_smoke_contracts(deployments: list[dict[str, Any]]) -> dict[str, str]:
 
 
 class E2ERunner:
+    network_path = NETWORK_PATH
+
     def __init__(self, args: argparse.Namespace):
         self.args = args
         if args.resume_dir is not None:
@@ -1800,6 +1819,12 @@ class E2ERunner:
     def phase_names() -> list[str]:
         return phase_names()
 
+    def read_network_nodes(self) -> None:
+        self.nodes = build_nodes(self.network)
+        self.bds_node = next(
+            (node for node in self.nodes if node.bds_node), self.nodes[self.args.bds_node_index]
+        )
+
     def _load_resume_json(self, phase_name: str) -> dict[str, Any]:
         path = self.output_dir / json_file_name(phase_name)
         if not path.exists():
@@ -1811,11 +1836,7 @@ class E2ERunner:
         if not network_path.exists():
             raise E2EError(f"resume directory does not contain network.json: {network_path}")
         self.network = json.loads(network_path.read_text(encoding="utf-8"))
-        self.nodes = build_nodes(self.network)
-        self.bds_node = next(
-            (node for node in self.nodes if node.bds_node),
-            self.nodes[self.args.bds_node_index],
-        )
+        self.read_network_nodes()
         self.founder_wallet = Wallet(private_key=self.network["founder_key"])
         self.validator_wallets = [
             Wallet(private_key=node.account_private_key) for node in self.nodes
@@ -3041,11 +3062,7 @@ class E2ERunner:
             STACK_DIR / "docker-compose-localnet.yml",
             self.output_dir / "docker-compose-localnet.yml",
         )
-        self.nodes = build_nodes(self.network)
-        self.bds_node = next(
-            (node for node in self.nodes if node.bds_node),
-            self.nodes[self.args.bds_node_index],
-        )
+        self.read_network_nodes()
         self.founder_wallet = Wallet(private_key=self.network["founder_key"])
         self.validator_wallets = [
             Wallet(private_key=node.account_private_key) for node in self.nodes
@@ -3086,7 +3103,7 @@ class E2ERunner:
     async def health_phase(self, session: aiohttp.ClientSession) -> dict[str, Any]:
         from localnet_health_checks import healthy_network
 
-        genesis_path = NETWORK_PATH.parent / self.nodes[0].moniker / ".cometbft/config/genesis.json"
+        genesis_path = self.genesis_path(self.nodes[0])
         health = await healthy_network(self, session, json.loads(genesis_path.read_text()))
         service_bds = None
         if self.bds_node is not None:
@@ -3097,6 +3114,12 @@ class E2ERunner:
                     service_bds = {"error": str(exc)}
 
         return {**health, "service_bds": service_bds}
+
+    def genesis_path(self, node: LocalnetNode) -> Path:
+        return NETWORK_PATH.parent / node.moniker / ".cometbft/config/genesis.json"
+
+    def patch_directory(self, node: LocalnetNode) -> Path:
+        return STACK_DIR / ".localnet" / node.moniker / ".cometbft/config/state-patches"
 
     async def abci_consistency_phase(self, session: aiohttp.ClientSession) -> dict[str, Any]:
         from localnet_chain_checks import prepared, wallet
@@ -5131,6 +5154,19 @@ class E2ERunner:
             "records": tx_records[-8:],
         }
 
+    def workload_interpreter(self) -> list[str]:
+        return [
+            "uv",
+            "run",
+            "--project",
+            str(ROOT_DIR / "xian-py"),
+            "--with",
+            str(ROOT_DIR / "xian-contracting"),
+            "--python",
+            CURRENT_UV_PYTHON,
+            "python3",
+        ]
+
     async def run_localnet_workload(
         self,
         *,
@@ -5146,16 +5182,10 @@ class E2ERunner:
     ) -> dict[str, Any]:
         workload_seed = self.seed if seed_label is None else f"{self.seed}:{seed_label}"
         cmd = [
-            "uv",
-            "run",
-            "--project",
-            str(ROOT_DIR / "xian-py"),
-            "--with",
-            str(ROOT_DIR / "xian-contracting"),
-            "--python",
-            CURRENT_UV_PYTHON,
-            "python3",
+            *self.workload_interpreter(),
             str(SCRIPT_DIR / "localnet-workload.py"),
+            "--network-file",
+            str(self.network_path),
             "--scenario",
             scenario,
             "--seed",
@@ -5187,7 +5217,7 @@ class E2ERunner:
         if heavy_rounds is not None:
             cmd.extend(["--heavy-rounds", str(heavy_rounds)])
 
-        result = run_cmd(cmd, cwd=STACK_DIR)
+        result = await asyncio.to_thread(run_cmd, cmd, cwd=STACK_DIR)
         payload = None
         for line_index in range(len(result.stdout.splitlines())):
             candidate = "\n".join(result.stdout.splitlines()[line_index:])
@@ -5316,7 +5346,7 @@ class E2ERunner:
 
         if len(self.nodes) != 5:
             raise E2EError("DEX automation recovery requires five validators")
-        pool = await bootstrap_recovery_pool(ROOT_DIR, NETWORK_PATH, short_hash(self.run_id))
+        pool = await bootstrap_recovery_pool(ROOT_DIR, self.network_path, short_hash(self.run_id))
         wallet = derive_wallet(f"{self.seed}:{self.run_id}", "automation-recovery")
         unrelated = derive_wallet(f"{self.seed}:{self.run_id}", "automation-unrelated")
         # Eight swaps (including reverts) and approval need fee headroom: a
@@ -5521,6 +5551,21 @@ class E2ERunner:
             "recovery": recovery,
         }
 
+    @contextlib.asynccontextmanager
+    async def bds_outage(self):
+        env = make_localnet_env(self.args)
+        run_localnet_compose("stop", LOCALNET_POSTGRES_SERVICE, env=env)
+        try:
+            await wait_for_container_state(
+                LOCALNET_POSTGRES_CONTAINER, expected_states={"exited"}, timeout_seconds=30.0
+            )
+            yield
+        finally:
+            run_localnet_compose("start", LOCALNET_POSTGRES_SERVICE, env=env)
+            await wait_for_container_state(
+                LOCALNET_POSTGRES_CONTAINER, expected_states={"healthy"}, timeout_seconds=45.0
+            )
+
     async def bds_chain_continuity_phase(self, session: aiohttp.ClientSession) -> dict[str, Any]:
         from localnet_chain_checks import agreement
         from localnet_contract_suite import matching_receipts
@@ -5529,7 +5574,6 @@ class E2ERunner:
         if service is None:
             raise E2EError("BDS node not available for the chain continuity check")
         contract, expected = await deploy_bds_set_fixture(self, session)
-        env = make_localnet_env(self.args)
         timeout = self.args.rpc_timeout_seconds
         async with self.client(self.founder_wallet, service.index, session) as bds:
             await wait_for_bds_recovered(
@@ -5537,11 +5581,7 @@ class E2ERunner:
                 target_height=await latest_height(session, service.rpc_url),
                 timeout_seconds=timeout,
             )
-            run_localnet_compose("stop", LOCALNET_POSTGRES_SERVICE, env=env)
-            try:
-                await wait_for_container_state(
-                    LOCALNET_POSTGRES_CONTAINER, expected_states={"exited"}, timeout_seconds=30.0
-                )
+            async with self.bds_outage():
                 entry = (service.index + 1) % len(self.nodes)
                 async with self.client(self.founder_wallet, entry, session) as client:
                     submission = await client.send_tx(
@@ -5553,20 +5593,20 @@ class E2ERunner:
                     bds, target_height=height, timeout_seconds=30.0
                 )
                 consensus = await agreement(session, self.nodes, window=self.args.app_hash_window)
-            finally:
-                run_localnet_compose("start", LOCALNET_POSTGRES_SERVICE, env=env)
-
-            await wait_for_container_state(
-                LOCALNET_POSTGRES_CONTAINER, expected_states={"healthy"}, timeout_seconds=45.0
-            )
             recovered = await wait_for_bds_recovered(
                 bds, target_height=height, timeout_seconds=timeout
             )
             tx_hash = receipt["tx_hash"]
             indexed = await wait_for_bds_indexed_tx(bds, tx_hash, timeout_seconds=timeout)
             sql = typed_set_storage_query(expected, tx_hash)
+            require_typed_sets = await asyncio.to_thread(
+                query_localnet_bds_db_json,
+                sql,
+                label="recovered typed sets",
+                container=self.bds_database_container(),
+            )
             typed_sets = check_typed_set_storage(
-                query_localnet_bds_db_json(sql, label="recovered typed sets"),
+                require_typed_sets,
                 expected,
                 tx_hash,
                 label="BDS outage catch-up",
@@ -5937,6 +5977,9 @@ class E2ERunner:
                 }
             self.cleanup_secondary_bds_postgres()
 
+    def bds_database_container(self) -> str:
+        return LOCALNET_POSTGRES_CONTAINER
+
     async def retrieval_phase(self, session: aiohttp.ClientSession) -> dict[str, Any]:
         founder = self.founder_wallet
         service = self.bds_node
@@ -6052,10 +6095,12 @@ class E2ERunner:
                     event_name="Claimed",
                     after_event_id=events[0].id if events else None,
                 )
-                bds_db_schema_surface = exercise_bds_db_schema_surface(
+                bds_db_schema_surface = await asyncio.to_thread(
+                    exercise_bds_db_schema_surface,
                     tx_hash=expected_tx_hash,
                     block_height=block_height,
                     state_key=f"{self.contracts['conflict']}.counter",
+                    container=self.bds_database_container(),
                 )
             current_state = await client.get_state(self.contracts["conflict"], "counter")
             current_events = await client.list_events(
@@ -6341,6 +6386,9 @@ class E2ERunner:
             )
             return {"tx_hash": trigger_receipt["tx_hash"], "slot": slot}
 
+    def governance_wallets_for_funding(self, count: int) -> list[Wallet]:
+        return self.validator_wallets[1:count]
+
     async def governed_fees_phase(self, session: aiohttp.ClientSession) -> dict[str, Any]:
         from localnet_chain_checks import deploy
 
@@ -6348,7 +6396,7 @@ class E2ERunner:
             self, session, "governed-fees", read_text(WORKLOADS_DIR / "e2e/conflict_guard.py")
         )
         # Each voting wallet must be able to reserve the full governance budget.
-        await self.fund_wallets(session, self.validator_wallets[1:4], amount=5_000)
+        await self.fund_wallets(session, self.governance_wallets_for_funding(4), amount=5_000)
         async with contextlib.AsyncExitStack() as stack:
             members = [
                 await stack.enter_async_context(self.client(wallet, index, session))
@@ -6469,11 +6517,8 @@ class E2ERunner:
         node3_key = self.nodes[3].account_public_key
         node4 = self.nodes[4]
         standby_wallet = derive_wallet(self.seed, "validator-policy-standby")
-        await self.fund_wallets(
-            session,
-            [node1_wallet, node2_wallet, node3_wallet, node4_wallet, standby_wallet],
-            amount=500_000,
-        )
+        funded = [*self.governance_wallets_for_funding(len(self.nodes)), standby_wallet]
+        await self.fund_wallets(session, funded, amount=500_000)
 
         async with (
             self.client(node0_wallet, 0, session) as node0,
@@ -6831,7 +6876,7 @@ class E2ERunner:
             "restored_active_validators": normalize_value(restored_active),
         }
 
-    def stop_patch_peer_consensus(self, service: LocalnetNode) -> None:
+    async def stop_patch_peer_consensus(self, service: LocalnetNode) -> None:
         # Stop the other Comet runtimes together before Compose teardown so
         # a quorum cannot advance toward activation while apps load the bundle.
         peer_containers = list(
@@ -6920,14 +6965,7 @@ class E2ERunner:
                 )
 
             for node in self.nodes:
-                patch_dir = (
-                    STACK_DIR
-                    / ".localnet"
-                    / node.moniker
-                    / ".cometbft"
-                    / "config"
-                    / "state-patches"
-                )
+                patch_dir = self.patch_directory(node)
                 patch_dir.mkdir(parents=True, exist_ok=True)
                 (patch_dir / f"{patch_id}.json").write_text(
                     json.dumps(bundle_payload, indent=2, sort_keys=True) + "\n",
@@ -6952,7 +6990,7 @@ class E2ERunner:
                 )
 
         try:
-            self.stop_patch_peer_consensus(service)
+            await self.stop_patch_peer_consensus(service)
         finally:
             # A partial stop failure must still restore every validator.
             await self.restart_localnet_and_wait_ready(session)
@@ -7110,6 +7148,15 @@ class E2ERunner:
             "indexed_status": indexed_status,
         }
 
+    def logging_config_options(self):
+        return {}
+
+    def log_path_options(self):
+        return {}
+
+    def log_positions(self):
+        return log_positions_by_node(self.nodes)
+
     async def logging_phase(self, session: aiohttp.ClientSession) -> dict[str, Any]:
         succeeded = False
         try:
@@ -7117,7 +7164,12 @@ class E2ERunner:
             succeeded = True
         finally:
             try:
-                update_logging_config(level="INFO", trace_logging=False, json_logging=False)
+                update_logging_config(
+                    level="INFO",
+                    trace_logging=False,
+                    json_logging=False,
+                    **self.logging_config_options(),
+                )
             except Exception as exc:
                 if succeeded:
                     raise
@@ -7131,14 +7183,16 @@ class E2ERunner:
         return result
 
     async def _logging_phase_checks(self, session: aiohttp.ClientSession) -> dict[str, Any]:
-        initial_log_positions = log_positions_by_node(self.nodes)
+        initial_log_positions = self.log_positions()
         initial_logs = {
             moniker: [str(path) for path in positions]
             for moniker, positions in initial_log_positions.items()
         }
-        update_logging_config(level="DEBUG", trace_logging=True, json_logging=False)
+        update_logging_config(
+            level="DEBUG", trace_logging=True, json_logging=False, **self.logging_config_options()
+        )
         await self.restart_localnet_and_wait_ready(session)
-        debug_log_positions = log_positions_by_node(self.nodes)
+        debug_log_positions = self.log_positions()
 
         trigger_wallet = derive_wallet(self.seed, "logging-trigger")
         rejected_wallet = derive_wallet(self.seed, "logging-checktx-reject")
@@ -7185,6 +7239,7 @@ class E2ERunner:
                         lambda line: matcher(line, receipts),
                         label=label,
                         timeout_seconds=10.0,
+                        **self.log_path_options(),
                     )
                     return receipts, matches
                 except E2EError as exc:
@@ -7206,9 +7261,11 @@ class E2ERunner:
             receipt_prefix="debug-log-trigger",
         )
 
-        update_logging_config(level="TRACE", trace_logging=True, json_logging=True)
+        update_logging_config(
+            level="TRACE", trace_logging=True, json_logging=True, **self.logging_config_options()
+        )
         await self.restart_localnet_and_wait_ready(session)
-        trace_log_positions = log_positions_by_node(self.nodes)
+        trace_log_positions = self.log_positions()
 
         trace_receipts, trace_lines = await trigger_until_all_nodes_log(
             label="TRACE stage=finalize_tx_result",
@@ -7227,6 +7284,7 @@ class E2ERunner:
             self.nodes,
             debug_log_positions,
             lambda line: rejected_raw_hash in line and "stage=check_tx" in line,
+            **self.log_path_options(),
         )
         if not any(checktx_lines.values()):
             raise E2EError("DEBUG logs missing stage=check_tx rejection probe")
@@ -7863,6 +7921,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Run a layered 5-validator localnet end-to-end program",
     )
+    parser.add_argument("--engine", choices=("cometbft", "malachite"), default="cometbft")
+    parser.add_argument("--malachite-node-bin", type=Path)
+    parser.add_argument("--malachite-app-bin", type=Path)
+    parser.add_argument("--xian-js-dir", type=Path, default=ROOT_DIR / "xian-js")
     parser.add_argument("--suite", choices=tuple(SUITES), default=DEFAULT_SUITE)
     parser.add_argument("--bootstrap", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--build", action=argparse.BooleanOptionalAction, default=True)
@@ -7935,10 +7997,30 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+class MalachiteE2ERunner(MalachiteE2EMixin, E2ERunner):
+    def logging_config_options(self):
+        return {
+            "config_paths": [
+                self.app_home / node.moniker / "app/config/xian.toml" for node in self.nodes
+            ]
+        }
+
+    def native_log_paths(self, node):
+        return engine_log_paths(self.app_home / node.moniker / "app/xian/logs")
+
+    def log_path_options(self):
+        return {"paths": self.native_log_paths}
+
+    def log_positions(self):
+        return {
+            node.moniker: log_file_positions(self.native_log_paths(node)) for node in self.nodes
+        }
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    runner = E2ERunner(args)
-    return asyncio.run(runner.run())
+    runner_class = MalachiteE2ERunner if args.engine == "malachite" else E2ERunner
+    return asyncio.run(runner_class(args).run())
 
 
 if __name__ == "__main__":

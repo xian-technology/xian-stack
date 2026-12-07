@@ -45,6 +45,23 @@ def test_unknown_suite_cannot_succeed_without_checks(suite):
         phase_names(suite)
 
 
+def test_native_parser_preserves_the_legacy_default():
+    parser = e2e.build_parser()
+    assert parser.parse_args([]).engine == "cometbft"
+    assert parser.parse_args(["--engine", "malachite"]).engine == "malachite"
+
+
+def test_malachite_full_inventory_accounts_for_every_legacy_phase():
+    from localnet_malachite_e2e import native_phase_inventory
+
+    coverage = native_phase_inventory("full", intentkit_enabled=False)
+    assert list(coverage) == phase_names("full")
+    assert coverage["03-contract-functionality"] == {"kind": "shared"}
+    assert coverage["20-quorum-recovery"] == {"kind": "native"}
+    assert coverage["03-intentkit-x402"]["kind"] == "optional"
+    assert all(item.get("reason") for item in coverage.values() if item["kind"] == "optional")
+
+
 def test_focused_suite_rejects_disabled_intentkit_before_bootstrap(tmp_path, monkeypatch):
     monkeypatch.setattr(e2e, "OUTPUT_ROOT", tmp_path)
     args = e2e.build_parser().parse_args(["--suite", "intentkit-x402"])

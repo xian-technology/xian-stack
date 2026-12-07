@@ -146,7 +146,7 @@ jobs:
         working-directory: xian-stack
         run: ./scripts/release-safety.sh
 
-      - name: Verify native Malachite relay and restart
+      - name: Qualify the five-validator Malachite network
         if: needs.release-manifest.outputs.consensus_engine == 'malachite'
         working-directory: xian-stack
         env:
@@ -158,6 +158,7 @@ jobs:
           XIAN_MALACHITE_E2E_NODE_BIN="$(realpath "${node_source}/target/release/xian-malachite")"
           export XIAN_MALACHITE_E2E_NODE_BIN
           uv run --locked pytest -q tests/test_malachite_localnet.py
+          make localnet-e2e LOCALNET_E2E_ENGINE=malachite LOCALNET_E2E_SUITE=full LOCALNET_E2E_BUILD=0
 
       - name: Export public localnet proof
         if: always() && needs.release-manifest.outputs.consensus_engine == 'cometbft'
@@ -169,6 +170,21 @@ jobs:
           python3 scripts/export_localnet_public_proof.py --kind protocol \
             --input .artifacts/localnet-protocol-safety --output .artifacts/public-localnet-protocol \
             --network .localnet/network.json
+
+      - name: Export public Malachite proof
+        if: always() && needs.release-manifest.outputs.consensus_engine == 'malachite'
+        working-directory: xian-stack
+        run: >-
+          python3 scripts/export_localnet_public_proof.py --kind e2e
+          --input .artifacts/localnet-e2e --output .artifacts/public-localnet-e2e
+
+      - name: Upload public Malachite proof
+        if: always() && needs.release-manifest.outputs.consensus_engine == 'malachite'
+        uses: actions/upload-artifact@v7
+        with:
+          name: xian-stack-malachite-release-safety-artifacts
+          path: xian-stack/.artifacts/public-localnet-e2e
+          if-no-files-found: warn
 
       - name: Upload localnet safety artifacts
         if: always() && needs.release-manifest.outputs.consensus_engine == 'cometbft'

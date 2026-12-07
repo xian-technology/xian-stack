@@ -3,7 +3,7 @@
 import asyncio
 from unittest.mock import AsyncMock, patch
 
-from localnet_common import E2EClient, simulated_chi_supply
+from localnet_common import SIMULATION_CAPACITY_ERROR, E2EClient, simulated_chi_supply
 from xian_py import CHI_ESTIMATE_MARGIN
 from xian_py.wallet import Wallet
 from xian_py.xian_async import XianAsync
@@ -57,6 +57,18 @@ def test_simulated_chi_supply_sizes_a_failing_payload():
 
     assert supply == 40 + CHI_ESTIMATE_MARGIN
     assert simulate.await_args.args == ("http://node", payload)
+
+
+def test_simulated_chi_supply_retries_capacity_response_before_pricing():
+    busy = {"status": 1, "chi_used": 0, "result": SIMULATION_CAPACITY_ERROR}
+    simulated = AsyncMock(side_effect=[busy, {"status": 0, "chi_used": 86}])
+    with (
+        patch("localnet_common.tr.simulate_tx_async", simulated),
+        patch("localnet_common.asyncio.sleep", AsyncMock()) as pause,
+    ):
+        supply = asyncio.run(simulated_chi_supply(None, "http://node", {}))
+    assert supply == 86 + CHI_ESTIMATE_MARGIN
+    pause.assert_awaited_once()
 
 
 def test_paid_fee_chi_recovers_the_used_chi_from_the_reward_split():

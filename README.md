@@ -315,7 +315,7 @@ Use the smallest recipe that proves the behavior you care about:
 | Single local node with optional services | `python3 ./scripts/backend.py start ...` | Compose wiring, node health, dashboard / monitoring / BDS sidecars |
 | Clean multi-node topology | `LOCALNET_NODES=5 make localnet-init && make localnet-up` | Validator topology, genesis distribution, peer connectivity |
 | Workload smoke on a running localnet | `make localnet-workload` | Basic contract submission and transaction flow |
-| Core five-validator E2E | `make localnet-e2e` | Signed payments, contract settlement and rollback, indexing recovery, fees, quorum, and fresh observer catch-up |
+| Core five-validator Malachite E2E | `make localnet-e2e` | Signed payments, contract settlement and rollback, indexing recovery, fees, quorum, and fresh observer catch-up |
 | Full E2E | `make localnet-e2e LOCALNET_E2E_SUITE=full` | Broad contract and product coverage, governance, snapshots, limits, and replay |
 | DEX and automation | `make localnet-e2e LOCALNET_E2E_SUITE=dex` | Mixed trading and the automation recovery drill |
 | x402 payments | `make localnet-e2e LOCALNET_E2E_SUITE=x402` | Live buyer and seller settlement, replay rejection, and indexed payment events |
@@ -472,14 +472,19 @@ Use a fresh output directory for each replay. See the
 [public E2E guide](../xian-docs-web/node/localnet-e2e.md) for the coverage and
 interpretation of these checks.
 
-`localnet-e2e` uses periodic blocks with a one-second interval, including when
+`make localnet-e2e` runs the five-validator Malachite suite with native
+processes and a disposable PostgreSQL container. It builds the Rust release
+binary from `../xian-abci/malachite-node` unless `LOCALNET_E2E_BUILD=0` is set.
+Use `LOCALNET_E2E_ENGINE=cometbft` for the Compose-based CometBFT lane.
+
+The CometBFT harness uses periodic blocks with a one-second interval, including when
 throughput tuning is selected. Its lifecycle, quorum, and full-store restore checks
 need later idle heights. Set `XIAN_LOCALNET_BLOCK_POLICY_INTERVAL` to choose
 another periodic interval; an explicit `on_demand` mode is refused before
 bootstrap. On-demand production remains available in localnet workload and
 performance flows.
 
-The maintained `02-block-cadence` phase temporarily measures `on_demand`,
+In the CometBFT lane, `02-block-cadence` temporarily measures `on_demand`,
 `idle_interval` and `periodic` modes, including recovery after a brief validator
 absence. Stage21 repeats those measurements while evidence-retention growth is
 pending, then verifies full-store restore and restart continuity. Every rehearsal
@@ -487,7 +492,7 @@ restores the exact prior configuration before later phases. Observation windows
 contain no probe transactions; real consensus work such as liveness recovery or
 pending slash processing can still require blocks.
 
-Fresh full-suite bootstrap first runs a separate three-validator stale-time
+Fresh CometBFT full-suite bootstrap first runs a separate three-validator stale-time
 preflight, then stops it before starting the five-validator chain. Its genesis
 time is deliberately old; the proof records actual H1 transactions and the
 successor's clock jump, rather than claiming a real multi-day wall-clock wait.
@@ -509,7 +514,7 @@ For automation, prefer the backend command equivalents where available:
 python3 ./scripts/backend.py validate
 python3 ./scripts/backend.py localnet-init --nodes 5 --clean
 python3 ./scripts/backend.py localnet-up --wait-for-health
-python3 ./scripts/backend.py localnet-e2e
+python3 ./scripts/backend.py localnet-e2e --engine malachite
 ```
 
 ## Principles

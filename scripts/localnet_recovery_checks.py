@@ -95,6 +95,17 @@ async def container_height(node):
     return int(await command("docker", "exec", node.cometbft_container, "python", "-c", source))
 
 
+def peer_partition(runner, isolated):
+    native = getattr(runner, "peer_partition", None)
+    return partition(runner, isolated) if native is None else native(isolated)
+
+
+async def partition_height(runner, session, node):
+    if getattr(runner, "peer_partition", None) is not None:
+        return await height(session, node)
+    return await container_height(node)
+
+
 async def verify_quorum_payment(runner, session, tx, signer, recipient, nonce, amount):
     receipts = await asyncio.gather(*(receipt(session, node, tx) for node in runner.nodes))
     committed = receipts[0]
@@ -148,7 +159,7 @@ async def quorum_phase(runner, session):
         )
 
     first = payment(0)
-    async with partition(runner, runner.nodes[4:]):
+    async with peer_partition(runner, runner.nodes[4:]):
         start = await height(session, runner.nodes[0])
         await broadcast(session, runner.nodes[0], first)
         committed = await receipt(session, runner.nodes[0], first)
@@ -157,12 +168,12 @@ async def quorum_phase(runner, session):
     await agreement(session, runner.nodes)
     first_payment = await verify_quorum_payment(runner, session, first, signer, recipient, 0, 1)
     checks = [{"split": "4/1", "start_height": start, "end_height": end, "payment": first_payment}]
-    async with partition(runner, runner.nodes[3:]):
+    async with peer_partition(runner, runner.nodes[3:]):
         # Allow an in-flight commit to finish before measuring the halt.
         await asyncio.sleep(3)
-        before = [await container_height(n) for n in runner.nodes]
+        before = [await partition_height(runner, session, n) for n in runner.nodes]
         await asyncio.sleep(15)
-        after = [await container_height(n) for n in runner.nodes]
+        after = [await partition_height(runner, session, n) for n in runner.nodes]
         require(before == after, f"Blocks advanced without quorum: {before} -> {after}")
     await agreement(session, runner.nodes)
     second = payment(1)

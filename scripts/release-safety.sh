@@ -78,7 +78,7 @@ if [[ "${repo_validation}" == "1" ]]; then
   run_step "Validate xian-stack repo" ./scripts/validate-stack.sh
 fi
 
-run_step "Run localnet e2e" make localnet-e2e LOCALNET_E2E_SUITE=full
+run_step "Run CometBFT localnet e2e" make localnet-e2e LOCALNET_E2E_ENGINE=cometbft LOCALNET_E2E_SUITE=full
 
 if [[ "${vm_report}" == "1" ]]; then
   run_step "Collect localnet node report" make localnet-node-report
