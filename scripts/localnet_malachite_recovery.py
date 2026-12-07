@@ -288,37 +288,40 @@ async def snapshot_with_successor(runner, session, donor, archive):
     point = json.loads(await command(runner.native.app_bin, "--inspect-malachite-lmdb", lmdb))
     await wait_height(session, witness, int(point["height"]) + 1)
     proof = archive.with_suffix(".witness")
+    wrong_proof = archive.with_suffix(".wrong-height.witness")
+    witness_command = [
+        runner.native.node_bin,
+        "--config",
+        runner.socket_home / f"{witness.moniker}.json",
+        "snapshot-witness",
+    ]
     await runner.stop_node_runtime(witness)
     try:
+        await command(*witness_command, "--snapshot-height", point["height"], "--output", proof)
         await command(
-            runner.native.node_bin,
-            "--config",
-            runner.socket_home / f"{witness.moniker}.json",
-            "snapshot-witness",
+            *witness_command,
             "--snapshot-height",
-            point["height"],
+            point["height"] - 1,
             "--output",
-            proof,
+            wrong_proof,
         )
     finally:
         await runner.start_node_runtime(session, witness)
-    return json.loads(
-        await command(
-            runner.native.node_bin,
-            "--config",
-            donor.config,
-            "snapshot-export",
-            "--app-home",
-            donor.home / "app",
-            "--app-bin",
-            runner.native.app_bin,
-            "--witness",
-            proof,
-            "--output",
-            archive,
-            timeout=180,
-        )
-    )
+    export = [
+        runner.native.node_bin,
+        "--config",
+        donor.config,
+        "snapshot-export",
+        "--app-home",
+        donor.home / "app",
+        "--app-bin",
+        runner.native.app_bin,
+        "--output",
+        archive,
+    ]
+    await reject_snapshot([*export, "--witness", wrong_proof], "different genesis or height")
+    require(not archive.exists(), "invalid witness produced a snapshot archive")
+    return json.loads(await command(*export, "--witness", proof, timeout=180))
 
 
 def damaged_application_copy(archive, target, donor):
@@ -332,10 +335,10 @@ def damaged_application_copy(archive, target, donor):
         return hashlib.file_digest(bundle, "sha256").hexdigest()
 
 
-async def reject_snapshot(args, archive, digest, error):
+async def reject_snapshot(args, error):
     rejected = await asyncio.to_thread(
         subprocess.run,
-        list(map(str, [*args, "--archive", archive, "--sha256", digest])),
+        list(map(str, args)),
         capture_output=True,
         text=True,
         timeout=120,
@@ -388,11 +391,13 @@ async def check_certified_snapshot(runner, session):
     ]
     trusted = checkpoint["sha256"]
     wrong = ("1" if trusted.startswith("0") else "0") + trusted[1:]
-    await reject_snapshot(args, archive, wrong, "SHA-256")
+    await reject_snapshot([*args, "--archive", archive, "--sha256", wrong], "SHA-256")
     damaged = runner.output_dir / "damaged-state-snapshot.bin"
     try:
         damaged_digest = await asyncio.to_thread(damaged_application_copy, archive, damaged, donor)
-        await reject_snapshot(args, damaged, damaged_digest, "Xian rejected snapshot LMDB")
+        await reject_snapshot(
+            [*args, "--archive", damaged, "--sha256", damaged_digest], "Xian rejected snapshot LMDB"
+        )
     finally:
         damaged.unlink(missing_ok=True)
     require(
@@ -425,4 +430,5 @@ async def check_certified_snapshot(runner, session):
         "restore_seconds": restore_seconds,
         "bad_digest_rejected": True,
         "damaged_application_rejected": True,
+        "wrong_witness_rejected": True,
     }
