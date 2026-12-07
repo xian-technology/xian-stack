@@ -80,5 +80,5 @@ runs:
       uses: actions/checkout@v7
       with:
         repository: xian-technology/xian-dex-automation
-        ref: 8ac0fabe171261f0fcceb2fa7ab5b390074e3eef
+        ref: 1f88e263ebb9cc706950093bc9a3a8342696fc05
         path: xian-dex-automation
