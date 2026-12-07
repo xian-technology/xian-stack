@@ -4965,7 +4965,9 @@ class E2ERunner:
             },
         )
         try:
-            result = run_cmd(
+            # Native consensus peers share this event loop with the test runner.
+            result = await asyncio.to_thread(
+                run_cmd,
                 [
                     "uv",
                     "run",

@@ -8,10 +8,11 @@ on:
     paths:
       - .github/actions/checkout-localnet/**
       - .github/workflows/intentkit-x402.yml
-      - release-manifest.json
+      - release-manifest.malachite.json
       - scripts/intentkit-x402-localnet-smoke.py
       - scripts/localnet-e2e.py
       - scripts/localnet_e2e_phases.py
+      - scripts/localnet_malachite_*.py
       - Makefile
 
 permissions:
@@ -27,6 +28,8 @@ jobs:
           path: xian-stack
       - name: Check out pinned localnet dependencies
         uses: ./xian-stack/.github/actions/checkout-localnet
+        with:
+          manifest: release-manifest.malachite.json
       - uses: actions/checkout@v7
         with:
           repository: xian-technology/xian-intentkit
@@ -61,18 +64,11 @@ jobs:
           assert callable(X402Order.create)
           print("IntentKit payment API available; SDK=" + version("xian-tech-py"))
           PY
-      - name: Run required payment checks against five validators
+      - name: Run required payment checks against five Malachite validators
         working-directory: xian-stack
-        run: make localnet-e2e LOCALNET_E2E_ENGINE=cometbft LOCALNET_E2E_SUITE=intentkit-x402 LOCALNET_E2E_INTENTKIT_X402=1
+        run: make localnet-e2e LOCALNET_E2E_ENGINE=malachite LOCALNET_E2E_SUITE=intentkit-x402 LOCALNET_E2E_INTENTKIT_X402=1
       - name: Ensure IntentKit sources and lock stayed unchanged
         run: git -C xian-intentkit diff --exit-code
-      - name: Stop disposable network
-        if: always()
-        working-directory: xian-stack
-        run: |
-          if [ -f docker-compose-localnet.yml ]; then
-            make localnet-down
-          fi
       - name: Upload public integration evidence
         if: always()
         uses: actions/upload-artifact@v7
