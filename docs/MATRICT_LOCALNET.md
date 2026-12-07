@@ -1,5 +1,42 @@
 # Native XIAN private-payment localnet
 
+## Malachite
+
+Use the `matrict` genesis profile to enable native private XIAN on a fresh
+Malachite network. This profile uses strict version-2 accounts, paid metering,
+ML-DSA-65 validator keys and independent Ed25519 networking keys. The ordinary
+genesis profile starts with the pool off. Genesis binds the pool identity, and
+the node's existing native VM verifies the proofs produced by the wallet's
+matching WASM artifact.
+
+```bash
+xian network localnet init --home ./private-dev --genesis-profile matrict
+xian network localnet start --home ./private-dev
+```
+
+Initialization reports `founder_account_file`, an owner-only SDK master-account
+JSON file for the funded development account. Keep the whole home private.
+It also contains every validator seed and operator credential.
+
+The Malachite qualification uses the same funded note and wallet recovery
+scenario below. Build the Malachite binary and the sibling `xian-js` types and
+client packages before running it. Supply the executable of an installed
+`xian-wallet-cli` Python environment to exercise its `finalized_history` API
+against the validating node and recover the same wallet balance.
+
+```bash
+uv run --locked python scripts/localnet_malachite_matrict.py \
+  --home /tmp/xian-matrict-proof \
+  --wallet-cli-python ../xian-wallet-cli/.venv/bin/python
+```
+
+The runner stops the five validators on exit. It prints a JSON report with the
+genesis commitment, quorum-backed checkpoints, transfer and withdrawal receipts,
+and the restart check. The temporary chain home retains the node logs and wallet
+backups for local inspection.
+
+## CometBFT
+
 The core and full five-node suites require `15-native-xian-matrict` to pass.
 The phase uses its own disposable native CometBFT/ABCI processes so it can
 exercise two genesis profiles without patching the other integration tests.
@@ -7,7 +44,7 @@ Both profiles use five equal-power ML-DSA-65 validators, strict version-2
 accounts, real native currency and paid metering. Local validating RPCs enable
 transaction simulation for wallet fee review.
 
-## Run
+### Run
 
 Use matching sibling checkouts of `xian-js`, `xian-py`, `xian-abci`,
 `xian-contracting` and `xian-configs`. Install Go, Node.js/npm, uv, Python
@@ -30,7 +67,7 @@ run an isolated instance elsewhere. The standalone runner and the core and full
 suites call the same scenario. A missing node, prover, receipt or agreement
 fails the run.
 
-## What the gate checks
+### What the gate checks
 
 The default profile processes a signed native-pool request and a retired
 note-token request. Both must fail, leaving the pool absent and its balance

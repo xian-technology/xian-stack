@@ -92,11 +92,20 @@ class Owner:
         return tx
 
 
+async def comet_checkpoint_at(rpc, height, node):
+    # Header H+1 carries the state root and last commit for execution through H.
+    block = (await rpc.request("block", {"height": str(height + 1)}, node))["block"]
+    commit = block["last_commit"]
+    commit_vote_size(commit["signatures"], SUITE, rpc.node_count)
+    return block["header"]["app_hash"], commit["block_id"]["hash"]
+
+
 class Ledger:
-    def __init__(self, rpc, sponsor, chain_id):
+    def __init__(self, rpc, sponsor, chain_id, *, checkpoint_at=comet_checkpoint_at):
         self.rpc = rpc
         self.sponsor = sponsor
         self.chain_id = chain_id
+        self.checkpoint_at = checkpoint_at
         self.nonce = 0
         self.receipts = []
 
@@ -190,24 +199,23 @@ class Ledger:
     async def checkpoint(self, height):
         """Header H+1 carries the state root for execution through H."""
         await self.rpc.all_reach(height + 1)
-        headers = await asyncio.gather(
-            *(self.rpc.request("block", {"height": str(height + 1)}, n) for n in range(NODES))
+        validators = range(self.rpc.node_count)
+        proofs = await asyncio.gather(
+            *(self.checkpoint_at(self.rpc, height, node) for node in validators)
         )
-        roots = {h["block"]["header"]["app_hash"] for h in headers}
-        ids = {h["block"]["last_commit"]["block_id"]["hash"] for h in headers}
+        roots = {root for root, _ in proofs}
+        ids = {block_id for _, block_id in proofs}
         require(
             len(ids) == len(roots) == 1 and all(roots), "validators disagree at finalized height"
         )
-        for h in headers:
-            commit_vote_size(h["block"]["last_commit"]["signatures"], SUITE, NODES)
-        # Check inclusion and finalized execution of every receipt on all five nodes.
+        # Check inclusion and finalized execution of every receipt on every validator.
         for receipt in self.receipts:
             results = await asyncio.gather(
                 *(
                     self.rpc.request(
                         "tx", {"hash": base64.b64encode(bytes.fromhex(receipt["hash"])).decode()}, n
                     )
-                    for n in range(NODES)
+                    for n in validators
                 )
             )
             require(
@@ -234,7 +242,7 @@ async def require_balance(owner, history, atoms):
     )
 
 
-async def enabled(ledger, owners, destination):
+async def enabled(ledger, owners, destination, *, wallet_rpc_url):
     alice, bob, carol = owners
     for owner in owners:
         await owner.act("create")
@@ -255,7 +263,7 @@ async def enabled(ledger, owners, destination):
                 "version": 1,
                 "op": "history",
                 "scope": alice.scope,
-                "rpc_url": f"http://127.0.0.1:{ledger.rpc.base_port + 1}",
+                "rpc_url": wallet_rpc_url,
                 "trust": trust,
             },
         )
@@ -324,7 +332,7 @@ async def fund_ring(ledger, alice, committed_history):
 async def verify_final_state(ledger, height, pool_id, destination, start_balance, payout_before):
     final = await ledger.checkpoint(height)
     hashes = set()
-    for node in range(NODES):
+    for node in range(ledger.rpc.node_count):
         require(
             await ledger.state("__runtime_features.matrict", node) is True
             and await ledger.state("__matrict_pool_id", node) == pool_id,
@@ -529,7 +537,12 @@ async def run_matrict_networks(output_dir, port_offset=0):
                             destination = MasterAccountTransitionDraft.create(
                                 chain_id, policy_version=2
                             ).active["sender"]
-                            report["final_state"] = await enabled(ledger, owners, destination)
+                            report["final_state"] = await enabled(
+                                ledger,
+                                owners,
+                                destination,
+                                wallet_rpc_url=f"http://127.0.0.1:{base_port + 1}",
+                            )
                             report["receipts"] = ledger.receipts
                             report["funded_snapshot"] = await restore_funded_snapshot(
                                 ledger, private, pool_id, genesis

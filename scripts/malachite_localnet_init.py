@@ -148,17 +148,23 @@ def record_node_secrets(
             write_json(node_home / "operator-account.json", validator.operator, private=True)
 
 
+def localnet_fee_policy(profile: GenesisProfile, validator_count: int) -> dict[str, object]:
+    fees = genesis_fee_policy(os.environ)
+    if profile is not GenesisProfile.MATRICT:
+        return fees
+    if fees.setdefault("tx_fee_mode", "paid_metered") != "paid_metered":
+        raise ValueError("the MatRiCT genesis profile requires paid metering")
+    if validator_count > MAX_MEMBERS:
+        raise ValueError(f"strict genesis allows up to {MAX_MEMBERS} validators")
+    return fees
+
+
 def initialize(
     home: Path, chain_id: str, ports: range, configs: Path, profile: GenesisProfile
 ) -> dict:
     if not chain_id or chain_id.strip() != chain_id:
         raise ValueError("a nonempty chain ID without surrounding whitespace is required")
-    fees = genesis_fee_policy(os.environ)
-    if profile is GenesisProfile.MATRICT:
-        if fees.setdefault("tx_fee_mode", "paid_metered") != "paid_metered":
-            raise ValueError("the MatRiCT genesis profile requires paid metering")
-        if len(ports) > MAX_MEMBERS:
-            raise ValueError(f"strict genesis allows up to {MAX_MEMBERS} validators")
+    fees = localnet_fee_policy(profile, len(ports))
     try:
         home.mkdir(parents=True, mode=0o700)
     except FileExistsError as exc:
