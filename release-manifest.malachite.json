@@ -1,0 +1,44 @@
+{
+  "schema_version": 2,
+  "consensus": {
+    "engine": "malachite"
+  },
+  "components": {
+    "xian-abci": {
+      "repository": "xian-technology/xian-abci",
+      "ref": "57c51053bcfe8be9aec438a77eda73a66efcfd27"
+    },
+    "xian-configs": {
+      "repository": "xian-technology/xian-configs",
+      "ref": "3c5b8b0e2bab8a7423c7b9373a876ec4a2138c4d"
+    },
+    "xian-contracting": {
+      "repository": "xian-technology/xian-contracting",
+      "ref": "9fcf261953493127b65ddf34339c046208bd93ee"
+    },
+    "xian-py": {
+      "repository": "xian-technology/xian-py",
+      "ref": "f495990cfac5c87140b72c02975f9d78d18d80d9"
+    },
+    "xian-js": {
+      "repository": "xian-technology/xian-js",
+      "ref": "e0f1df4e93f240f3dac0c891c83ca5bf83b562a9"
+    }
+  },
+  "build": {
+    "python_image": "python:3.14-bookworm@sha256:14e2e26c7b793c42f94c7ad224bce007f0aa7cf47e2ff92bf1e62f58fadcf1d6",
+    "rust_image": "rust:1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea",
+    "uv_image": "ghcr.io/astral-sh/uv:0.11.25@sha256:1e3808aa9023d0980e7c15b1fa7c1ac16ff35925780cf5c459858b2d693f01a9",
+    "debian_snapshot": "20260515T000000Z",
+    "source_date_epoch": "1704067200",
+    "pip_version": "26.1.2",
+    "packaging_version": "26.2",
+    "wheel_version": "0.47.0",
+    "maturin_version": "1.14.1",
+    "malachite_version": "0.1.0",
+    "malachite_cargo_lock_sha256": "6e89f0e709035075d514803056ffd04228214fa46c10abbc68aeecc0d272c257"
+  },
+  "images": {
+    "integrated": "xian-node-malachite"
+  }
+}
