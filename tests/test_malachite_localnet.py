@@ -277,22 +277,23 @@ def test_start_refuses_an_occupied_port(network):
     assert payload("status", home)["running"] is False
 
 
-def free_port_offset():
+def free_port_offset(validators):
+    port_count = validators * 3
     for _ in range(20):
         with ExitStack() as stack:
             first = stack.enter_context(socket.socket())
             first.bind(("127.0.0.1", 0))
             base_port = first.getsockname()[1]
-            if base_port + 11 > 65535:
+            if base_port + port_count - 1 > 65535:
                 continue
             try:
-                for port in range(base_port + 1, base_port + 12):
+                for port in range(base_port + 1, base_port + port_count):
                     extra = stack.enter_context(socket.socket())
                     extra.bind(("127.0.0.1", port))
             except OSError:
                 continue
             return base_port - 37000
-    pytest.fail("could not find twelve consecutive loopback ports for the four validators")
+    pytest.fail(f"could not find {port_count} consecutive loopback ports")
 
 
 def rpc(url, request):
@@ -344,13 +345,21 @@ def relay_payment(started, recipient):
 def verify_payment(urls, chain_id, tx_hash, height, recipient, amount):
     from xian_py import Xian
 
-    wait_for_height(urls, height)
+    wait_for_height(urls, height + 1)
     hashes = set()
     for url in urls:
         with Xian(url, chain_id=chain_id) as client:
             assert client.get_tx(tx_hash).success
             assert client.get_balance(recipient) == amount
-        hashes.add(rpc(url, f"block_results?height={height}")["app_hash"])
+        page = rpc(url, f"committed_blocks?after_height={height - 1}&limit=1")
+        assert page["chain_id"] == chain_id and int(page["next_after_height"]) == height
+        (block,) = page["blocks"]
+        header = rpc(url, f"commit?height={height + 1}")["signed_header"]
+        app_hash = block["block_results"]["app_hash"]
+        assert header["header"]["app_hash"] == base64.b64decode(app_hash).hex().upper()
+        assert header["header"]["last_block_id"] == block["block_id"]
+        assert header["commit"]["malachite"]["certificate"]
+        hashes.add(app_hash)
     assert len(hashes) == 1 and "" not in hashes
     return hashes.pop()
 
@@ -362,13 +371,22 @@ def test_native_malachite_relay_and_restart(tmp_path):
     if node_bin is None:
         pytest.skip("set XIAN_MALACHITE_E2E_NODE_BIN to a built xian-malachite binary")
 
-    home = tmp_path / "four-validator-localnet"
-    payload("init", home, "--port-offset", str(free_port_offset()), timeout=180)
+    validators = 5
+    home = tmp_path / "five-validator-localnet"
+    payload(
+        "init",
+        home,
+        "--nodes",
+        str(validators),
+        "--port-offset",
+        str(free_port_offset(validators)),
+        timeout=180,
+    )
     try:
         start_args = ("--node-bin", node_bin, "--timeout-seconds", "60")
         started = payload("start", home, *start_args, timeout=80)
         urls = [node["rpc_url"] for node in started["nodes"]]
-        assert len(urls) == 4
+        assert len(urls) == validators
         chain_id = started["chain_id"]
         recipient = Wallet().public_key
         transaction, height, amount = relay_payment(started, recipient)
