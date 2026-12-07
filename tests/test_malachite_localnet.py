@@ -96,6 +96,8 @@ def network(tmp_path):
 
         config = json.loads(Path(sys.argv[sys.argv.index("--config") + 1]).read_text())
         assert Path(config["abci_addr"]).is_socket()
+        assert Path(config["network_key"]).name == "network.key"
+        assert config["network_key"] != config["validator_key"]
         host, port = config["rpc_addr"].split(":")
         chain_id = os.getenv("FAKE_XIAN_CHAIN_ID", "xian-malachite-local-1")
 
@@ -183,10 +185,11 @@ def test_init_writes_shared_genesis_and_private_keys(tmp_path):
     for node in status["nodes"]:
         node_home = home / node["name"]
         assert (node_home / "app/config/genesis.json").samefile(genesis_path)
-        key = node_home / "validator.key"
-        assert stat.S_IMODE(key.stat().st_mode) == 0o600
-        keys.add(bytes.fromhex(key.read_text().strip()))
-    assert len(keys) == 4
+        for key_name in ("validator.key", "network.key"):
+            key = node_home / key_name
+            assert stat.S_IMODE(key.stat().st_mode) == 0o600
+            keys.add(bytes.fromhex(key.read_text().strip()))
+    assert len(keys) == 8
     assert {len(key) for key in keys} == {32}
 
     manifest = json.loads((home / "network.json").read_bytes())

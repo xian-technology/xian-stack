@@ -9,9 +9,10 @@ import sys
 from pathlib import Path
 
 from genesis_fee_policy import genesis_fee_policy
-from malachite_localnet import GENESIS, VALIDATOR_KEY, Localnet, Node
+from malachite_localnet import GENESIS, NETWORK_KEY, VALIDATOR_KEY, Localnet, Node
 from xian.genesis_builder import build_local_network_genesis
 from xian.node_setup import generate_validator_material, write_json
+from xian_accounts import Ed25519Account
 
 BASE_PORT = 37000
 MAX_VALIDATORS = 256  # Matches the Malachite node's genesis limit.
@@ -44,7 +45,7 @@ def ed25519_peer_id(public_key_hex: str) -> str:
     return "1" + "".join(reversed(digits))
 
 
-def write_validator_key(path: Path, seed: str) -> None:
+def write_private_seed(path: Path, seed: str) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as key:
         key.write(seed + "\n")
@@ -60,9 +61,10 @@ def initialize(home: Path, chain_id: str, ports: range, configs: Path) -> dict:
 
     try:
         material = [generate_validator_material() for _ in ports]
+        network_keys = [Ed25519Account.generate() for _ in ports]
         nodes = tuple(
-            Node(index, port, port + 1, port + 2, ed25519_peer_id(keys["validator_public_key_hex"]))
-            for index, (port, keys) in enumerate(zip(ports, material, strict=True))
+            Node(index, port, port + 1, port + 2, ed25519_peer_id(key.public_key))
+            for index, (port, key) in enumerate(zip(ports, network_keys, strict=True))
         )
         network = Localnet(home, chain_id, nodes)
         genesis = build_local_network_genesis(
@@ -81,12 +83,13 @@ def initialize(home: Path, chain_id: str, ports: range, configs: Path) -> dict:
             fee_policy=genesis_fee_policy(os.environ),
         )
         write_json(network.home / GENESIS, genesis)
-        for node, keys in zip(network.nodes, material, strict=True):
+        for node, keys, identity in zip(network.nodes, material, network_keys, strict=True):
             node_home = network.node_home(node)
             config = node_home / "app" / "config"
             config.mkdir(parents=True)
             (config / GENESIS).symlink_to(Path("../../..") / GENESIS)
-            write_validator_key(node_home / VALIDATOR_KEY, keys["validator_private_key_hex"])
+            write_private_seed(node_home / VALIDATOR_KEY, keys["validator_private_key_hex"])
+            write_private_seed(node_home / NETWORK_KEY, identity.private_key)
         network.record()
     except BaseException:
         shutil.rmtree(home)

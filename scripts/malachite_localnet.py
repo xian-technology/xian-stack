@@ -23,6 +23,7 @@ DEFAULT_VALIDATORS = 4
 MANIFEST = "network.json"
 GENESIS = "genesis.json"
 VALIDATOR_KEY = "validator.key"
+NETWORK_KEY = "network.key"
 CONTROL = "runtime.json"
 SUPERVISOR_LOG = "supervisor.log"
 SUPERVISOR_LOCK = ".supervisor.lock"
@@ -103,6 +104,7 @@ class Localnet:
             "peers": [peer.peer_addr for peer in peers],
             "mempool_addr": node.mempool_addr,
             "mempool_peers": [peer.mempool_addr for peer in peers],
+            "network_key": str(home / NETWORK_KEY),
             "validator_key": str(home / VALIDATOR_KEY),
             "moniker": node.name,
         }
