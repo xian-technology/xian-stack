@@ -2,21 +2,75 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
+import secrets
 import shutil
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from genesis_fee_policy import genesis_fee_policy
-from malachite_localnet import GENESIS, NETWORK_KEY, VALIDATOR_KEY, Localnet, Node
+from malachite_localnet import (
+    FOUNDER_ACCOUNT,
+    FOUNDER_KEY,
+    GENESIS,
+    NETWORK_KEY,
+    VALIDATOR_KEY,
+    GenesisProfile,
+    Localnet,
+    Node,
+)
 from xian.genesis_builder import build_local_network_genesis
-from xian.node_setup import generate_validator_material, write_json
+from xian.node_setup import write_json
+from xian.validator_keys import MAX_MEMBERS, ValidatorSuite
 from xian_accounts import Ed25519Account
 
 BASE_PORT = 37000
 MAX_VALIDATORS = 256  # Matches the Malachite node's genesis limit.
 BASE58BTC = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+STRICT_ACCOUNT_POLICY = {"version": 2, "transition_chi": 1000}
+
+
+@dataclass(frozen=True)
+class Validator:
+    seed: str
+    public_key: str
+    suite: ValidatorSuite
+    member: str
+    operator: dict | None = None
+
+    @classmethod
+    def ed25519(cls) -> Validator:
+        account = Ed25519Account.generate()
+        return cls(
+            account.private_key, account.public_key, ValidatorSuite.ED25519, account.public_key
+        )
+
+    @classmethod
+    def ml_dsa_65(cls, chain_id: str) -> Validator:
+        from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
+        from xian_py.account_master import create_account_master
+
+        seed = secrets.token_bytes(32)
+        key = MLDSA65PrivateKey.from_seed_bytes(seed)
+        operator = create_account_master(chain_id, policy_version=STRICT_ACCOUNT_POLICY["version"])
+        return cls(
+            seed.hex(),
+            key.public_key().public_bytes_raw().hex(),
+            ValidatorSuite.ML_DSA_65,
+            operator["sender"],
+            operator,
+        )
+
+    def genesis_input(self, node: Node) -> dict:
+        return {
+            "name": node.name,
+            "account_public_key": self.member,
+            "validator_public_key_hex": self.public_key,
+            "validator_key_type": self.suite.comet_name,
+        }
 
 
 def rpc_ports(validators: int, port_offset: int) -> range:
@@ -51,45 +105,97 @@ def write_private_seed(path: Path, seed: str) -> None:
         key.write(seed + "\n")
 
 
-def initialize(home: Path, chain_id: str, ports: range, configs: Path) -> dict:
+def genesis_profile_inputs(
+    network: Localnet, founder: Ed25519Account, validators: tuple[Validator, ...]
+) -> tuple[dict, dict | None]:
+    features = {"zk": False, "matrict": network.genesis_profile is GenesisProfile.MATRICT}
+    if not features["matrict"]:
+        return {"runtime_features": features}, None
+
+    from xian_py.account_master import create_account_master
+
+    founder_account = create_account_master(
+        network.chain_id, founder.public_key, policy_version=STRICT_ACCOUNT_POLICY["version"]
+    )
+    account_records = {
+        validator.member: validator.operator["record"]
+        for validator in validators
+        if validator.operator is not None
+    }
+    account_records[founder.public_key] = founder_account["record"]
+    return {
+        "network": "local-matrict",
+        "runtime_features": features,
+        "matrict_pool_id": f"{secrets.randbelow(2**256 - 1) + 1:064x}",
+        "account_policy": STRICT_ACCOUNT_POLICY,
+        "account_records": account_records,
+    }, founder_account
+
+
+def record_node_secrets(
+    network: Localnet,
+    validators: tuple[Validator, ...],
+    identities: tuple[Ed25519Account, ...],
+) -> None:
+    for node, validator, identity in zip(network.nodes, validators, identities, strict=True):
+        node_home = network.node_home(node)
+        config = node_home / "app" / "config"
+        config.mkdir(parents=True)
+        (config / GENESIS).symlink_to(Path("../../..") / GENESIS)
+        write_private_seed(node_home / VALIDATOR_KEY, validator.seed)
+        write_private_seed(node_home / NETWORK_KEY, identity.private_key)
+        if validator.operator is not None:
+            write_json(node_home / "operator-account.json", validator.operator, private=True)
+
+
+def initialize(
+    home: Path, chain_id: str, ports: range, configs: Path, profile: GenesisProfile
+) -> dict:
     if not chain_id or chain_id.strip() != chain_id:
         raise ValueError("a nonempty chain ID without surrounding whitespace is required")
+    fees = genesis_fee_policy(os.environ)
+    if profile is GenesisProfile.MATRICT:
+        if fees.setdefault("tx_fee_mode", "paid_metered") != "paid_metered":
+            raise ValueError("the MatRiCT genesis profile requires paid metering")
+        if len(ports) > MAX_MEMBERS:
+            raise ValueError(f"strict genesis allows up to {MAX_MEMBERS} validators")
     try:
         home.mkdir(parents=True, mode=0o700)
     except FileExistsError as exc:
         raise ValueError(f"Malachite localnet home already exists: {home}") from exc
 
     try:
-        material = [generate_validator_material() for _ in ports]
-        network_keys = [Ed25519Account.generate() for _ in ports]
+        founder = Ed25519Account.generate()
+        validators = tuple(
+            Validator.ml_dsa_65(chain_id)
+            if profile is GenesisProfile.MATRICT
+            else Validator.ed25519()
+            for _ in ports
+        )
+        network_keys = tuple(Ed25519Account.generate() for _ in ports)
         nodes = tuple(
             Node(index, port, port + 1, port + 2, ed25519_peer_id(key.public_key))
             for index, (port, key) in enumerate(zip(ports, network_keys, strict=True))
         )
-        network = Localnet(home, chain_id, nodes)
+        network = Localnet(home, chain_id, nodes, profile)
+        settings, founder_account = genesis_profile_inputs(network, founder, validators)
         genesis = build_local_network_genesis(
             chain_id=network.chain_id,
-            founder_private_key=material[0]["validator_private_key_hex"],
+            founder_private_key=founder.private_key,
             validators=[
-                {
-                    "name": node.name,
-                    "account_public_key": keys["validator_public_key_hex"],
-                    "priv_validator_key": keys["priv_validator_key"],
-                }
-                for node, keys in zip(network.nodes, material, strict=True)
+                validator.genesis_input(node)
+                for node, validator in zip(network.nodes, validators, strict=True)
             ],
             contracts_dir=configs / "contracts",
-            runtime_features={"zk": False, "matrict": False},
-            fee_policy=genesis_fee_policy(os.environ),
+            fee_policy=fees,
+            **settings,
         )
         write_json(network.home / GENESIS, genesis)
-        for node, keys, identity in zip(network.nodes, material, network_keys, strict=True):
-            node_home = network.node_home(node)
-            config = node_home / "app" / "config"
-            config.mkdir(parents=True)
-            (config / GENESIS).symlink_to(Path("../../..") / GENESIS)
-            write_private_seed(node_home / VALIDATOR_KEY, keys["validator_private_key_hex"])
-            write_private_seed(node_home / NETWORK_KEY, identity.private_key)
+        if founder_account is None:
+            write_private_seed(home / FOUNDER_KEY, founder.private_key)
+        else:
+            write_json(home / FOUNDER_ACCOUNT, founder_account, private=True)
+        record_node_secrets(network, validators, network_keys)
         network.record()
     except BaseException:
         shutil.rmtree(home)
@@ -98,10 +204,21 @@ def initialize(home: Path, chain_id: str, ports: range, configs: Path) -> dict:
 
 
 if __name__ == "__main__":
-    home_arg, chain_id_arg, nodes_arg, port_offset_arg, configs_arg = sys.argv[1:]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("home", type=Path)
+    parser.add_argument("chain_id")
+    parser.add_argument("nodes", type=int)
+    parser.add_argument("port_offset", type=int)
+    parser.add_argument("configs_dir", type=Path)
+    parser.add_argument("--genesis-profile", type=GenesisProfile, default=GenesisProfile.STANDARD)
+    args = parser.parse_args()
     try:
-        ports = rpc_ports(int(nodes_arg), int(port_offset_arg))
-        print(json.dumps(initialize(Path(home_arg), chain_id_arg, ports, Path(configs_arg))))
+        ports = rpc_ports(args.nodes, args.port_offset)
+        print(
+            json.dumps(
+                initialize(args.home, args.chain_id, ports, args.configs_dir, args.genesis_profile)
+            )
+        )
     except (OSError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         raise SystemExit(1) from exc

@@ -712,7 +712,7 @@ def run_python_script(
     *args: str,
     capture_output: bool = False,
     uv_project: Path | None = None,
-    uv_with: list[Path] | None = None,
+    uv_with: list[str | Path] | None = None,
     uv_python: str | None = None,
     uv_lock_mode: Literal["locked", "frozen"] | None = None,
 ) -> subprocess.CompletedProcess[str]:
@@ -2062,6 +2062,9 @@ def backend_localnet_node_report(
 def backend_malachite_localnet_init(args: argparse.Namespace, home: Path) -> dict:
     abci = resolve_repo_dir("xian-abci", "XIAN_ABCI_DIR", override=args.abci_dir)
     configs = resolve_repo_dir("xian-configs", "XIAN_CONFIGS_DIR", override=args.configs_dir)
+    wallet_sdk = None
+    if args.genesis_profile is localnet.GenesisProfile.MATRICT:
+        wallet_sdk = [f"{resolve_repo_dir('xian-py', 'XIAN_PY_DIR')}[hybrid]"]
     result = run_python_script(
         STACK_DIR / "scripts" / "malachite_localnet_init.py",
         str(home),
@@ -2069,8 +2072,11 @@ def backend_malachite_localnet_init(args: argparse.Namespace, home: Path) -> dic
         str(args.nodes),
         str(args.port_offset),
         str(configs),
+        "--genesis-profile",
+        str(args.genesis_profile),
         capture_output=True,
         uv_project=abci,
+        uv_with=wallet_sdk,
         uv_lock_mode="locked",
         uv_python=STACK_UV_PYTHON,
     )

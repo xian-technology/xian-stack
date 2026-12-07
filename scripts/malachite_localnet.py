@@ -14,6 +14,7 @@ import sys
 import time
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import IO
 
@@ -24,11 +25,18 @@ MANIFEST = "network.json"
 GENESIS = "genesis.json"
 VALIDATOR_KEY = "validator.key"
 NETWORK_KEY = "network.key"
+FOUNDER_KEY = "founder.key"
+FOUNDER_ACCOUNT = "founder-account.json"
 CONTROL = "runtime.json"
 SUPERVISOR_LOG = "supervisor.log"
 SUPERVISOR_LOCK = ".supervisor.lock"
 POLL_INTERVAL = 0.1
 STOP_TIMEOUT = 15
+
+
+class GenesisProfile(StrEnum):
+    STANDARD = "standard"
+    MATRICT = "matrict"
 
 
 @dataclass(frozen=True)
@@ -65,6 +73,7 @@ class Localnet:
     home: Path
     chain_id: str
     nodes: tuple[Node, ...]
+    genesis_profile: GenesisProfile = GenesisProfile.STANDARD
 
     @classmethod
     def load(cls, home: Path) -> Localnet:
@@ -72,20 +81,25 @@ class Localnet:
             manifest = json.loads((home / MANIFEST).read_text(encoding="utf-8"))
             nodes = tuple(Node(**data) for data in manifest["nodes"])
             chain_id = manifest["chain_id"]
+            profile = GenesisProfile(manifest.get("genesis_profile", GenesisProfile.STANDARD))
         except FileNotFoundError as exc:
             raise ValueError(
                 f"Malachite localnet metadata not found in {home}. Run init first."
             ) from exc
-        except (KeyError, TypeError, json.JSONDecodeError) as exc:
+        except (KeyError, TypeError, ValueError) as exc:
             raise ValueError(f"invalid Malachite localnet metadata in {home}") from exc
         if not nodes or not isinstance(chain_id, str) or not chain_id:
             raise ValueError(f"invalid Malachite localnet metadata in {home}")
-        return cls(home, chain_id, nodes)
+        return cls(home, chain_id, nodes, profile)
 
     def record(self) -> None:
         manifest_path = self.home / MANIFEST
         temporary = manifest_path.with_suffix(".tmp")
-        manifest = {"chain_id": self.chain_id, "nodes": [asdict(node) for node in self.nodes]}
+        manifest = {
+            "chain_id": self.chain_id,
+            "genesis_profile": self.genesis_profile,
+            "nodes": [asdict(node) for node in self.nodes],
+        }
         temporary.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
         temporary.replace(manifest_path)
 
@@ -111,12 +125,17 @@ class Localnet:
 
     def status(self, *, running: bool) -> dict:
         nodes = [node_status(node, self.chain_id, running) for node in self.nodes]
+        if self.genesis_profile is GenesisProfile.MATRICT:
+            founder = {"founder_account_file": str(self.home / FOUNDER_ACCOUNT)}
+        else:
+            founder = {"founder_key_file": str(self.home / FOUNDER_KEY)}
         return {
             "engine": "malachite",
             "home": str(self.home),
             "chain_id": self.chain_id,
+            "genesis_profile": self.genesis_profile,
             "genesis_file": str(self.home / GENESIS),
-            "founder_key_file": str(self.node_home(self.nodes[0]) / VALIDATOR_KEY),
+            **founder,
             "running": running,
             "ready": all(node["ready"] for node in nodes),
             "nodes": nodes,
@@ -295,6 +314,12 @@ def add_localnet_commands(subparsers: argparse._SubParsersAction, *, default_hom
     init.add_argument("--port-offset", type=int, default=0)
     init.add_argument("--configs-dir")
     init.add_argument("--abci-dir")
+    init.add_argument(
+        "--genesis-profile",
+        type=GenesisProfile,
+        choices=list(GenesisProfile),
+        default=GenesisProfile.STANDARD,
+    )
 
     start_parser = parsers["start"]
     start_parser.add_argument("--abci-dir")

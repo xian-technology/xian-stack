@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import socket
@@ -174,6 +175,9 @@ def test_init_writes_shared_genesis_and_private_keys(tmp_path):
     genesis = json.loads(genesis_path.read_bytes())
     assert genesis["chain_id"] == "xian-malachite-init-check-1"
     assert len(genesis["validators"]) == 4
+    entries = {row["key"]: row["value"] for row in genesis["abci_genesis"]["genesis"]}
+    assert entries["__runtime_features.matrict"] is False
+    assert "con_native_shielded_pool.__source__" not in entries
     assert stat.S_IMODE(home.stat().st_mode) == 0o700
     assert [node["rpc_url"] for node in status["nodes"]] == [
         "http://127.0.0.1:37200",
@@ -191,6 +195,9 @@ def test_init_writes_shared_genesis_and_private_keys(tmp_path):
             keys.add(bytes.fromhex(key.read_text().strip()))
     assert len(keys) == 8
     assert {len(key) for key in keys} == {32}
+    founder = Path(status["founder_key_file"])
+    assert stat.S_IMODE(founder.stat().st_mode) == 0o600
+    assert bytes.fromhex(founder.read_text().strip()) not in keys
 
     manifest = json.loads((home / "network.json").read_bytes())
     peer_ids = [node["peer_id"] for node in manifest["nodes"]]
@@ -202,6 +209,52 @@ def test_init_writes_shared_genesis_and_private_keys(tmp_path):
     assert duplicate.returncode == 1
     assert "home already exists" in duplicate.stderr
     assert genesis_path.read_bytes() == original_genesis
+
+
+def test_private_profile_genesis_uses_strict_custody_and_ml_dsa(tmp_path, monkeypatch):
+    from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
+    from xian_py.account_master import account_backup_from_master
+    from xian_py.hybrid import HybridWallet
+    from xian_runtime_types.encoding import decode_wire_numbers
+
+    monkeypatch.setenv("XIAN_TX_FEE_MODE", "paid_metered")
+    home = tmp_path / "private-genesis"
+    result = payload("init", home, "--genesis-profile", "matrict", timeout=90)
+    genesis = json.loads(Path(result["genesis_file"]).read_bytes())
+    entries = {row["key"]: row["value"] for row in genesis["abci_genesis"]["genesis"]}
+    assert result["genesis_profile"] == "matrict"
+    assert entries["__runtime_features.matrict"] is True
+    assert entries["__runtime_features.zk"] is False
+    assert len(bytes.fromhex(entries["__matrict_pool_id"])) == 32
+    assert entries["__fee_policy"]["tx_fee_mode"] == "paid_metered"
+    assert entries["_accounts.policy"]["version"] == 2
+    assert genesis["consensus_params"]["validator"]["pub_key_types"] == ["ml_dsa_65"]
+
+    founder = Path(result["founder_account_file"])
+    assert stat.S_IMODE(founder.stat().st_mode) == 0o600
+    master = json.loads(founder.read_bytes())
+    payer = HybridWallet(account_backup_from_master(master, "active"))
+    assert entries[f"_accounts.records:{payer.public_key}"] == payer.public_record
+    assert decode_wire_numbers(entries[f"currency.balances:{payer.public_key}"]) > 0
+
+    assert len(genesis["validators"]) == 4
+    for validator in genesis["validators"]:
+        local_home = home / validator["name"]
+        key = bytes.fromhex((local_home / "validator.key").read_text().strip())
+        pub_key = MLDSA65PrivateKey.from_seed_bytes(key).public_key().public_bytes_raw()
+        assert validator["pub_key"]["type"] == "cometbft/PubKeyMlDsa65"
+        assert base64.b64decode(validator["pub_key"]["value"], validate=True) == pub_key
+        operator = json.loads((local_home / "operator-account.json").read_bytes())
+        assert operator["record"] == entries[f"_accounts.records:{operator['sender']}"]
+
+
+def test_private_profile_rejects_free_fees_before_creating_the_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("XIAN_TX_FEE_MODE", "free_metered")
+    home = tmp_path / "private-genesis"
+    result = backend("init", home, "--genesis-profile", "matrict", check=False, timeout=90)
+    assert result.returncode == 1
+    assert "requires paid metering" in result.stderr
+    assert not home.exists()
 
 
 def test_failed_readiness_stops_the_processes(network, monkeypatch):
