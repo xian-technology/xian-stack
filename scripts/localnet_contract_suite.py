@@ -30,7 +30,6 @@ async def query(session, node, path):
 
 
 def check_execution(case, submission, contracts):
-    require(submission.accepted, f"{case.label}: CheckTx rejected: {submission.message}")
     if case.error is not None:
         execution = failed_execution(submission, case.label, fragment=case.error)
         require(not execution["events"], f"{case.label}: failed call retained events")

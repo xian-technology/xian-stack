@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from localnet_chain_checks import agreement, command, deploy, require, wallet
 from localnet_common import paid_fee_chi, unused_chi_charge
+from localnet_e2e_support import finalized_receipt
 
 LEDGER_SOURCE = """balances = Hash(default_value=0)
 staked = Hash(default_value=0)
@@ -173,13 +174,14 @@ async def accounting_phase(runner, session):
         expected_success = model.apply(action, sender, receiver, amount)
         async with runner.client(signer, index % len(runner.nodes), session) as client:
             result = await client.send_tx(name, action, kwargs, wait_for_tx=True)
-        require(result.accepted and result.finalized, "Accounting transaction did not finalize")
-        require(result.receipt.success == expected_success, f"Ledger outcome drift at step {index}")
+        receipt = finalized_receipt(result)
+        require(receipt is not None, "Accounting transaction did not finalize")
+        require(receipt.success == expected_success, f"Ledger outcome drift at step {index}")
         await agreement(session, runner.nodes, window=1)
         async with runner.client(actors[0], 0, session) as client:
             actual = await client.call(name, "report", {"accounts": accounts})
         require(actual == model.report(), f"Ledger accounting/rollback drift at step {index}")
-        execution = result.receipt.execution
+        execution = receipt.execution
         chi_cost = Decimal(before["chi_cost"])
         burn_ratio = Decimal(before["burn_ratio"])
         fee = Decimal(str(execution["chi_used"])) / chi_cost

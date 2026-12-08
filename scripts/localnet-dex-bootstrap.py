@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 from urllib.request import urlopen
 
+from localnet_e2e_support import finalized_receipt
 from xian_py.config import XianClientConfig
 from xian_py.models import TransactionSubmission
 from xian_py.wallet import Wallet
@@ -186,7 +187,7 @@ def coerce_number(value: Any) -> Decimal:
 
 
 def receipt_payload(submission: TransactionSubmission) -> dict[str, Any]:
-    receipt = submission.receipt
+    receipt = finalized_receipt(submission)
     return {
         "tx_hash": submission.tx_hash,
         "nonce": submission.nonce,
@@ -198,12 +199,15 @@ def receipt_payload(submission: TransactionSubmission) -> dict[str, Any]:
 
 
 def require_success(label: str, submission: TransactionSubmission) -> None:
-    if not submission.submitted:
+    receipt = finalized_receipt(submission)
+    if receipt is not None:
+        if not receipt.success:
+            raise DexBootstrapError(f"{label}: transaction failed: {receipt.message}")
+        return
+    if submission.submitted is False:
         raise DexBootstrapError(f"{label}: transaction was not submitted")
-    if submission.accepted is False:
+    if submission.admission == "rejected":
         raise DexBootstrapError(f"{label}: transaction was rejected: {submission.message}")
-    if submission.receipt is not None and not submission.receipt.success:
-        raise DexBootstrapError(f"{label}: transaction failed: {submission.receipt.message}")
 
 
 def read_required(path: Path) -> str:

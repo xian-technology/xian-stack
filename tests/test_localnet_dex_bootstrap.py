@@ -138,7 +138,8 @@ def test_require_success_accepts_submission_without_receipt() -> None:
         "deploy con_pairs",
         SimpleNamespace(
             submitted=True,
-            accepted=True,
+            admission="accepted",
+            finalized=False,
             message=None,
             receipt=None,
         ),
@@ -169,7 +170,8 @@ def test_every_submission_lets_xian_py_simulate_its_chi() -> None:
     def _successful_submission():
         return SimpleNamespace(
             submitted=True,
-            accepted=True,
+            admission="unknown",
+            finalized=True,
             message=None,
             tx_hash="abc",
             nonce=1,

@@ -19,7 +19,7 @@ def submission(success=True, **overrides):
     execution = {"result": 7, "chi_used": 5, "events": [], "state": []}
     execution.update(overrides)
     return SimpleNamespace(
-        accepted=True,
+        admission="accepted",
         message=None,
         finalized=True,
         receipt=SimpleNamespace(success=success, execution=execution),

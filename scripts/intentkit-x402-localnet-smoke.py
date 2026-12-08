@@ -45,7 +45,8 @@ REQUIRED_CONFIG_FIELDS = (
 def normalize_submission(submission: Any) -> dict[str, Any] | None:
     if submission is None:
         return None
-    receipt = getattr(submission, "receipt", None)
+    finalized = getattr(submission, "finalized", None)
+    receipt = getattr(submission, "receipt", None) if finalized else None
     execution = getattr(receipt, "execution", None) if receipt is not None else None
     events = []
     if isinstance(execution, dict):
@@ -53,8 +54,8 @@ def normalize_submission(submission: Any) -> dict[str, Any] | None:
     return normalize_value(
         {
             "submitted": getattr(submission, "submitted", None),
-            "accepted": getattr(submission, "accepted", None),
-            "finalized": getattr(submission, "finalized", None),
+            "admission": getattr(submission, "admission", "unknown"),
+            "finalized": finalized,
             "success": getattr(receipt, "success", None) if receipt is not None else None,
             "message": getattr(receipt, "message", None)
             if receipt is not None

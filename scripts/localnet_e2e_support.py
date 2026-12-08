@@ -14,6 +14,41 @@ class E2EError(RuntimeError):
     pass
 
 
+def finalized_receipt(submission):
+    """Return execution evidence only for a finalized SDK submission."""
+    return submission.receipt if submission.finalized else None
+
+
+def submission_refused(submission) -> bool:
+    return submission.submitted is False or submission.admission == "rejected"
+
+
+def submission_error_context(submission) -> str:
+    parts = []
+    if submission.message:
+        parts.append(f"message={submission.message!r}")
+    if submission.response:
+        parts.append(
+            "response=" + json.dumps(submission.response, sort_keys=True, default=str)[:500]
+        )
+    return " (" + ", ".join(parts) + ")" if parts else ""
+
+
+def require_successful_execution(
+    submission, label: str, *, error: type[RuntimeError] = E2EError
+) -> None:
+    receipt = finalized_receipt(submission)
+    if receipt is not None:
+        if receipt.success is not True:
+            raise error(f"{label}: transaction failed during execution: {receipt.message}")
+        return
+    if submission.admission == "rejected":
+        raise error(f"{label}: CheckTx rejected{submission_error_context(submission)}")
+    if submission.submitted is False:
+        raise error(f"{label}: transaction was not submitted{submission_error_context(submission)}")
+    raise error(f"{label}: finalized receipt missing")
+
+
 def phase_outcome(ok: bool, details: dict[str, Any]) -> dict[str, str]:
     if not ok:
         return {"status": "failed"}

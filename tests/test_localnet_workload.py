@@ -526,7 +526,7 @@ def test_broadcast_tx_retries_transport_timeout_on_next_healthy_node() -> None:
                 raise localnet_workload.TransportError("node timed out")
             return SimpleNamespace(
                 submitted=True,
-                accepted=True,
+                admission="accepted",
                 message=None,
                 tx_hash="tx-hash",
             )
@@ -567,7 +567,7 @@ def test_broadcast_preserves_explicit_chi_and_adds_headroom_only_to_estimates(su
     client = SimpleNamespace(
         send_tx=AsyncMock(
             return_value=SimpleNamespace(
-                submitted=True, accepted=True, message=None, tx_hash="tx-hash"
+                submitted=True, admission="accepted", message=None, tx_hash="tx-hash"
             )
         )
     )
@@ -613,7 +613,7 @@ def test_broadcast_tx_reuses_sticky_node_for_every_nonce_stream(explicit) -> Non
             sends.append((self.node_index, kwargs["nonce"]))
             return SimpleNamespace(
                 submitted=True,
-                accepted=True,
+                admission="accepted",
                 message=None,
                 tx_hash=f"tx-hash-{kwargs['nonce']}",
             )
@@ -696,7 +696,7 @@ def test_resolve_record_rebroadcasts_signed_tx_after_receipt_timeout() -> None:
         nonce=1,
         expected_success=True,
         expected_message=None,
-        response=SimpleNamespace(submitted=True, accepted=True, message=None),
+        response=SimpleNamespace(submitted=True, admission="accepted", message=None),
         tx={"signed": "payload"},
         tx_hash="tx-hash",
     )
@@ -749,7 +749,7 @@ def test_resolve_record_waits_for_rebroadcast_response_hash() -> None:
         nonce=1,
         expected_success=True,
         expected_message=None,
-        response=SimpleNamespace(submitted=True, accepted=True, message=None),
+        response=SimpleNamespace(submitted=True, admission="accepted", message=None),
         tx={"signed": "payload"},
         tx_hash="initial-hash",
     )
@@ -792,7 +792,7 @@ def test_broadcast_and_confirm_uses_configured_receipt_timeout() -> None:
         nonce=1,
         expected_success=True,
         expected_message=None,
-        response=SimpleNamespace(submitted=True, accepted=True, message=None),
+        response=SimpleNamespace(submitted=True, admission="accepted", message=None),
         tx_hash="tx-hash",
         final_success=True,
     )
@@ -980,7 +980,7 @@ def test_wait_for_mempool_drain_flushes_stale_pending_tx() -> None:
         nonce=1,
         expected_success=True,
         expected_message=None,
-        response=SimpleNamespace(submitted=True, accepted=True, message=None),
+        response=SimpleNamespace(submitted=True, admission="accepted", message=None),
         tx_hash="flush-hash",
         final_success=True,
     )
@@ -1030,7 +1030,7 @@ def _contract_heavy_signed_transactions(seed: str, *, operations: int = 4) -> li
         )
         signed.append(tx)
         return SimpleNamespace(
-            response=SimpleNamespace(submitted=True, accepted=True, message=None),
+            response=SimpleNamespace(submitted=True, admission="accepted", message=None),
             final_success=True,
             tx_hash=tx.tx_hash,
         )

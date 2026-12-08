@@ -138,11 +138,13 @@ def test_phase_runs_debug_plain_trace_json_then_info_plain(monkeypatch):
     @asynccontextmanager
     async def client(wallet, *args):
         if wallet.public_key == "logging-checktx-reject":
-            submission = SimpleNamespace(accepted=False, tx_hash="C" * 64)
+            submission = SimpleNamespace(
+                submitted=True, admission="rejected", finalized=False, tx_hash="C" * 64
+            )
         else:
             submission = SimpleNamespace(
                 submitted=True,
-                accepted=True,
+                admission="accepted",
                 finalized=True,
                 tx_hash="D" * 64,
                 nonce=0,

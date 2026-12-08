@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 from localnet_common import compare_app_hash_window, fetch_json
-from localnet_e2e_support import E2EError, decode_state_response
+from localnet_e2e_support import E2EError, decode_state_response, finalized_receipt
 from xian_py import transaction as tr
 from xian_py.wallet import Wallet
 
@@ -235,9 +235,10 @@ async def deploy(runner, session, label, source):
         existing = await client.get_contract_source(name)
         if existing is None:
             result = await client.deploy_contract(name=name, source=source, wait_for_tx=True)
+            receipt = finalized_receipt(result)
             require(
-                result.accepted and result.finalized and result.receipt.success,
-                f"Failed to deploy lifecycle fixture {name}: accepted={result.accepted}, "
+                receipt is not None and receipt.success,
+                f"Failed to deploy lifecycle fixture {name}: admission={result.admission}, "
                 f"finalized={result.finalized}, message={result.message}",
             )
     await agreement(session, runner.nodes, window=1)

@@ -112,8 +112,17 @@ class LocalnetX402PhaseTests(unittest.TestCase):
         amount = "9007199254740993.000000000000000000000000000001"
         events = decode_wire_numbers([{"data": {"amount": {"__fixed__": amount}}}])
         receipt = SimpleNamespace(success=True, execution={"events": events})
-        report = intentkit_x402_smoke.normalize_submission(SimpleNamespace(receipt=receipt))
+        submission = SimpleNamespace(
+            submitted=True, admission="unknown", finalized=True, receipt=receipt
+        )
+        report = intentkit_x402_smoke.normalize_submission(submission)
         self.assertEqual(json.loads(json.dumps(report))["events"], [{"data": {"amount": amount}}])
+        self.assertEqual("unknown", report["admission"])
+        self.assertIs(report["success"], True)
+        submission.finalized = False
+        unfinalized = intentkit_x402_smoke.normalize_submission(submission)
+        self.assertIsNone(unfinalized["success"])
+        self.assertEqual([], unfinalized["events"])
 
     def test_write_private_json_uses_owner_only_permissions(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
