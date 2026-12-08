@@ -319,7 +319,9 @@ async def snapshot_with_successor(runner, session, donor, archive):
         "--output",
         archive,
     ]
-    await reject_snapshot([*export, "--witness", wrong_proof], "different genesis or height")
+    await reject_recovery_command(
+        [*export, "--witness", wrong_proof], "different genesis or height"
+    )
     require(not archive.exists(), "invalid witness produced a snapshot archive")
     return json.loads(await command(*export, "--witness", proof, timeout=180))
 
@@ -335,7 +337,7 @@ def damaged_application_copy(archive, target, donor):
         return hashlib.file_digest(bundle, "sha256").hexdigest()
 
 
-async def reject_snapshot(args, error):
+async def reject_recovery_command(args, error):
     rejected = await asyncio.to_thread(
         subprocess.run,
         list(map(str, args)),
@@ -345,8 +347,33 @@ async def reject_snapshot(args, error):
     )
     require(
         rejected.returncode != 0 and error in rejected.stderr,
-        f"snapshot rejection did not report {error!r}: {rejected.stderr}",
+        f"recovery rejection did not report {error!r}: {rejected.stderr}",
     )
+
+
+async def check_pruning_guard(runner, observer, checkpoint):
+    floor = int(checkpoint["earliest_height"])
+    require(int(checkpoint["height"]) > floor, "pruning probe needs retained history")
+    prune = [runner.native.node_bin, "--config", observer.config, "prune-history", "--retain-from"]
+    await reject_recovery_command([*prune, floor + 1], "--archive-confirmed")
+    app = await start_application(runner, observer)
+    try:
+        await reject_recovery_command(
+            [*prune, floor + 1, "--archive-confirmed"], "inside the live evidence window"
+        )
+    finally:
+        await asyncio.to_thread(stop_processes, [app])
+    # Each maintenance command owns the app connection and closes it on exit.
+    app = await start_application(runner, observer)
+    try:
+        result = json.loads(await command(*prune, floor, "--archive-confirmed", timeout=60))
+        require(
+            result["earliest_height"] == floor and result["pruned_blocks"] == 0,
+            "the idempotent prune changed the restored history floor",
+        )
+        return {"earliest_height": floor, "live_window_protected": True, "archive_required": True}
+    finally:
+        await asyncio.to_thread(stop_processes, [app])
 
 
 async def check_certified_snapshot(runner, session):
@@ -391,11 +418,11 @@ async def check_certified_snapshot(runner, session):
     ]
     trusted = checkpoint["sha256"]
     wrong = ("1" if trusted.startswith("0") else "0") + trusted[1:]
-    await reject_snapshot([*args, "--archive", archive, "--sha256", wrong], "SHA-256")
+    await reject_recovery_command([*args, "--archive", archive, "--sha256", wrong], "SHA-256")
     damaged = runner.output_dir / "damaged-state-snapshot.bin"
     try:
         damaged_digest = await asyncio.to_thread(damaged_application_copy, archive, damaged, donor)
-        await reject_snapshot(
+        await reject_recovery_command(
             [*args, "--archive", damaged, "--sha256", damaged_digest], "Xian rejected snapshot LMDB"
         )
     finally:
@@ -414,11 +441,17 @@ async def check_certified_snapshot(runner, session):
         json.loads(await command(*restore, timeout=300)) == checkpoint,
         "retrying the same snapshot changed the installed checkpoint",
     )
+    pruning = await check_pruning_guard(runner, restored, checkpoint)
     async with running_observer(runner, restored):
         follow = await check_observer(runner, session, restored, int(checkpoint["height"]) + 1)
         historical = await receipt(session, restored, payment, timeout=15)
         require(historical == paid, "snapshot lost or changed a paid historical receipt")
         result = await rpc(session, restored, "block_results", height=checkpoint["height"])
+        status = await rpc(session, restored, "status")
+        require(
+            int(status["sync_info"]["earliest_block_height"]) == pruning["earliest_height"],
+            "replica reopened with a different retention floor",
+        )
         require(
             base64.b64decode(result["app_hash"]).hex() == checkpoint["app_hash"],
             "installed checkpoint root changed after rejoining",
@@ -428,6 +461,7 @@ async def check_certified_snapshot(runner, session):
         "followed": follow,
         "paid_tx": payment.tx_hash,
         "restore_seconds": restore_seconds,
+        "pruning": pruning,
         "bad_digest_rejected": True,
         "damaged_application_rejected": True,
         "wrong_witness_rejected": True,

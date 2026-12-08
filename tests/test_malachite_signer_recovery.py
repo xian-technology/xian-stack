@@ -55,11 +55,11 @@ def test_native_remote_signer_recovers_on_a_certified_fresh_store(tmp_path, monk
         "init",
         home,
         "--nodes",
-        "4",
+        "5",
         "--genesis-profile",
         "strict",
         "--port-offset",
-        str(free_port_offset(5)),
+        str(free_port_offset(6)),
         timeout=90,
     )
     network = Localnet.load(home)
@@ -77,15 +77,16 @@ def test_native_remote_signer_recovers_on_a_certified_fresh_store(tmp_path, monk
         signer_args = ("--home", signer_home, "--genesis", genesis, "--peer-id", original.peer_id)
         signer = native_json(binary, "signer-init", *signer_args)
         remote = {"socket": signer["socket"], "public_key": signer["validator_public_key"]}
-        replacement = replace(original, index=5)
+        donor_index = len(network.nodes)
+        replacement = replace(original, index=donor_index + 1)
         donor_port = network.nodes[-1].rpc_port + 3
-        donor_home = home / "node-4"
+        donor_home = home / f"node-{donor_index}"
         replacement_home = network.node_home(replacement)
         for extra in (donor_home, replacement_home):
             (extra / "app/config").mkdir(parents=True, mode=0o700)
             (extra / "app/config/genesis.json").symlink_to(genesis)
         key = native_json(binary, "keygen", "--output", donor_home / "network.key")
-        donor = Node(4, donor_port, donor_port + 1, donor_port + 2, key["peer_id"])
+        donor = Node(donor_index, donor_port, donor_port + 1, donor_port + 2, key["peer_id"])
         shutil.copy2(original_home / "network.key", replacement_home / "network.key")
 
         class RecoverySupervisor(Supervisor):
