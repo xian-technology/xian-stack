@@ -123,7 +123,11 @@ UNITS = {
             display_name="xian-tech-compiler-core",
             tag_glob="compiler-core-v*",
             tag_prefix="compiler-core-v",
-            include_prefixes=("packages/xian-compiler-core/", "packages/xian-numeric/"),
+            include_prefixes=(
+                "packages/xian-compiler-core/",
+                "packages/xian-contract-abi/",
+                "packages/xian-numeric/",
+            ),
             stack_component="xian-contracting",
         ),
         ReleaseUnit(
@@ -134,6 +138,7 @@ UNITS = {
             tag_prefix="vm-core-v",
             include_prefixes=(
                 "packages/xian-vm-core/",
+                "packages/xian-contract-abi/",
                 "packages/xian-numeric/",
                 "packages/xian-matrict/",
             ),
