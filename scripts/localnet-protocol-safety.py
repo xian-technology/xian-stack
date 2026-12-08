@@ -24,6 +24,7 @@ import aiohttp
 from governance_vote_helpers import read_freshest_status, wait_for_policy_effects
 from localnet_common import GOVERNANCE_TX_CHI, REBALANCE_TX_CHI, E2EClient, fetch_json
 from localnet_diagnostics import collect_failure_diagnostics
+from localnet_e2e_support import finalized_receipt, require_successful_execution
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 STACK_DIR = SCRIPT_DIR.parent
@@ -503,27 +504,22 @@ async def wait_for_container_state(
 
 
 def normalize_receipt(submission, *, label: str) -> dict[str, Any]:
-    execution = submission.receipt.execution if submission.receipt else None
+    receipt = finalized_receipt(submission)
+    execution = receipt.execution if receipt is not None else None
     state = []
     events = []
     if isinstance(execution, dict):
         state = execution.get("state", []) or []
         events = execution.get("events", []) or []
-    success = None if submission.receipt is None else submission.receipt.success
-    message = submission.message if submission.receipt is None else submission.receipt.message
-    raw = getattr(submission.receipt, "raw", {}) if submission.receipt else {}
+    raw = getattr(receipt, "raw", {}) if receipt is not None else {}
     height = raw.get("result", {}).get("height") or raw.get("height")
-    if submission.receipt is None and submission.mode == "commit":
-        success = bool(submission.accepted and submission.finalized)
-        if success and message is None:
-            message = "Transaction committed"
     return {
         "label": label,
         "submitted": submission.submitted,
-        "accepted": submission.accepted,
+        "admission": submission.admission,
         "finalized": submission.finalized,
-        "success": success,
-        "message": message,
+        "success": receipt.success if receipt is not None else None,
+        "message": receipt.message if receipt is not None else submission.message,
         "tx_hash": submission.tx_hash,
         "height": int(height) if height is not None else None,
         "nonce": submission.nonce,
@@ -535,33 +531,8 @@ def normalize_receipt(submission, *, label: str) -> dict[str, Any]:
     }
 
 
-def submission_error_context(submission) -> str:
-    parts = []
-    if submission.message:
-        parts.append(f"message={submission.message!r}")
-    response = submission.response or {}
-    if response:
-        parts.append("response=" + json.dumps(response, sort_keys=True, default=str)[:500])
-    return "" if not parts else " (" + "; ".join(parts) + ")"
-
-
 def ensure_positive_submission(submission, *, label: str) -> dict[str, Any]:
-    if not submission.submitted:
-        raise RunnerError(
-            f"{label}: transaction was not submitted{submission_error_context(submission)}"
-        )
-    if submission.accepted is False:
-        raise RunnerError(
-            f"{label}: CheckTx rejected: {submission.message}{submission_error_context(submission)}"
-        )
-    if submission.receipt is None:
-        if submission.mode == "commit" and submission.accepted is True and submission.finalized:
-            return normalize_receipt(submission, label=label)
-        raise RunnerError(f"{label}: receipt missing")
-    if submission.receipt.success is not True:
-        raise RunnerError(
-            f"{label}: transaction failed during execution: {submission.receipt.message}"
-        )
+    require_successful_execution(submission, label, error=RunnerError)
     return normalize_receipt(submission, label=label)
 
 
@@ -571,13 +542,10 @@ def ensure_failed_submission(
     label: str,
     message_contains: str | None = None,
 ) -> dict[str, Any]:
-    if not submission.submitted:
-        raise RunnerError(
-            f"{label}: transaction was not submitted{submission_error_context(submission)}"
-        )
-    if submission.receipt is None:
-        raise RunnerError(f"{label}: receipt missing for expected failure")
-    if submission.receipt.success is not False:
+    execution_receipt = finalized_receipt(submission)
+    if execution_receipt is None:
+        raise RunnerError(f"{label}: finalized receipt missing for expected failure")
+    if execution_receipt.success is not False:
         raise RunnerError(f"{label}: expected transaction failure, got success")
 
     receipt = normalize_receipt(submission, label=label)

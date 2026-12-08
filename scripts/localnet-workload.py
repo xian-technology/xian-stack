@@ -21,6 +21,7 @@ from typing import Any
 
 import aiohttp
 from localnet_common import E2EClient, compare_app_hash_window, fetch_json, simulated_chi_supply
+from localnet_e2e_support import submission_refused
 from xian_runtime_types.decimal import ContractingDecimal
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -590,10 +591,7 @@ class WorkloadContext:
         *,
         timeout_seconds: float,
     ) -> None:
-        if not record.response.submitted or (
-            record.response.accepted is False
-            and not self._is_duplicate_tx_message(record.response.message)
-        ):
+        if submission_refused(record.response):
             record.final_success = False
             record.final_message = record.response.message
             self._assert_record(record)
@@ -667,24 +665,12 @@ class WorkloadContext:
                 errors.append(f"{node.moniker}: {type(exc).__name__}: {exc}")
                 continue
 
-            rebroadcast_tx_hash = broadcast_response_tx_hash(response)
-            if "error" in response:
-                message = response["error"].get("data") or response["error"].get("message")
-                if not self._is_duplicate_tx_message(message):
-                    errors.append(f"{node.moniker}: {message}")
-                    continue
-            else:
-                checktx_result = response.get("result", {})
-                accepted = int(checktx_result.get("code", 1) or 0) == 0
-                duplicate_tx = self._is_duplicate_tx_message(checktx_result.get("log"))
-                if not accepted and not duplicate_tx:
-                    errors.append(
-                        f"{node.moniker}: {checktx_result.get('log') or 'CheckTx failed'}"
-                    )
-                    continue
-
-            if rebroadcast_tx_hash is not None:
-                record.tx_hash = rebroadcast_tx_hash
+            outcome = tr.classify_broadcast_response(response)
+            if submission_refused(outcome):
+                errors.append(f"{node.moniker}: {outcome.message or 'broadcast refused'}")
+                continue
+            if outcome.tx_hash is not None:
+                record.tx_hash = outcome.tx_hash.upper()
             try:
                 return await wait_for_tx_receipt(
                     clients=clients,
@@ -714,16 +700,6 @@ class WorkloadContext:
                 f"{record.label}: expected message containing "
                 f"{record.expected_message!r}, got {record.final_message!r}"
             )
-
-    @staticmethod
-    def _is_duplicate_tx_message(message: Any) -> bool:
-        if not isinstance(message, str):
-            return False
-        normalized = message.lower()
-        return (
-            "tx already exists in cache" in normalized
-            or "tx already exists in mempool" in normalized
-        )
 
     async def _compare_state_once(self, queries: list[dict[str, Any]]) -> dict[str, Any]:
         details = []
@@ -1102,21 +1078,11 @@ def require_all_successful(
         raise WorkloadError(f"{label}: workload transactions failed: {failures}")
 
 
-def require_all_admitted(
+def require_no_broadcast_refusals(
     label: str,
     records: list[BroadcastRecord],
 ) -> None:
-    failed_records = [
-        record
-        for record in records
-        if (
-            not record.response.submitted
-            or (
-                record.response.accepted is False
-                and not WorkloadContext._is_duplicate_tx_message(record.response.message)
-            )
-        )
-    ]
+    failed_records = [record for record in records if submission_refused(record.response)]
     failures = [record.label for record in failed_records]
     if failures:
         reasons = Counter(str(record.response.message or "unknown") for record in failed_records)
@@ -2706,7 +2672,7 @@ async def run_transfer_fanout(
         submit_workers=submit_workers,
     )
     submission_elapsed = time.monotonic() - started_at
-    require_all_admitted("transfer_fanout", records)
+    require_no_broadcast_refusals("transfer_fanout", records)
     await context.resolve_records(
         records,
         timeout_seconds=receipt_timeout_seconds,
@@ -2823,7 +2789,7 @@ async def run_contract_heavy(
         expected_success=True,
         mode="checktx",
     )
-    require_all_admitted("contract_heavy deploy", [deploy_record])
+    require_no_broadcast_refusals("contract_heavy deploy", [deploy_record])
     await context.resolve_records(
         [deploy_record],
         timeout_seconds=receipt_timeout_seconds,
@@ -2903,7 +2869,7 @@ async def run_contract_heavy(
         submit_workers=submit_workers,
     )
     submission_elapsed = time.monotonic() - started_at
-    require_all_admitted("contract_heavy", records)
+    require_no_broadcast_refusals("contract_heavy", records)
     await context.resolve_records(
         records,
         timeout_seconds=receipt_timeout_seconds,

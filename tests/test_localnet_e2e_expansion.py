@@ -602,7 +602,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
     def test_normalize_receipt_keeps_lookup_height(self) -> None:
         submission = SimpleNamespace(
             submitted=True,
-            accepted=True,
+            admission="unknown",
             finalized=True,
             message=None,
             tx_hash="tx-hash",
@@ -620,6 +620,25 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
         self.assertEqual(42, receipt["height"])
         self.assertEqual(3, receipt["tx_index"])
+        self.assertEqual("unknown", receipt["admission"])
+        self.assertIs(receipt["success"], True)
+        submission.finalized = False
+        pending = localnet_e2e.normalize_receipt(submission, label="demo")
+        self.assertIsNone(pending["success"])
+        self.assertIsNone(pending["height"])
+
+    def test_commit_admission_without_execution_receipt_cannot_pass(self) -> None:
+        submission = SimpleNamespace(
+            submitted=True,
+            admission="accepted",
+            finalized=True,
+            mode="commit",
+            message=None,
+            response={},
+            receipt=None,
+        )
+        with self.assertRaisesRegex(localnet_e2e.E2EError, "receipt missing"):
+            localnet_e2e.ensure_positive_submission(submission, label="demo")
 
     def test_max_receipt_height_uses_lagged_transaction_heights(self) -> None:
         self.assertEqual(
@@ -1066,6 +1085,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
             )
 
         self.assertEqual("broadcast-hash", submission.tx_hash)
+        self.assertEqual("accepted", submission.admission)
         # Without a chi the payload supplies the simulated chi from the nonce node.
         self.assertEqual("http://node-0", simulate.await_args.args[1])
         self.assertEqual(7, simulate.await_args.args[2]["nonce"])
@@ -1073,6 +1093,50 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
         self.assertEqual(257, submission.chi_supplied)
         receipt_call = runner.wait_for_tx_receipt_via_healthy_node.await_args
         self.assertEqual("broadcast-hash", receipt_call.args[2])
+
+    def test_broadcast_failover_uses_receipts_without_inventing_admission(self) -> None:
+        args = localnet_e2e.build_parser().parse_args([])
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            args.resume_dir = tmp_dir
+            runner = localnet_e2e.E2ERunner(args)
+        runner.nodes = [self._node(0, "http://node-0")]
+        runner.network = {"chain_id": "test-chain"}
+        runner.next_nonce_with_rpc_failover = AsyncMock(return_value=(7, 0))
+        runner.healthy_submission_node_index = AsyncMock(return_value=0)
+        wait_for_receipt = AsyncMock(return_value={"success": True, "result": {}})
+        runner.wait_for_tx_receipt_via_healthy_node = wait_for_receipt
+        cases = (
+            ({"error": {"message": "tx already exists in cache"}}, True, "unknown"),
+            ({"result": {"code": 1, "codespace": "mempool"}}, False, "unknown"),
+            ({"result": {"code": 1, "codespace": "xian"}}, True, "rejected"),
+        )
+        for reply, submitted, admission in cases:
+            with (
+                self.subTest(reply=reply),
+                patch.object(localnet_e2e.tr, "create_tx", return_value={"signed": "tx"}),
+                patch.object(
+                    localnet_e2e.tr, "broadcast_tx_wait_async", AsyncMock(return_value=reply)
+                ),
+            ):
+                wait_for_receipt.reset_mock()
+                submission = asyncio.run(
+                    runner.send_tx_with_broadcast_failover(
+                        None,
+                        SimpleNamespace(public_key="wallet"),
+                        "currency",
+                        "transfer",
+                        {"amount": 1, "to": "recipient"},
+                        preferred_index=0,
+                        excluded_indices=None,
+                        label="transfer",
+                        chi=257,
+                    )
+                )
+                self.assertIs(submitted, submission.submitted)
+                self.assertEqual(admission, submission.admission)
+                expected_finalized = submitted and admission != "rejected"
+                self.assertIs(expected_finalized, submission.finalized)
+                self.assertEqual(int(expected_finalized), wait_for_receipt.await_count)
 
     def test_recover_lagging_nodes_restarts_abci_unresponsive_node(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
@@ -1255,7 +1319,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
                 send_labels.append((contract, function, kwargs, options))
                 return SimpleNamespace(
                     submitted=True,
-                    accepted=True,
+                    admission="accepted",
                     finalized=True,
                     message=None,
                     tx_hash=f"tx-{function}-{len(send_labels)}",
@@ -1321,7 +1385,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
                     vote_submitted = True
                 return SimpleNamespace(
                     submitted=True,
-                    accepted=True,
+                    admission="accepted",
                     finalized=True,
                     message=None,
                     tx_hash=f"tx-{function}-{len(send_labels)}",
@@ -1684,7 +1748,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
         runner.send_tx_with_broadcast_failover = AsyncMock(
             return_value=SimpleNamespace(
                 submitted=True,
-                accepted=True,
+                admission="accepted",
                 finalized=True,
                 message=None,
                 tx_hash="tx-hash",
@@ -1729,7 +1793,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
         runner.send_tx_with_broadcast_failover = AsyncMock(
             return_value=SimpleNamespace(
                 submitted=True,
-                accepted=True,
+                admission="accepted",
                 finalized=True,
                 message=None,
                 tx_hash="tx-hash",

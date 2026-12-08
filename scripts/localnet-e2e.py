@@ -56,10 +56,14 @@ from localnet_e2e_phases import (
 from localnet_e2e_support import (
     E2EError,
     decode_state_response,
+    finalized_receipt,
     normalize_value,
     parse_json_stdout,
     phase_outcome,
+    require_successful_execution,
     short_hash,
+    submission_error_context,
+    submission_refused,
     write_private_json,
 )
 from localnet_json_logging import execution_hash, trace_record
@@ -1420,33 +1424,8 @@ def ensure_positive_submission(
     *,
     label: str,
 ) -> dict[str, Any]:
-    if not submission.submitted:
-        raise E2EError(
-            f"{label}: transaction was not submitted{submission_error_context(submission)}"
-        )
-    if submission.accepted is False:
-        raise E2EError(
-            f"{label}: CheckTx rejected: {submission.message}{submission_error_context(submission)}"
-        )
-    if submission.receipt is None:
-        if submission.mode == "commit" and submission.accepted is True and submission.finalized:
-            return normalize_receipt(submission, label=label)
-        raise E2EError(f"{label}: receipt missing")
-    if submission.receipt.success is not True:
-        raise E2EError(
-            f"{label}: transaction failed during execution: {submission.receipt.message}"
-        )
+    require_successful_execution(submission, label)
     return normalize_receipt(submission, label=label)
-
-
-def submission_error_context(submission) -> str:
-    parts = []
-    if submission.message:
-        parts.append(f"message={submission.message!r}")
-    response = submission.response or {}
-    if response:
-        parts.append("response=" + json.dumps(response, sort_keys=True, default=str)[:500])
-    return "" if not parts else " (" + "; ".join(parts) + ")"
 
 
 def ensure_failed_submission(
@@ -1456,8 +1435,10 @@ def ensure_failed_submission(
     expected_message_fragment: str | None = None,
 ) -> dict[str, Any]:
     receipt = normalize_receipt(submission, label=label)
-    if receipt["accepted"] is not False and receipt["success"] is not False:
+    if receipt["success"] is True:
         raise E2EError(f"{label}: transaction unexpectedly succeeded")
+    if receipt["success"] is None and not submission_refused(submission):
+        raise E2EError(f"{label}: transaction failure was not confirmed")
     if expected_message_fragment is not None and expected_message_fragment not in str(
         receipt.get("message")
     ):
@@ -1485,29 +1466,24 @@ def max_receipt_height(records: list[dict[str, Any]], *, fallback: int) -> int:
 
 
 def normalize_receipt(submission, *, label: str) -> dict[str, Any]:
-    execution = submission.receipt.execution if submission.receipt else None
+    receipt = finalized_receipt(submission)
+    execution = receipt.execution if receipt is not None else None
     state = []
     events = []
     if isinstance(execution, dict):
         state = execution.get("state", []) or []
         events = execution.get("events", []) or []
-    success = None if submission.receipt is None else submission.receipt.success
-    message = submission.message if submission.receipt is None else submission.receipt.message
-    raw_receipt = getattr(submission.receipt, "raw", {}) if submission.receipt else {}
+    raw_receipt = getattr(receipt, "raw", {}) if receipt is not None else {}
     raw_result = raw_receipt.get("result", {}) if isinstance(raw_receipt, dict) else {}
     height = optional_int(raw_result.get("height") or raw_receipt.get("height"))
     tx_index = optional_int(raw_result.get("index") or raw_receipt.get("index"))
-    if submission.receipt is None and submission.mode == "commit":
-        success = bool(submission.accepted and submission.finalized)
-        if success and message is None:
-            message = "Transaction committed"
     return {
         "label": label,
         "submitted": submission.submitted,
-        "accepted": submission.accepted,
+        "admission": submission.admission,
         "finalized": submission.finalized,
-        "success": success,
-        "message": message,
+        "success": receipt.success if receipt is not None else None,
+        "message": receipt.message if receipt is not None else submission.message,
         "tx_hash": submission.tx_hash,
         "height": height,
         "tx_index": tx_index,
@@ -2162,7 +2138,7 @@ class E2ERunner:
                 return TransactionSubmission.from_dict(
                     {
                         "submitted": True,
-                        "accepted": True,
+                        "admission": "unknown",
                         "finalized": True,
                         "tx_hash": tx_hash,
                         "mode": "checktx-failover",
@@ -2175,49 +2151,22 @@ class E2ERunner:
                     }
                 )
 
-            response_result = response.get("result", {}) if isinstance(response, dict) else {}
-            if not isinstance(response_result, dict):
-                response_result = {}
-            response_tx_hash = response_result.get("hash") or tx_hash
-
-            if "error" in response:
-                message = response["error"].get("data") or response["error"].get("message")
-                accepted = XianAsync._is_duplicate_tx_log(message)
-                if not accepted:
-                    return TransactionSubmission.from_dict(
-                        {
-                            "submitted": False,
-                            "accepted": False,
-                            "finalized": False,
-                            "tx_hash": response_tx_hash,
-                            "mode": "checktx-failover",
-                            "nonce": nonce,
-                            "chi_supplied": chi,
-                            "chi_estimated": None,
-                            "message": message,
-                            "response": response,
-                            "receipt": None,
-                        }
-                    )
-            else:
-                checktx_result = response_result
-                accepted = int(checktx_result.get("code", 1) or 0) == 0
-                if not accepted:
-                    return TransactionSubmission.from_dict(
-                        {
-                            "submitted": True,
-                            "accepted": False,
-                            "finalized": False,
-                            "tx_hash": response_tx_hash,
-                            "mode": "checktx-failover",
-                            "nonce": nonce,
-                            "chi_supplied": chi,
-                            "chi_estimated": None,
-                            "message": checktx_result.get("log") or "CheckTx failed",
-                            "response": response,
-                            "receipt": None,
-                        }
-                    )
+            outcome = tr.classify_broadcast_response(response)
+            response_tx_hash = outcome.tx_hash or tx_hash
+            if submission_refused(outcome):
+                return TransactionSubmission.from_dict(
+                    {
+                        "submitted": outcome.submitted,
+                        "admission": outcome.admission,
+                        "finalized": False,
+                        "tx_hash": response_tx_hash,
+                        "mode": "checktx-failover",
+                        "nonce": nonce,
+                        "chi_supplied": chi,
+                        "message": outcome.message,
+                        "response": response,
+                    }
+                )
 
             receipt = await self.wait_for_tx_receipt_via_healthy_node(
                 session,
@@ -2231,7 +2180,7 @@ class E2ERunner:
             return TransactionSubmission.from_dict(
                 {
                     "submitted": True,
-                    "accepted": True,
+                    "admission": outcome.admission,
                     "finalized": True,
                     "tx_hash": response_tx_hash,
                     "mode": "checktx-failover",
@@ -4357,12 +4306,10 @@ class E2ERunner:
                 },
                 mode="commit",
             )
-            private_receipt = normalize_receipt(
+            private_receipt = ensure_failed_submission(
                 private_submission,
                 label="orchestration-private-probe",
             )
-            if private_receipt["accepted"] is not False and private_receipt["success"] is not False:
-                raise E2EError("private dynamic probe unexpectedly succeeded")
 
             failed_submission = await client.send_tx(
                 factory_name,
@@ -4370,12 +4317,10 @@ class E2ERunner:
                 {"prefix": failed_prefix},
                 mode="commit",
             )
-            failed_receipt = normalize_receipt(
+            failed_receipt = ensure_failed_submission(
                 failed_submission,
                 label="orchestration-failed-family",
             )
-            if failed_receipt["accepted"] is not False and failed_receipt["success"] is not False:
-                raise E2EError("factory batch failure probe unexpectedly succeeded")
             failed_good_source = await client.get_contract_source(failed_good_name)
             failed_bad_source = await client.get_contract_source(failed_bad_name)
             if failed_good_source is not None or failed_bad_source is not None:
@@ -5262,7 +5207,11 @@ class E2ERunner:
                     wait_for_tx=False,
                 )
                 receipt = normalize_receipt(submission, label=label)
-                if submission.accepted and submission.tx_hash:
+                if (
+                    not submission.finalized
+                    and not submission_refused(submission)
+                    and submission.tx_hash
+                ):
                     try:
                         finalized = await client.wait_for_tx(
                             submission.tx_hash,
@@ -7205,8 +7154,10 @@ class E2ERunner:
                 to_address=self.founder_wallet.public_key,
                 wait_for_tx=True,
             )
-            if rejected_submission.accepted:
-                raise E2EError("logging checktx rejection probe unexpectedly succeeded")
+            if finalized_receipt(rejected_submission) is not None or not submission_refused(
+                rejected_submission
+            ):
+                raise E2EError("logging CheckTx rejection probe did not observe a refusal")
 
         async def send_log_trigger(label: str) -> dict[str, Any]:
             async with self.client(trigger_wallet, 0, session) as client:

@@ -117,7 +117,7 @@ def test_leave_phase_retains_active_members_during_notice(change, error):
     runner.submit_tx = AsyncMock(side_effect=submit)
     node3.send_tx.return_value = SimpleNamespace(
         submitted=True,
-        accepted=True,
+        admission="accepted",
         finalized=True,
         message=None,
         tx_hash="early-leave",
@@ -196,7 +196,7 @@ class LocalnetProtocolSafetyTests(unittest.TestCase):
                 execution={}, success=True, message="ok", raw={"result": {"height": "43"}}
             ),
             submitted=True,
-            accepted=True,
+            admission="accepted",
             finalized=True,
             tx_hash="vote",
             nonce=0,

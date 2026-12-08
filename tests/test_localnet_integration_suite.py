@@ -132,7 +132,7 @@ def test_conflict_phase_isolates_the_deliberate_revert_signer(finalized):
                 return e2e.TransactionSubmission.from_dict(
                     {
                         "submitted": True,
-                        "accepted": finalized,
+                        "admission": "unknown" if finalized else "rejected",
                         "finalized": finalized,
                         "message": "slot is required.",
                         "receipt": {"success": False, "message": "slot is required."}
@@ -142,7 +142,7 @@ def test_conflict_phase_isolates_the_deliberate_revert_signer(finalized):
                 )
             race_senders.add(wallet.public_key)
             return e2e.TransactionSubmission.from_dict(
-                {"submitted": True, "accepted": True, "tx_hash": f"claim-{node_index}"}
+                {"submitted": True, "admission": "unknown", "tx_hash": f"claim-{node_index}"}
             )
 
         yield SimpleNamespace(
