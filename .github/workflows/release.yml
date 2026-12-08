@@ -155,7 +155,7 @@ jobs:
           node_source=../xian-abci/malachite-node
           echo "${MALACHITE_CARGO_LOCK_SHA256}  ${node_source}/Cargo.lock" | sha256sum -c -
           cargo build --locked --release --manifest-path "${node_source}/Cargo.toml"
-          cargo test --locked --release --manifest-path "${node_source}/Cargo.toml" pruning_preserves_historical_evidence_and_snapshots_exclude_local_state
+          cargo test --locked --release --manifest-path "${node_source}/Cargo.toml"
           XIAN_MALACHITE_E2E_NODE_BIN="$(realpath "${node_source}/target/release/xian-malachite")"
           export XIAN_MALACHITE_E2E_NODE_BIN
           uv run --locked pytest -q tests/test_malachite_localnet.py tests/test_malachite_signer_recovery.py
