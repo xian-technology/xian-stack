@@ -166,8 +166,10 @@ def node_status(node: Node, chain_id: str, running: bool) -> dict:
                 height=height,
                 app_hash=sync_info.get("latest_app_hash"),
                 catching_up=catching_up,
-                ready=height > 0 and not catching_up,
             )
+            if height > 0 and not catching_up:
+                connection.request("GET", "/ready")
+                status["ready"] = connection.getresponse().status == 200
     except (OSError, http.client.HTTPException, KeyError, TypeError, ValueError):
         pass
     finally:

@@ -139,6 +139,10 @@ def network(tmp_path):
 
         class StatusHandler(BaseHTTPRequestHandler):
             def do_GET(self):
+                if self.path == "/ready" and os.getenv("FAKE_XIAN_UNREADY"):
+                    self.send_response(503)
+                    self.end_headers()
+                    return
                 status = {"result": {
                     "node_info": {"network": chain_id},
                     "sync_info": {"latest_block_height": "7", "latest_app_hash": "test-hash"},
@@ -172,6 +176,18 @@ def test_backend_starts_monitors_and_stops_a_native_localnet(network, monkeypatc
     finally:
         backend("stop", home, check=False)
     assert payload("stop", home)["running"] is False
+
+
+def test_backend_start_requires_native_readiness_even_at_a_committed_height(network, monkeypatch):
+    home, _, binaries = network
+    monkeypatch.setenv("FAKE_XIAN_UNREADY", "1")
+    try:
+        started = backend("start", home, *binaries, "--timeout-seconds", "2", check=False)
+        assert started.returncode == 1
+        assert "did not start" in started.stderr
+        assert payload("status", home)["running"] is False
+    finally:
+        backend("stop", home, check=False)
 
 
 def test_backend_json_request_returns_the_same_status(network):
