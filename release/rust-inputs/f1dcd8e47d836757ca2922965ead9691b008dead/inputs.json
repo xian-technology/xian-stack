@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "contracting_ref": "f1dcd8e47d836757ca2922965ead9691b008dead",
+  "sha256": {
+    "xian-compiler-core": "08060450896324d43c327a19f243d7e58aecd99d0188f23f48dd1ef257f7c74e",
+    "xian-vm-core": "51de3970b0789c76cc534c73e2a8eb7a1d687c9694d9ab55029445901bc2ba37"
+  },
+  "provenance": {
+    "source": "The compiler and VM locks come from the pinned xian-contracting checkout."
+  }
+}
