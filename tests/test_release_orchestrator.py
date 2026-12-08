@@ -71,6 +71,13 @@ def test_stable_release_plan_promotes_an_unchanged_candidate(
     assert all("promote" in plan.reason for plan in plans)
 
 
+@pytest.mark.parametrize("unit_key", ["xian-compiler-core", "xian-vm-core"])
+def test_contract_abi_changes_release_its_consumers(monkeypatch, unit_key):
+    changed = ["packages/xian-contract-abi/src/lib.rs"]
+    monkeypatch.setattr(orchestrator, "list_changed_files", lambda *_: changed)
+    assert orchestrator.relevant_changed_files(orchestrator.UNITS[unit_key], None) == changed
+
+
 def test_native_payment_verifier_versions_with_the_vm(monkeypatch):
     changed = ["packages/xian-matrict/native/wallet.c"]
     monkeypatch.setattr(orchestrator, "list_changed_files", lambda *_: changed)
