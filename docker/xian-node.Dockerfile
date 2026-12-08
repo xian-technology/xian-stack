@@ -126,9 +126,6 @@ WORKDIR /tmp/build
 
 COPY --from=rust-toolchain /usr/local/cargo /usr/local/cargo
 COPY --from=rust-toolchain /usr/local/rustup /usr/local/rustup
-COPY --from=xian-py . /tmp/build/xian-py
-COPY --from=xian-contracting . /tmp/build/xian-contracting
-COPY --from=xian-abci . /tmp/build/xian-abci
 COPY docker/python-runtime-requirements.txt /tmp/build/python-runtime-requirements.txt
 
 RUN python -m pip install --upgrade \
@@ -137,14 +134,21 @@ RUN python -m pip install --upgrade \
     wheel=="${WHEEL_VERSION}" \
     maturin=="${MATURIN_VERSION}" \
     && python -m pip download --require-hashes --dest /tmp/wheels \
-    -r /tmp/build/python-runtime-requirements.txt \
-    && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-accounts \
+    -r /tmp/build/python-runtime-requirements.txt
+
+COPY --from=xian-py . /tmp/build/xian-py
+COPY --from=xian-contracting . /tmp/build/xian-contracting
+
+RUN python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-accounts \
     && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-compiler-core \
     && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-runtime-types \
     && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-vm-core \
     && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-py \
-    && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting \
-    && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-abci
+    && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting
+
+# Reuse dependency wheels when the ABCI checkout changes.
+COPY --from=xian-abci . /tmp/build/xian-abci
+RUN python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-abci
 
 FROM ${PYTHON_IMAGE} AS app-base
 
