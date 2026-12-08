@@ -157,7 +157,7 @@ jobs:
           cargo build --locked --release --manifest-path "${node_source}/Cargo.toml"
           XIAN_MALACHITE_E2E_NODE_BIN="$(realpath "${node_source}/target/release/xian-malachite")"
           export XIAN_MALACHITE_E2E_NODE_BIN
-          uv run --locked pytest -q tests/test_malachite_localnet.py
+          uv run --locked pytest -q tests/test_malachite_localnet.py tests/test_malachite_signer_recovery.py
           make localnet-e2e LOCALNET_E2E_ENGINE=malachite LOCALNET_E2E_SUITE=full LOCALNET_E2E_BUILD=0
 
       - name: Export public localnet proof
