@@ -290,8 +290,10 @@ weekly, and on pull requests affecting its harness. Sibling repository revisions
 including IntentKit, are pinned in `.github/workflows/intentkit-x402.yml`; update
 those pins deliberately when validating a dependency change. The focused suite
 requires the IntentKit flag and rejects skipped phases. IntentKit uses its frozen
-lockfile and the pinned sibling SDK. Its API import is checked before building
-the five-node network, and its source/lockfile must remain unchanged afterward.
+lockfile and the pinned sibling SDK. The focused suite uses the system PostgreSQL
+client library (libpq) to import the locked Psycopg package. Its API import is
+checked before building the five-node network, and its source/lockfile must
+remain unchanged afterward.
 
 The payment path uses the real IntentKit tool and HTTP client with a local HTTP
 seller and real on-chain settlement. Agent context, signer lookup and order

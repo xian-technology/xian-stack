@@ -93,7 +93,6 @@ INTENTKIT_DIR = (
     .resolve()
 )
 INTENTKIT_X402_SMOKE_SCRIPT = SCRIPT_DIR / "intentkit-x402-localnet-smoke.py"
-INTENTKIT_UV_EXTRA_PACKAGES = ("psycopg-binary",)
 DEFAULT_EXECUTION_MODE = "xian_vm_v2"
 INVALID_FSTRING_SOURCE = "@export\ndef render(value: int):\n    return f'{value!q}'\n"
 INVALID_FSTRING_DIAGNOSTIC = "f-string: invalid conversion character"
@@ -4864,6 +4863,7 @@ class E2ERunner:
 
         env = os.environ.copy()
         env.setdefault("REDIS_HOST", "localhost")
+        env["PSYCOPG_IMPL"] = "python"
         env["XIAN_LOCALNET_RPC_URL"] = self.nodes[0].rpc_url
         env["XIAN_LOCALNET_CHAIN_ID"] = self.network["chain_id"]
         env["XIAN_INTENTKIT_DIR"] = str(INTENTKIT_DIR)
@@ -4896,11 +4896,6 @@ class E2ERunner:
                     str(INTENTKIT_DIR),
                     "--python",
                     CURRENT_UV_PYTHON,
-                    *[
-                        item
-                        for package in INTENTKIT_UV_EXTRA_PACKAGES
-                        for item in ("--with", package)
-                    ],
                     "python3",
                     str(INTENTKIT_X402_SMOKE_SCRIPT),
                     "--config",

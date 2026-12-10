@@ -21,6 +21,8 @@ jobs:
   intentkit-x402:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      PSYCOPG_IMPL: python
     steps:
       - uses: actions/checkout@v7
         with:
@@ -41,6 +43,8 @@ jobs:
         with:
           python-version: "3.14"
       - uses: astral-sh/setup-uv@v7
+      - name: Install PostgreSQL client library
+        run: sudo apt-get update && sudo apt-get install -y libpq5
       - name: Record source revisions
         run: |
           mkdir -p xian-stack/.artifacts/intentkit-x402
@@ -51,7 +55,7 @@ jobs:
         env:
           REDIS_HOST: localhost
         run: |
-          uv run --frozen --project xian-intentkit --with psycopg-binary python - <<'PY'
+          uv run --frozen --project xian-intentkit python - <<'PY'
           from importlib.metadata import version
           from intentkit.models.x402_order import X402Order
           from intentkit.tools.base import IntentKitTool
