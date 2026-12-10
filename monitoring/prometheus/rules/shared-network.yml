@@ -124,6 +124,14 @@ groups:
         annotations:
           summary: The node is reporting active BDS alerts
           description: One or more BDS alerts have remained active for at least five minutes.
+      - alert: XianBdsRetainedHistoryLow
+        expr: (xian_bds_metric{field="retained_history_margin_blocks"} <= 5) and on (job, instance) (xian_bds_metric{field="catching_up"} > 0)
+        labels:
+          severity: warning
+          profile: shared_network
+        annotations:
+          summary: BDS is close to the start of retained history
+          description: The next block BDS needs is within five heights of the oldest retained block or has already been pruned.
       - alert: XianBdsMetricsRefreshFailed
         expr: xian_bds_metric{field="refresh_success"} == 0
         for: 5m
