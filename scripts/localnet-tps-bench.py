@@ -80,114 +80,94 @@ def load_perf_payloads(network: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return payloads
 
 
+def summarize_node_perf(payload: dict, recent_blocks: list[dict]) -> dict:
+    global_metrics = payload.get("global_metrics", {})
+    latest = None
+    if recent_blocks:
+        block = recent_blocks[-1]
+        metrics = block.get("metrics", {})
+        latest = {
+            "height": block["height"],
+            "tx_count": block["tx_count"],
+            "duration_ms": block["duration_ms"],
+            "metadata": block.get("metadata", {}),
+            "metrics": {
+                name: metrics[name] for name in PERF_BLOCK_METRICS if metrics.get(name) is not None
+            },
+        }
+    return {
+        "global_metrics": {
+            name: global_metrics[name]
+            for name in PERF_GLOBAL_METRICS
+            if global_metrics.get(name) is not None
+        },
+        "recent_nonempty_block_count": len(recent_blocks),
+        "latest_nonempty_block": latest,
+    }
+
+
+def summarize_block_perf(height: int, blocks: list[dict]) -> dict:
+    return {
+        "height": height,
+        "median_tx_count": _median([float(block["tx_count"]) for block in blocks]),
+        "median_duration_ms": _median([float(block["duration_ms"]) for block in blocks]),
+        "median_metrics_ms": {
+            name: _median(
+                [
+                    float(total)
+                    for block in blocks
+                    for metric in [block.get("metrics", {}).get(name)]
+                    if metric is not None and (total := metric.get("total_ms")) is not None
+                ]
+            )
+            for name in PERF_BLOCK_METRICS
+        },
+    }
+
+
+def summarize_global_perf(nodes: dict[str, dict]) -> dict:
+    aggregate = {}
+    for name in PERF_GLOBAL_METRICS:
+        samples = []
+        for node in nodes.values():
+            if (avg := node["global_metrics"].get(name, {}).get("avg_ms")) is not None:
+                samples.append(float(avg))
+        if samples:
+            aggregate[name] = {
+                "node_count": len(samples),
+                "median_avg_ms": _median(samples),
+                "max_avg_ms": round(max(samples), 3),
+                "min_avg_ms": round(min(samples), 3),
+            }
+    return aggregate
+
+
 def summarize_perf_payloads(
     node_payloads: dict[str, dict[str, Any]],
     *,
     recent_block_limit: int = 8,
 ) -> dict[str, Any]:
-    if not node_payloads:
-        return {"nodes": {}, "aggregate_global_metrics": {}, "aggregate_recent_blocks": []}
-
     nodes: dict[str, Any] = {}
-    aggregate_global: dict[str, Any] = {}
-    reference_payload = next(iter(node_payloads.values()))
-    reference_blocks = [
-        block
-        for block in reference_payload.get("recent_blocks", [])
-        if int(block.get("tx_count", 0)) > 0
-    ]
-    if recent_block_limit > 0:
-        reference_blocks = reference_blocks[-recent_block_limit:]
-
+    blocks_by_height: dict[int, list[dict]] = {}
     for node_name, payload in sorted(node_payloads.items()):
-        global_metrics = payload.get("global_metrics", {})
         recent_blocks = [
             block for block in payload.get("recent_blocks", []) if int(block.get("tx_count", 0)) > 0
         ]
         if recent_block_limit > 0:
             recent_blocks = recent_blocks[-recent_block_limit:]
-        nodes[node_name] = {
-            "global_metrics": {
-                metric_name: global_metrics.get(metric_name)
-                for metric_name in PERF_GLOBAL_METRICS
-                if global_metrics.get(metric_name) is not None
-            },
-            "recent_nonempty_block_count": len(recent_blocks),
-            "latest_nonempty_block": (
-                {
-                    "height": recent_blocks[-1]["height"],
-                    "tx_count": recent_blocks[-1]["tx_count"],
-                    "duration_ms": recent_blocks[-1]["duration_ms"],
-                    "metadata": recent_blocks[-1].get("metadata", {}),
-                    "metrics": {
-                        metric_name: recent_blocks[-1].get("metrics", {}).get(metric_name)
-                        for metric_name in PERF_BLOCK_METRICS
-                        if recent_blocks[-1].get("metrics", {}).get(metric_name) is not None
-                    },
-                }
-                if recent_blocks
-                else None
-            ),
-        }
+        nodes[node_name] = summarize_node_perf(payload, recent_blocks)
+        for block in recent_blocks:
+            blocks_by_height.setdefault(int(block["height"]), []).append(block)
 
-    for metric_name in PERF_GLOBAL_METRICS:
-        samples = []
-        for payload in node_payloads.values():
-            stat = payload.get("global_metrics", {}).get(metric_name)
-            if not stat or stat.get("avg_ms") is None:
-                continue
-            samples.append(float(stat["avg_ms"]))
-        if not samples:
-            continue
-        aggregate_global[metric_name] = {
-            "node_count": len(samples),
-            "median_avg_ms": _median(samples),
-            "max_avg_ms": round(max(samples), 3),
-            "min_avg_ms": round(min(samples), 3),
-        }
-
-    aggregate_recent_blocks = []
-    for reference_block in reference_blocks:
-        height = int(reference_block["height"])
-        aggregate_recent_blocks.append(
-            {
-                "height": height,
-                "median_tx_count": _median(
-                    [
-                        float(block["tx_count"])
-                        for payload in node_payloads.values()
-                        for block in payload.get("recent_blocks", [])
-                        if int(block.get("height", -1)) == height
-                    ]
-                ),
-                "median_duration_ms": _median(
-                    [
-                        float(block["duration_ms"])
-                        for payload in node_payloads.values()
-                        for block in payload.get("recent_blocks", [])
-                        if int(block.get("height", -1)) == height
-                    ]
-                ),
-                "median_metrics_ms": {
-                    metric_name: _median(
-                        [
-                            float(metric["total_ms"])
-                            for payload in node_payloads.values()
-                            for block in payload.get("recent_blocks", [])
-                            if int(block.get("height", -1)) == height
-                            for metric in [block.get("metrics", {}).get(metric_name)]
-                            if metric is not None and metric.get("total_ms") is not None
-                        ]
-                    )
-                    for metric_name in PERF_BLOCK_METRICS
-                },
-            }
-        )
-
+    heights = sorted(blocks_by_height)
+    if recent_block_limit > 0:
+        heights = heights[-recent_block_limit:]
     return {
         "nodes": nodes,
-        "aggregate_global_metrics": aggregate_global,
-        "aggregate_recent_blocks": aggregate_recent_blocks,
+        "aggregate_global_metrics": summarize_global_perf(nodes),
+        "aggregate_recent_blocks": [
+            summarize_block_perf(height, blocks_by_height[height]) for height in heights
+        ],
     }
 
 

@@ -46,6 +46,16 @@ def test_regression_gate_accepts_boundary_and_rejects_drop():
     assert result["comparisons"][0]["change_percent"] == -21
 
 
+def test_decimal_regression_boundary_uses_unrounded_change():
+    reference = report()
+    accepted = compare_baseline(report((82, 82, 82)), reference, 18)
+    assert accepted["ok"]
+
+    rejected = compare_baseline(report((81.9999, 81.9999, 81.9999)), reference, 18)
+    assert not rejected["ok"]
+    assert rejected["comparisons"][0]["change_percent"] == -18
+
+
 @pytest.mark.parametrize("change", ["configuration", "missing", "few", "failed", "schema"])
 def test_invalid_comparisons_fail_closed(change):
     candidate, baseline = report(), report()
