@@ -179,17 +179,21 @@ def export_run(
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(sanitize(value, secrets), indent=2) + "\n")
         summaries.append({key: value[key] for key in ("name", "ok", "status") if key in value})
-    summary = {"run_id": run.name, "kind": kind, "stages": summaries}
+    export_run_summary(run, destination, kind, summaries)
+    return summaries
+
+
+def export_run_summary(run: Path, destination: Path, kind: str, stages: list[dict]) -> None:
+    summary = {"run_id": run.name, "kind": kind, "stages": stages}
     source_summary = run / "summary.json"
     if source_summary.exists() or source_summary.is_symlink():
         ok = read_json(source_summary).get("ok")
         if isinstance(ok, bool):
             summary["ok"] = ok
-    if summaries or "ok" in summary:
+    if stages or "ok" in summary:
         output = destination / run.name / "summary.json"
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(summary, indent=2) + "\n")
-    return summaries
 
 
 def file_manifest(destination: Path, secrets: set[str]) -> list[dict]:
