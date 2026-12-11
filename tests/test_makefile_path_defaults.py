@@ -21,7 +21,9 @@ def dry_run(target, **environment):
 
 
 def test_wipe_bds_with_empty_data_dir_targets_the_stack_default_not_root():
-    assert dry_run("wipe-bds", XIAN_BDS_DATA_DIR="").strip() == (f'rm -rf "{ROOT / ".bds.db"}"/*')
+    assert dry_run("cometbft-wipe-bds", XIAN_BDS_DATA_DIR="").strip() == (
+        f'rm -rf "{ROOT / ".bds.db"}"/*'
+    )
 
 
 @pytest.mark.parametrize(
