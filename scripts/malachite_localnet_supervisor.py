@@ -84,12 +84,15 @@ class Supervisor:
         self.start_apps()
         while not self.stopping:
             self.start_listening_nodes()
-            if len(self.nodes) == len(self.apps) and all(
-                node.poll() is not None for node in self.nodes.values()
-            ):
-                raise RuntimeError("all Malachite processes exited")
+            self.check_children()
             if shutdown_requested(control):
                 self.stopping = True
+
+    def check_children(self) -> None:
+        for role, processes in (("application", self.apps), ("consensus", self.nodes)):
+            for node, process in processes.items():
+                if (status := process.poll()) is not None:
+                    raise RuntimeError(f"{node.name} {role} exited with status {status}")
 
     def cleanup(self) -> None:
         stop_processes(self.nodes.values())

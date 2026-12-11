@@ -124,13 +124,20 @@ def network(tmp_path):
         tmp_path,
         "xian-abci",
         """
+        import os
         import socket
         import sys
+        import time
+        from pathlib import Path
 
         with socket.socket(socket.AF_UNIX) as server:
             server.bind(sys.argv[sys.argv.index("--socket") + 1])
             server.listen()
             print("application ready", flush=True)
+            if marker := os.getenv("FAKE_XIAN_APP_EXIT_FILE"):
+                while not Path(marker).exists():
+                    time.sleep(0.01)
+                sys.exit(9)
             server.accept()
         """,
     )
@@ -209,6 +216,22 @@ def test_backend_start_requires_native_readiness_even_at_a_committed_height(netw
         assert payload("status", home)["running"] is False
     finally:
         backend("stop", home, check=False)
+
+
+def test_backend_shuts_down_the_group_when_the_application_exits(network, monkeypatch):
+    home, _, binaries = network
+    marker = home / "exit-app"
+    monkeypatch.setenv("FAKE_XIAN_APP_EXIT_FILE", str(marker))
+    try:
+        assert payload("start", home, *binaries, "--timeout-seconds", "2")["ready"]
+        marker.touch()
+        deadline = time.monotonic() + 2
+        while payload("status", home)["running"] and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert payload("status", home)["running"] is False
+        assert "node-0 application exited with status 9" in payload("logs", home)["supervisor"]
+    finally:
+        payload("stop", home)
 
 
 def test_backend_json_request_returns_the_same_status(network):

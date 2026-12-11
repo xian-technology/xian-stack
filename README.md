@@ -26,6 +26,8 @@ loopback, starting at port 37000 with three ports per validator. Use
 `XIAN_MALACHITE_LOCALNET_HOME` and `LOCALNET_PORT_OFFSET` to run a separate
 chain without touching an existing home. `LOCALNET_GENESIS_PROFILE=strict`
 uses hybrid accounts. `matrict` also enables the private payment pool.
+If an application or consensus process exits, the supervisor stops the group
+and records which process exited. `make localnet-logs` includes this report.
 
 Run `make localnet-build` to prepare the host binary and application, then use
 `make node-init`, `make node-start`, `make node-status`, and `make node-stop`
