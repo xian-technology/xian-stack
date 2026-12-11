@@ -19,6 +19,53 @@ def load_tps_bench_module(module_name: str):
     return module
 
 
+def test_recent_block_summary_uses_latest_nonempty_heights_across_nodes():
+    module = load_tps_bench_module("recent_blocks_test")
+
+    def block(height, duration, tx_count=2):
+        return {
+            "height": height,
+            "tx_count": tx_count,
+            "duration_ms": duration,
+            "metrics": {"finalize_execute": {"total_ms": duration / 2}},
+        }
+
+    lagging = {
+        "recent_blocks": [block(10, 4), block(11, 6)],
+        "global_metrics": {"finalize_block": {"avg_ms": 4}},
+    }
+    caught_up = {
+        "recent_blocks": [block(11, 10), block(12, 12), block(13, 14, tx_count=0)],
+        "global_metrics": {"finalize_block": {"avg_ms": 12}},
+    }
+
+    summary = module.summarize_perf_payloads(
+        {"lagging": lagging, "caught-up": caught_up}, recent_block_limit=2
+    )
+    blocks = summary["aggregate_recent_blocks"]
+    assert [item["height"] for item in blocks] == [11, 12]
+    assert [item["median_duration_ms"] for item in blocks] == [8, 12]
+    assert blocks[0]["median_metrics_ms"]["finalize_execute"] == 4
+    assert summary["aggregate_global_metrics"]["finalize_block"] == {
+        "node_count": 2,
+        "median_avg_ms": 8,
+        "min_avg_ms": 4,
+        "max_avg_ms": 12,
+    }
+    assert summary["nodes"]["lagging"]["latest_nonempty_block"]["height"] == 11
+    assert summary["nodes"]["caught-up"]["latest_nonempty_block"]["height"] == 12
+
+    reversed_summary = module.summarize_perf_payloads(
+        {"caught-up": caught_up, "lagging": lagging}, recent_block_limit=2
+    )
+    assert reversed_summary == summary
+
+    all_blocks = module.summarize_perf_payloads(
+        {"lagging": lagging, "caught-up": caught_up}, recent_block_limit=0
+    )
+    assert [item["height"] for item in all_blocks["aggregate_recent_blocks"]] == [10, 11, 12]
+
+
 def test_run_workload_uses_xian_stack_python_env(monkeypatch) -> None:
     monkeypatch.setenv("XIAN_STACK_PYTHON", "3.14.5")
     localnet_tps_bench = load_tps_bench_module("localnet_tps_bench_env_test")

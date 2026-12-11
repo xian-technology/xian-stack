@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import statistics
+from fractions import Fraction
 
 
 def summarize_samples(runs: list[dict]) -> dict[str, dict]:
@@ -48,13 +49,15 @@ def compare_measurement(key: str, current: dict, reference: dict, tolerance: flo
             raise ValueError("baseline comparison requires at least three measured repeats")
         if not math.isfinite(sample["median_tps"]) or sample["median_tps"] <= 0:
             raise ValueError("baseline comparison requires finite positive medians")
-    ratio = current["median_tps"] / reference["median_tps"]
+    candidate_tps = Fraction(str(current["median_tps"]))
+    baseline_tps = Fraction(str(reference["median_tps"]))
+    change_percent = (candidate_tps - baseline_tps) * 100 / baseline_tps
     return {
         "measurement": key,
         "baseline_tps": reference["median_tps"],
         "candidate_tps": current["median_tps"],
-        "change_percent": round((ratio - 1) * 100, 3),
-        "ok": ratio >= 1 - tolerance / 100,
+        "change_percent": float(round(change_percent, 3)),
+        "ok": change_percent >= -Fraction(str(tolerance)),
     }
 
 
