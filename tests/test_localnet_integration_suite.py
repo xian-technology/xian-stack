@@ -62,6 +62,26 @@ def test_malachite_full_inventory_accounts_for_every_legacy_phase():
     assert all(item.get("reason") for item in coverage.values() if item["kind"] == "optional")
 
 
+@pytest.mark.parametrize("failure", ["stabilization", "cleanup"])
+def test_native_summary_marks_failures_outside_a_phase(tmp_path, monkeypatch, failure):
+    monkeypatch.setattr(e2e, "OUTPUT_ROOT", tmp_path)
+    runner = e2e.MalachiteE2ERunner(e2e.build_parser().parse_args([]))
+
+    async def fail_outside_phase(self):
+        if failure == "stabilization":
+            raise e2e.E2EError(failure)
+        (self.output_dir / "summary.json").write_text(json.dumps({"ok": True}))
+        self.native = SimpleNamespace(close=AsyncMock(side_effect=e2e.E2EError(failure)))
+        return 0
+
+    monkeypatch.setattr(e2e.E2ERunner, "run", fail_outside_phase)
+    with pytest.raises(e2e.E2EError, match=failure):
+        asyncio.run(runner.run())
+    summary = json.loads((runner.output_dir / "summary.json").read_text())
+    assert summary["ok"] is False
+    assert summary["engine"] == "malachite"
+
+
 def test_focused_suite_rejects_disabled_intentkit_before_bootstrap(tmp_path, monkeypatch):
     monkeypatch.setattr(e2e, "OUTPUT_ROOT", tmp_path)
     args = e2e.build_parser().parse_args(["--suite", "intentkit-x402"])

@@ -105,20 +105,26 @@ class MalachiteE2EMixin:
         self.database = None
         self.network_path = self.output_dir / "network.json"
         self.output_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="xian-mal-e2e-", dir="/tmp") as directory:
-            self.socket_home = Path(directory)
-            try:
-                return await super().run()
-            except Exception:
-                write_json(self.output_dir / "summary.json", await self.finalize_summary())
-                raise
-            finally:
+        try:
+            with tempfile.TemporaryDirectory(prefix="xian-mal-e2e-", dir="/tmp") as directory:
+                self.socket_home = Path(directory)
                 try:
-                    if self.native is not None:
-                        await self.native.close()
+                    return await super().run()
                 finally:
-                    if self.database is not None:
-                        await self.database.close()
+                    await self._close_runtime()
+        except Exception:
+            summary = await self.finalize_summary()
+            summary["ok"] = False
+            write_json(self.output_dir / "summary.json", summary, overwrite=True)
+            raise
+
+    async def _close_runtime(self):
+        try:
+            if self.native is not None:
+                await self.native.close()
+        finally:
+            if self.database is not None:
+                await self.database.close()
 
     async def finalize_summary(self):
         return {
