@@ -90,21 +90,15 @@ jobs:
           repository: xian-technology/xian-dex-automation
           path: xian-dex-automation
 
-      - name: Use matching dependency branches when available
-        if: (github.head_ref || github.ref_name) != github.event.repository.default_branch && github.ref_type != 'tag'
-        shell: bash
-        run: |
-          set -euo pipefail
-          BRANCH="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
-          repos=(xian-abci xian-contracting xian-py xian-configs xian-cli
-            xian-mcp-server xian-tg-bot xian-docs-web xian-technology-web xian-dex-automation)
-          for repo in "${repos[@]}"; do
-            REMOTE="https://github.com/xian-technology/${repo}"
-            if git ls-remote --exit-code --heads "$REMOTE" "$BRANCH" >/dev/null 2>&1; then
-              git -C "$repo" fetch --depth=1 origin "$BRANCH"
-              git -C "$repo" checkout -B "$BRANCH" FETCH_HEAD
-            fi
-          done
+      - name: Check out pinned workspace reporting tools
+        uses: actions/checkout@v7
+        with:
+          repository: xian-technology/xian-meta
+          ref: a438f3381624c5c5f227164f5f50a6cee6b8f7f2
+          path: xian-meta
+
+      - name: Report resolved sibling revisions
+        run: python3 xian-meta/scripts/report_workspace_shas.py --workspace-root .
 
       - name: Restore pinned Rust wheel inputs
         working-directory: xian-stack
@@ -227,19 +221,15 @@ jobs:
           repository: xian-technology/xian-cli
           path: xian-cli
 
-      - name: Use matching dependency branches when available
-        if: (github.head_ref || github.ref_name) != github.event.repository.default_branch && github.ref_type != 'tag'
-        shell: bash
-        run: |
-          set -euo pipefail
-          BRANCH="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
-          for repo in xian-abci xian-contracting xian-py xian-configs xian-cli; do
-            REMOTE="https://github.com/xian-technology/${repo}"
-            if git ls-remote --exit-code --heads "$REMOTE" "$BRANCH" >/dev/null 2>&1; then
-              git -C "$repo" fetch --depth=1 origin "$BRANCH"
-              git -C "$repo" checkout -B "$BRANCH" FETCH_HEAD
-            fi
-          done
+      - name: Check out pinned workspace reporting tools
+        uses: actions/checkout@v7
+        with:
+          repository: xian-technology/xian-meta
+          ref: a438f3381624c5c5f227164f5f50a6cee6b8f7f2
+          path: xian-meta
+
+      - name: Report resolved sibling revisions
+        run: python3 xian-meta/scripts/report_workspace_shas.py --workspace-root .
 
       - name: Set up Python 3.14
         uses: actions/setup-python@v6

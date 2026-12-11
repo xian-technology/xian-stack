@@ -201,18 +201,19 @@ Their workflows:
 
 ## Stack Image Releases
 
-`xian-stack` publishes release images to GHCR from a committed release manifest in `release-manifest.json`.
+`xian-stack` publishes the native Malachite node image to GHCR from the
+committed schema 2 recipe in `release-manifest.json`.
 
 The manifest pins:
 
-- exact Git refs for `xian-abci`, `xian-configs`, `xian-contracting`, and `xian-py`
-- digest-pinned Python, Go, Rust, and uv images
+- exact Git refs for `xian-abci`, `xian-configs`, `xian-contracting`, `xian-py`,
+  and the `xian-js` wallet used in the network gate
+- digest-pinned Python, Rust, and uv images
 - a Debian snapshot timestamp for all release-image `apt-get update` calls
 - a fixed `SOURCE_DATE_EPOCH` for deterministic wheel archives and image layers
 - pinned Python build-tool versions for `pip`, `packaging`, `wheel`, and `maturin`
-- the upstream CometBFT version, commit, archive URL and archive SHA256
-- the s6-overlay version plus architecture-specific archive SHA256 values
-- the output image names
+- the Malachite node version and the SHA-256 of its `Cargo.lock`
+- the integrated image name
 
 The Python runtime dependency set for the node image is exported from
 `xian-stack/uv.lock`, the shared resolution for ABCI, the VM and the signing SDK, into `docker/python-runtime-requirements.txt`. Regenerate
@@ -230,16 +231,10 @@ decisions from PyPI.
 The image workflow:
 
 1. validates the manifest
-2. runs the cross-repo release safety gate:
-   - `xian-contracting/scripts/validate-release.sh`
-   - `xian-abci/scripts/validate-release.sh`
-   - `xian-stack/scripts/validate-stack.sh`
-   - `make localnet-e2e LOCALNET_E2E_SUITE=full`
-   - `make localnet-node-report`
-   - `make localnet-protocol-safety`
+2. validates the pinned Malachite executable with the native Rust suite,
+   relay and signer-recovery tests, and `make localnet-e2e LOCALNET_E2E_SUITE=full`
 3. checks out the exact pinned component refs
-4. builds and publishes `ghcr.io/<owner>/xian-node` (releases up to v0.3.8
-   also published `xian-node-split` for the removed split topology)
+4. builds and publishes `ghcr.io/<owner>/xian-node-malachite`
 5. signs the published images by digest through Sigstore keyless signing
 6. attaches signed release assets to the GitHub Release:
    - `release-manifest.json`
@@ -344,19 +339,18 @@ The reproducibility audit is a hard GitHub release gate. Images are built and
 published before the audit because the verifier compares against the published
 platform digests, but the GitHub release is blocked unless the rebuild passes.
 Keep `release-manifest.json` current before tagging: base images, the uv helper
-image, the Debian snapshot timestamp, Python packaging tool versions, CometBFT
-source metadata, and s6-overlay archive checksums are release inputs.
+image, the Debian snapshot timestamp, Python packaging tool versions, and the
+native node version and dependency lock are release inputs.
 Rust wheel transitive dependencies are release inputs too. Release jobs restore
 the reviewed Cargo locks from `release/rust-inputs/<contracting-ref>/` before
 safety, publication and verification. A new contracting source pin needs a new
 reviewed lock set; the preparation helper refuses unknown or mismatched inputs.
 See `release/rust-inputs/README.md` for preparation and provenance.
 
-Canonical network manifests in `xian-configs/networks/*/manifest.json` can then
-pin those published images by digest, and `xian-cli network join` will carry
-those pinned image references into generated node profiles by default. Operators
-can still override that posture and fall back to local `xian-stack` builds for
-development or custom testing.
+An approved network manifest can pin the published image digest and the
+reviewed native release recipe. Provision those pins in the deployment
+inventory before using the fresh-chain procedure. Historical diagnostics still
+accept an explicit immutable CometBFT release tag and source run.
 
 Use normal tags such as `v0.1.0` for stable image releases and prerelease tags
 such as `v0.1.0-alpha.1` while the node image line is still maturing. Tags that

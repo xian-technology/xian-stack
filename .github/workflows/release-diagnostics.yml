@@ -6,12 +6,10 @@ on:
       release_tag:
         description: Immutable published stack tag
         required: true
-        default: v0.3.8
         type: string
       source_run_id:
         description: Original release run containing release-assets
         required: true
-        default: '44711736245'
         type: string
       finalize_release:
         description: Verify all published image variants and finish the GitHub release
@@ -106,7 +104,7 @@ jobs:
           source = Path('xian-stack/release-manifest.malachite.json')
           if not source.is_file():
               source = Path('xian-stack/release-manifest.json')
-          assert read('release-assets/release-manifest.json') == read(source)
+          assert Path('release-assets/release-manifest.json').read_bytes() == source.read_bytes(), 'release recipe bytes differ'
           release = read('release-assets/image-release.json')
           assert release['version'] == os.environ['RELEASE_TAG'][1:], 'version mismatch'
           for image in release['images'].values():

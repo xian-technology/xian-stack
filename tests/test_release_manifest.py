@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
+import textwrap
 import unittest
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1] / "scripts"))
 
@@ -17,6 +21,37 @@ from release_manifest import (
 )
 
 ROOT = Path(__file__).absolute().parents[1]
+
+
+@pytest.mark.parametrize("asset_matches", [True, False])
+def test_release_diagnostics_verifies_the_exact_recorded_recipe(tmp_path, asset_matches):
+    workflow = (ROOT / ".github/workflows/release-diagnostics.yml").read_text()
+    check = workflow.split("- name: Check metadata against the immutable source\n", 1)[1]
+    script = textwrap.dedent(check.split("python - <<'PY'\n", 1)[1].split("\n          PY", 1)[0])
+    source = tmp_path / "xian-stack"
+    release = tmp_path / "release-assets"
+    source.mkdir()
+    release.mkdir()
+    recipe = '{"schema_version": 2}\n'
+    (source / "release-manifest.json").write_text(recipe)
+    (release / "release-manifest.json").write_text(recipe if asset_matches else recipe.strip())
+    (release / "image-release.json").write_text(
+        '{"version":"1.0.0","images":{"native":{"labels":["org.opencontainers.image.revision=source"]}}}'
+    )
+    result = subprocess.run(
+        [sys.executable, "-"],
+        cwd=tmp_path,
+        input=script,
+        env={"RELEASE_TAG": "v1.0.0", "SOURCE_SHA": "source"},
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if asset_matches:
+        assert result.returncode == 0, result.stderr
+    else:
+        assert result.returncode == 1
+        assert "release recipe bytes" in result.stderr
 
 
 class ReleaseManifestTests(unittest.TestCase):

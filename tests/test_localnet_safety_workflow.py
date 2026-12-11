@@ -55,6 +55,10 @@ def test_native_ci_restores_pinned_ignored_rust_wheel_inputs():
     validate = (ROOT / ".github/workflows/validate.yml").read_text()
     assert job(validate, "validate").index(restore) < job(validate, "validate").index("cargo audit")
     assert job(validate, "smoke").index(restore) < job(validate, "smoke").index("make smoke")
+    for name in ("validate", "smoke"):
+        steps = job(validate, name)
+        assert "checkout -B" not in steps
+        assert "report_workspace_shas.py --workspace-root ." in steps
 
 
 def test_network_workflows_never_upload_raw_runtime_or_stage_directories():
