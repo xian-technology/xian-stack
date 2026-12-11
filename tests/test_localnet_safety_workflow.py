@@ -53,10 +53,10 @@ def test_native_ci_restores_pinned_ignored_rust_wheel_inputs():
     assert '--manifest "$STACK_RELEASE_MANIFEST"' in action[action.index(restore) :]
 
     validate = (ROOT / ".github/workflows/validate.yml").read_text()
-    assert job(validate, "validate").index(restore) < job(validate, "validate").index("cargo audit")
-    assert job(validate, "smoke").index(restore) < job(validate, "smoke").index("make smoke")
-    for name in ("validate", "smoke"):
+    checkout = "uses: ./xian-stack/.github/actions/checkout-localnet"
+    for name, run in (("validate", "cargo audit"), ("smoke", "make smoke")):
         steps = job(validate, name)
+        assert steps.index(checkout) < steps.index(run)
         assert "checkout -B" not in steps
         assert "report_workspace_shas.py --workspace-root ." in steps
 

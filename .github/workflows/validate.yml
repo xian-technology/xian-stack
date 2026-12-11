@@ -19,44 +19,10 @@ jobs:
         with:
           path: xian-stack
 
-      - name: Read the pinned release inputs
-        id: release-inputs
-        working-directory: xian-stack
-        run: python3 scripts/release_manifest.py github-output --github-output "$GITHUB_OUTPUT"
-
-      - name: Check out xian-abci
-        uses: actions/checkout@v7
+      - name: Check out pinned native and product dependencies
+        uses: ./xian-stack/.github/actions/checkout-localnet
         with:
-          repository: xian-technology/xian-abci
-          ref: ${{ steps.release-inputs.outputs.xian_abci_ref }}
-          path: xian-abci
-
-      - name: Check out xian-contracting
-        uses: actions/checkout@v7
-        with:
-          repository: xian-technology/xian-contracting
-          ref: ${{ steps.release-inputs.outputs.xian_contracting_ref }}
-          path: xian-contracting
-
-      - name: Check out xian-py
-        uses: actions/checkout@v7
-        with:
-          repository: xian-technology/xian-py
-          ref: ${{ steps.release-inputs.outputs.xian_py_ref }}
-          path: xian-py
-
-      - name: Check out xian-configs
-        uses: actions/checkout@v7
-        with:
-          repository: xian-technology/xian-configs
-          ref: ${{ steps.release-inputs.outputs.xian_configs_ref }}
-          path: xian-configs
-
-      - name: Check out xian-cli
-        uses: actions/checkout@v7
-        with:
-          repository: xian-technology/xian-cli
-          path: xian-cli
+          products: 'true'
 
       # Query documents are validated against the real generated v5 schema.
       - name: Check out xian-mcp-server
@@ -83,13 +49,6 @@ jobs:
           repository: xian-technology/xian-technology-web
           path: xian-technology-web
 
-      # The DEX automation backend tests run against the sibling repo.
-      - name: Check out xian-dex-automation
-        uses: actions/checkout@v7
-        with:
-          repository: xian-technology/xian-dex-automation
-          path: xian-dex-automation
-
       - name: Check out pinned workspace reporting tools
         uses: actions/checkout@v7
         with:
@@ -99,10 +58,6 @@ jobs:
 
       - name: Report resolved sibling revisions
         run: python3 xian-meta/scripts/report_workspace_shas.py --workspace-root .
-
-      - name: Restore pinned Rust wheel inputs
-        working-directory: xian-stack
-        run: python3 scripts/release_rust_inputs.py --manifest release-manifest.json --contracting-root ../xian-contracting
 
       - name: Audit Rust wheel dependency locks
         run: |
@@ -148,11 +103,6 @@ jobs:
         working-directory: xian-stack
         run: uv run --locked pytest -q
 
-      - name: Set up Node.js for the PostGraphile audit
-        uses: actions/setup-node@v6
-        with:
-          node-version: "24"
-
       - name: Audit PostGraphile npm dependencies
         working-directory: xian-stack/docker/postgraphile
         run: |
@@ -182,44 +132,8 @@ jobs:
         with:
           path: xian-stack
 
-      - name: Read the pinned release inputs
-        id: release-inputs
-        working-directory: xian-stack
-        run: python3 scripts/release_manifest.py github-output --github-output "$GITHUB_OUTPUT"
-
-      - name: Check out xian-abci
-        uses: actions/checkout@v7
-        with:
-          repository: xian-technology/xian-abci
-          ref: ${{ steps.release-inputs.outputs.xian_abci_ref }}
-          path: xian-abci
-
-      - name: Check out xian-contracting
-        uses: actions/checkout@v7
-        with:
-          repository: xian-technology/xian-contracting
-          ref: ${{ steps.release-inputs.outputs.xian_contracting_ref }}
-          path: xian-contracting
-
-      - name: Check out xian-py
-        uses: actions/checkout@v7
-        with:
-          repository: xian-technology/xian-py
-          ref: ${{ steps.release-inputs.outputs.xian_py_ref }}
-          path: xian-py
-
-      - name: Check out xian-configs
-        uses: actions/checkout@v7
-        with:
-          repository: xian-technology/xian-configs
-          ref: ${{ steps.release-inputs.outputs.xian_configs_ref }}
-          path: xian-configs
-
-      - name: Check out xian-cli
-        uses: actions/checkout@v7
-        with:
-          repository: xian-technology/xian-cli
-          path: xian-cli
+      - name: Check out pinned native and product dependencies
+        uses: ./xian-stack/.github/actions/checkout-localnet
 
       - name: Check out pinned workspace reporting tools
         uses: actions/checkout@v7
@@ -238,10 +152,6 @@ jobs:
 
       - name: Install uv
         run: python -m pip install uv
-
-      - name: Restore pinned Rust wheel inputs
-        working-directory: xian-stack
-        run: python3 scripts/release_rust_inputs.py --manifest release-manifest.json --contracting-root ../xian-contracting
 
       - name: Run stack smoke test
         working-directory: xian-stack
