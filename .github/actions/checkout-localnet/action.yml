@@ -31,6 +31,12 @@ runs:
         repository: ${{ steps.manifest.outputs.xian_contracting_repository }}
         ref: ${{ steps.manifest.outputs.xian_contracting_ref }}
         path: xian-contracting
+    - name: Restore pinned Rust wheel inputs
+      shell: bash
+      working-directory: xian-stack
+      env:
+        STACK_RELEASE_MANIFEST: ${{ inputs.manifest }}
+      run: python3 scripts/release_rust_inputs.py --manifest "$STACK_RELEASE_MANIFEST" --contracting-root ../xian-contracting
     - name: Check out xian-py
       uses: actions/checkout@v7
       with:

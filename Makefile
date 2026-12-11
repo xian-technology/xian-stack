@@ -33,7 +33,7 @@ XIAN_APP_LOG_MAX_FILE_MB ?= 50
 XIAN_APP_LOG_MAX_TOTAL_MB ?= 250
 XIAN_BDS_ENABLED ?= 0
 # Host paths treat an empty value as unset, like stack-env.sh; an empty
-# XIAN_BDS_DATA_DIR would otherwise turn wipe-bds into `rm -rf /*`.
+# XIAN_BDS_DATA_DIR would otherwise turn cometbft-wipe-bds into `rm -rf /*`.
 XIAN_COMETBFT_HOME := $(or $(XIAN_COMETBFT_HOME),./.cometbft)
 XIAN_BLOCK_POLICY_MODE ?= periodic
 XIAN_BLOCK_POLICY_INTERVAL ?= 5s
@@ -380,23 +380,38 @@ LOCALNET_PROTOCOL_SAFETY_GENESIS_NETWORK ?= local
 
 .DEFAULT_GOAL := help
 
-.PHONY: help print-env validate release-safety smoke smoke-cli guard-stack-security prepare-dirs \
+.PHONY: help print-env validate release-safety smoke cometbft-smoke cometbft-smoke-cli guard-stack-security prepare-dirs \
 	dev-contracting-shell dev-contracting-up dev-contracting-build dev-contracting-down \
-	dev-abci-build dev-abci-up dev-abci-down dev-abci-shell \
-	cometbft-abci-build cometbft-abci-up cometbft-abci-down dev-base-abci-shell \
-	dashboard-build dashboard-up dashboard-down dashboard-bds-up dashboard-bds-down \
-	monitoring-up monitoring-down monitoring-bds-up monitoring-bds-down \
-	abci-bds-build abci-bds-up abci-bds-down dev-bds-abci-shell \
-	wipe-bds cometbft-node-wipe cometbft-node-wipe-all cometbft-node-reset \
+	cometbft-dev-abci-build cometbft-dev-abci-up cometbft-dev-abci-down cometbft-dev-abci-shell \
+	cometbft-abci-build cometbft-abci-up cometbft-abci-down cometbft-dev-base-abci-shell \
+	cometbft-dashboard-build cometbft-dashboard-up cometbft-dashboard-down cometbft-dashboard-bds-up cometbft-dashboard-bds-down \
+	cometbft-monitoring-up cometbft-monitoring-down cometbft-monitoring-bds-up cometbft-monitoring-bds-down \
+	cometbft-abci-bds-build cometbft-abci-bds-up cometbft-abci-bds-down cometbft-dev-bds-abci-shell \
+	cometbft-wipe-bds cometbft-node-wipe cometbft-node-wipe-all cometbft-node-reset \
 	cometbft-node-stop cometbft-node-start cometbft-node-start-bds cometbft-node-init cometbft-node-configure cometbft-node-id \
-	cometbft-node-status bds-postgres-up bds-snapshot-export bds-snapshot-import \
-	storage-report \
+	cometbft-node-status cometbft-bds-postgres-up cometbft-bds-snapshot-export cometbft-bds-snapshot-import \
+	cometbft-storage-report \
 	cometbft-localnet-init cometbft-localnet-build cometbft-localnet-up cometbft-localnet-down cometbft-localnet-status \
 	cometbft-localnet-workload cometbft-localnet-memwatch cometbft-localnet-leak-hunt localnet-e2e cometbft-localnet-node-report cometbft-localnet-vm-tps-bench cometbft-localnet-protocol-safety \
 	cometbft-localnet-clean cometbft-localnet-logs cometbft-localnet-shell
 
 help:
-	@printf '%s\n' 		'Native Malachite development and validation:' 		'  localnet-build       Build the native release executable and sync the application' 		'  localnet-init        Initialize a private, source-backed validator group' 		'  localnet-up          Start the validator group and wait for readiness' 		'  localnet-status      Print native validator and application status' 		'  localnet-logs        Print logs for LOCALNET_LOG_NODE (default: 0)' 		'  localnet-down        Stop the group and preserve its home' 		'  node-init/start/stop/status   Manage a separate single-validator development home' 		'  localnet-e2e        Run the disposable five-validator suite' 		'  abci-build          Build the local, unsigned Malachite node image' 		'  validate            Validate the release recipe and repository wiring' 		'  smoke               Exercise native transaction relay and restart' 		'  release-safety      Run the release qualification suite' 		'  print-env           Show workspace and historical Compose settings' 		'Historical CometBFT operations use explicit cometbft- targets.'
+	@printf '%s\n' \
+		'Native Malachite development and validation:' \
+		'  localnet-build       Build the native release executable and sync the application' \
+		'  localnet-init        Initialize a private, source-backed validator group' \
+		'  localnet-up          Start the validator group and wait for readiness' \
+		'  localnet-status      Print native validator and application status' \
+		'  localnet-logs        Print logs for LOCALNET_LOG_NODE (default: 0)' \
+		'  localnet-down        Stop the group and preserve its home' \
+		'  node-init/start/stop/status   Manage a separate single-validator development home' \
+		'  localnet-e2e        Run the disposable five-validator suite' \
+		'  abci-build          Build the local, unsigned Malachite node image' \
+		'  validate            Validate the release recipe and repository wiring' \
+		'  smoke               Exercise native transaction relay and restart' \
+		'  release-safety      Run the release qualification suite' \
+		'  print-env           Show workspace and historical Compose settings' \
+		'Historical CometBFT operations use explicit cometbft- targets.'
 
 print-env:
 	@printf "XIAN_CLI_DIR=%s\n" "$(XIAN_CLI_DIR)"
@@ -536,16 +551,16 @@ dev-contracting-down:
 
 
 # Dev-only ABCI commands
-dev-abci-build: prepare-dirs
+cometbft-dev-abci-build: prepare-dirs
 	$(ABCI_DEV_COMPOSE) build --no-cache
 
-dev-abci-up: prepare-dirs
+cometbft-dev-abci-up: prepare-dirs
 	$(ABCI_DEV_COMPOSE) up -d
 
-dev-abci-down:
+cometbft-dev-abci-down:
 	$(ABCI_DEV_COMPOSE) down
 
-dev-abci-shell: dev-abci-up
+cometbft-dev-abci-shell: cometbft-dev-abci-up
 	$(ABCI_DEV_COMPOSE) exec abci /bin/bash
 
 
@@ -560,61 +575,61 @@ cometbft-abci-up: prepare-dirs
 cometbft-abci-down:
 	$(ABCI_COMPOSE) down --remove-orphans
 
-dashboard-build dashboard-up dashboard-bds-up: XIAN_DASHBOARD_ENABLED := 1
+cometbft-dashboard-build cometbft-dashboard-up cometbft-dashboard-bds-up: XIAN_DASHBOARD_ENABLED := 1
 
-dashboard-build: prepare-dirs
+cometbft-dashboard-build: prepare-dirs
 	$(STACK_COMPOSE) --profile integrated --profile dashboard-integrated -f docker-compose-abci.yml build --no-cache dashboard
 
-dashboard-up: prepare-dirs
+cometbft-dashboard-up: prepare-dirs
 	$(call maybe_pull_integrated,$(STACK_COMPOSE) --profile integrated --profile dashboard-integrated -f docker-compose-abci.yml,abci dashboard)
 	$(STACK_COMPOSE) --profile integrated --profile dashboard-integrated -f docker-compose-abci.yml up -d $(DASHBOARD_UP_BUILD_FLAG) abci dashboard
 
-dashboard-down:
+cometbft-dashboard-down:
 	$(STACK_COMPOSE) --profile integrated --profile dashboard-integrated -f docker-compose-abci.yml rm -sf dashboard
 
-dashboard-bds-up: prepare-dirs
+cometbft-dashboard-bds-up: prepare-dirs
 	$(call maybe_pull_integrated,$(STACK_COMPOSE) --profile integrated --profile dashboard-integrated -f docker-compose-abci.yml -f docker-compose-abci-bds.yml,abci dashboard)
 	$(STACK_COMPOSE) --profile integrated --profile dashboard-integrated -f docker-compose-abci.yml -f docker-compose-abci-bds.yml up -d $(DASHBOARD_UP_BUILD_FLAG) abci postgres postgraphile dashboard
 
-dashboard-bds-down:
+cometbft-dashboard-bds-down:
 	$(STACK_COMPOSE) --profile integrated --profile dashboard-integrated -f docker-compose-abci.yml -f docker-compose-abci-bds.yml rm -sf dashboard
 
-monitoring-up: prepare-dirs
+cometbft-monitoring-up: prepare-dirs
 	$(call maybe_pull_integrated,XIAN_PROMETHEUS_CONFIG=./monitoring/prometheus/integrated.yml $(STACK_COMPOSE) --profile integrated --profile monitoring -f docker-compose-abci.yml -f docker-compose-monitoring.yml,abci)
 	XIAN_PROMETHEUS_CONFIG=./monitoring/prometheus/integrated.yml $(STACK_COMPOSE) --profile integrated --profile monitoring -f docker-compose-abci.yml -f docker-compose-monitoring.yml up -d $(NODE_UP_BUILD_FLAG) abci prometheus grafana node-exporter
 
-monitoring-down:
+cometbft-monitoring-down:
 	$(STACK_COMPOSE) --profile integrated --profile monitoring -f docker-compose-abci.yml -f docker-compose-monitoring.yml rm -sf prometheus grafana node-exporter
 
-monitoring-bds-up: prepare-dirs
+cometbft-monitoring-bds-up: prepare-dirs
 	$(call maybe_pull_integrated,XIAN_PROMETHEUS_CONFIG=./monitoring/prometheus/integrated.yml $(STACK_COMPOSE) --profile integrated --profile monitoring -f docker-compose-abci.yml -f docker-compose-abci-bds.yml -f docker-compose-monitoring.yml,abci)
 	XIAN_PROMETHEUS_CONFIG=./monitoring/prometheus/integrated.yml $(STACK_COMPOSE) --profile integrated --profile monitoring -f docker-compose-abci.yml -f docker-compose-abci-bds.yml -f docker-compose-monitoring.yml up -d $(NODE_UP_BUILD_FLAG) abci postgres postgraphile prometheus grafana node-exporter
 
-monitoring-bds-down:
+cometbft-monitoring-bds-down:
 	$(STACK_COMPOSE) --profile integrated --profile monitoring -f docker-compose-abci.yml -f docker-compose-abci-bds.yml -f docker-compose-monitoring.yml rm -sf prometheus grafana node-exporter
 
-dev-base-abci-shell:
+cometbft-dev-base-abci-shell:
 	$(ABCI_COMPOSE) run --rm --no-deps --entrypoint /bin/bash abci
 
 
 # ABCI BDS Commands
-abci-bds-build abci-bds-up dashboard-bds-up monitoring-bds-up bds-postgres-up bds-snapshot-export bds-snapshot-import cometbft-node-start-bds: XIAN_BDS_ENABLED=1
+cometbft-abci-bds-build cometbft-abci-bds-up cometbft-dashboard-bds-up cometbft-monitoring-bds-up cometbft-bds-postgres-up cometbft-bds-snapshot-export cometbft-bds-snapshot-import cometbft-node-start-bds: XIAN_BDS_ENABLED=1
 
-abci-bds-build: prepare-dirs
+cometbft-abci-bds-build: prepare-dirs
 	$(ABCI_BDS_COMPOSE) build --no-cache abci postgres postgraphile
 
-abci-bds-up: prepare-dirs
+cometbft-abci-bds-up: prepare-dirs
 	$(call maybe_pull_integrated,$(ABCI_BDS_COMPOSE),abci)
 	$(call maybe_build_postgraphile,$(ABCI_BDS_COMPOSE))
 	$(ABCI_BDS_COMPOSE) up -d $(NODE_UP_BUILD_FLAG)
 
-abci-bds-down:
+cometbft-abci-bds-down:
 	$(ABCI_BDS_COMPOSE) down --remove-orphans
 
-dev-bds-abci-shell:
+cometbft-dev-bds-abci-shell:
 	$(ABCI_BDS_COMPOSE) run --rm --no-deps --entrypoint /bin/bash abci
 
-wipe-bds:
+cometbft-wipe-bds:
 	rm -rf "$(XIAN_BDS_DATA_DIR)"/*
 
 
@@ -629,7 +644,7 @@ MALACHITE_BACKEND = python3 ./scripts/backend.py
 MALACHITE_REPO_ARGS = --abci-dir "$(XIAN_ABCI_DIR)" --configs-dir "$(XIAN_CONFIGS_DIR)"
 MALACHITE_NODE_BIN = $(abspath $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),$(XIAN_ABCI_DIR)/malachite-node/target))/release/xian-malachite
 
-.PHONY: abci-build abci-up abci-down node-init node-start node-status node-stop \
+.PHONY: abci-build node-init node-start node-status node-stop \
         localnet-init localnet-build localnet-up localnet-down localnet-status localnet-logs
 
 localnet-build:
@@ -672,9 +687,6 @@ abci-build:
 		--build-context "xian-contracting=$(XIAN_CONTRACTING_DIR)" --build-context "xian-py=$(XIAN_PY_DIR)" \
 		-t xian-node-malachite:local -f docker/xian-node.Dockerfile .
 
-abci-up: node-start
-abci-down: node-stop
-
 smoke: localnet-build
 	XIAN_MALACHITE_E2E_NODE_BIN="$(MALACHITE_NODE_BIN)" \
 		uv run --locked --group dev pytest -q tests/test_malachite_localnet.py::test_native_malachite_relay_and_restart
@@ -683,7 +695,7 @@ smoke: localnet-build
 cometbft-node-wipe:
 	$(ABCI_COMPOSE) run --rm --no-deps --entrypoint /bin/bash abci -lc "rm -rf /root/.cometbft/xian && cometbft unsafe-reset-all"
 
-cometbft-node-wipe-all: wipe-bds cometbft-node-wipe
+cometbft-node-wipe-all: cometbft-wipe-bds cometbft-node-wipe
 
 cometbft-node-reset: cometbft-node-wipe cometbft-node-init
 
@@ -711,20 +723,20 @@ cometbft-node-id:
 cometbft-node-status:
 	@./scripts/node-status.sh
 
-bds-postgres-up: prepare-dirs
+cometbft-bds-postgres-up: prepare-dirs
 	$(ABCI_BDS_COMPOSE) up -d postgres
 	@until $(ABCI_BDS_COMPOSE) exec -T postgres pg_isready -U xian -d xian >/dev/null 2>&1; do \
 		sleep 1; \
 	done
 
-bds-snapshot-export: bds-postgres-up
+cometbft-bds-snapshot-export: cometbft-bds-postgres-up
 	@case "$(abspath $(XIAN_BDS_SNAPSHOT_PATH))" in \
 		"$(abspath $(XIAN_COMETBFT_HOME))"/*) ;; \
 		*) echo "ERROR: XIAN_BDS_SNAPSHOT_PATH must live under XIAN_COMETBFT_HOME so the stack container can access it." >&2; exit 1 ;; \
 	esac
 	$(ABCI_BDS_COMPOSE) run --rm --no-deps --entrypoint /bin/bash abci -lc "xian-bds-snapshot export --output-path $(XIAN_BDS_SNAPSHOT_CONTAINER_PATH) $(if $(filter 1,$(XIAN_BDS_SNAPSHOT_FORCE)),--force,)"
 
-bds-snapshot-import: bds-postgres-up
+cometbft-bds-snapshot-import: cometbft-bds-postgres-up
 	@case "$(abspath $(XIAN_BDS_SNAPSHOT_PATH))" in \
 		"$(abspath $(XIAN_COMETBFT_HOME))"/*) ;; \
 		*) echo "ERROR: XIAN_BDS_SNAPSHOT_PATH must live under XIAN_COMETBFT_HOME so the stack container can access it." >&2; exit 1 ;; \
@@ -732,7 +744,7 @@ bds-snapshot-import: bds-postgres-up
 	@test -f "$(XIAN_BDS_SNAPSHOT_PATH)" || (echo "ERROR: BDS snapshot archive not found at $(XIAN_BDS_SNAPSHOT_PATH)" >&2; exit 1)
 	$(ABCI_BDS_COMPOSE) run --rm --no-deps --entrypoint /bin/bash abci -lc "xian-bds-snapshot import --input-path $(XIAN_BDS_SNAPSHOT_CONTAINER_PATH) $(if $(filter 1,$(XIAN_BDS_SNAPSHOT_CLEAR_SPOOL)),--clear-spool,)"
 
-storage-report:
+cometbft-storage-report:
 	@python3 ./scripts/storage-report.py
 
 

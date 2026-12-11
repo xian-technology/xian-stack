@@ -29,13 +29,15 @@ def test_failed_intentkit_compose_check_leaves_env_absent(tmp_path):
     deployment = intentkit / "deployment"
     deployment.mkdir(parents=True)
     (deployment / "docker-compose.yml").touch()
-    docker = tmp_path / "docker"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    docker = bin_dir / "docker"
     docker.write_text('#!/bin/bash\n[[ "$*" != *docker-compose-intentkit.yml* ]] || exit 23\n')
     docker.chmod(0o700)
 
     env = {
         **os.environ,
-        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "VALIDATION_ROOT": str(tmp_path),
         "XIAN_INTENTKIT_DIR": str(intentkit),
     }

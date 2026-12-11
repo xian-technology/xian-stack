@@ -27,14 +27,20 @@ loopback, starting at port 37000 with three ports per validator. Use
 chain without touching an existing home. `LOCALNET_GENESIS_PROFILE=strict`
 uses hybrid accounts. `matrict` also enables the private payment pool.
 
+Run `make localnet-build` to prepare the host binary and application, then use
 `make node-init`, `make node-start`, `make node-status`, and `make node-stop`
-manage a separate, one-validator development home under `.malachite-node/`.
+for a separate one-validator development home under `.malachite-node/`.
 The deployed runtime instead starts from a prepared, reviewed genesis and
 signed image. Follow [xian-deploy’s runtime guide](../xian-deploy/roles/xian_malachite/README.md).
 
 Build an unsigned development image with `make abci-build`. For a supported
 release, use the signed image from the tagged release and verify its digest
 against the exact `release-manifest.json` asset.
+
+For application BDS maintenance, pass the prepared application's home directly
+to the native tool, for example `xian-bds-snapshot --home /path/to/node/app export`.
+Use the certified recovery commands in the deployment guide for consensus
+history and signing state.
 
 ## Five-Validator Validation
 

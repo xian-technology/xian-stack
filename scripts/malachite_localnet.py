@@ -158,18 +158,22 @@ def node_status(node: Node, chain_id: str, running: bool) -> dict:
         if response.status != 200:
             return status
         result = json.loads(response.read(65536))["result"]
+        node_info = result["node_info"]
+        if (
+            node_info["network"] != chain_id
+            or node_info["id"] != node.peer_id
+            or not str(node_info["version"]).startswith("xian-malachite/")
+        ):
+            return status
         sync_info = result["sync_info"]
         height = int(sync_info["latest_block_height"])
-        if result["node_info"]["network"] == chain_id:
-            catching_up = sync_info.get("catching_up", False)
-            status.update(
-                height=height,
-                app_hash=sync_info.get("latest_app_hash"),
-                catching_up=catching_up,
-            )
-            if height > 0 and not catching_up:
-                connection.request("GET", "/ready")
-                status["ready"] = connection.getresponse().status == 200
+        catching_up = sync_info["catching_up"]
+        status.update(
+            height=height, app_hash=sync_info.get("latest_app_hash"), catching_up=catching_up
+        )
+        if height > 0 and catching_up is False:
+            connection.request("GET", "/ready")
+            status["ready"] = connection.getresponse().status == 200
     except (OSError, http.client.HTTPException, KeyError, TypeError, ValueError):
         pass
     finally:

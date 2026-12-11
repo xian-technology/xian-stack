@@ -829,10 +829,10 @@ def backend_start(
     rpc_timeout_seconds: float,
     rpc_url: str,
 ) -> dict:
-    container_target = "abci-bds-up" if bds_enabled else "abci-up"
+    container_target = "cometbft-abci-bds-up" if bds_enabled else "cometbft-abci-up"
     node_target = "node-start-bds" if bds_enabled else "node-start"
-    dashboard_target = "dashboard-bds-up" if bds_enabled else "dashboard-up"
-    monitoring_target = "monitoring-bds-up" if bds_enabled else "monitoring-up"
+    dashboard_target = "cometbft-dashboard-bds-up" if bds_enabled else "cometbft-dashboard-up"
+    monitoring_target = "cometbft-monitoring-bds-up" if bds_enabled else "cometbft-monitoring-up"
     env = runtime_env(
         node_image_mode=node_image_mode,
         node_integrated_image=node_integrated_image,
@@ -955,9 +955,11 @@ def backend_stop(
     dex_automation_port: int,
     dex_automation_config: str | None,
 ) -> dict:
-    container_target = "abci-bds-down" if bds_enabled else "abci-down"
-    dashboard_target = "dashboard-bds-down" if bds_enabled else "dashboard-down"
-    monitoring_target = "monitoring-bds-down" if bds_enabled else "monitoring-down"
+    container_target = "cometbft-abci-bds-down" if bds_enabled else "cometbft-abci-down"
+    dashboard_target = "cometbft-dashboard-bds-down" if bds_enabled else "cometbft-dashboard-down"
+    monitoring_target = (
+        "cometbft-monitoring-bds-down" if bds_enabled else "cometbft-monitoring-down"
+    )
     env = runtime_env(
         node_image_mode=node_image_mode,
         node_integrated_image=node_integrated_image,
@@ -1656,7 +1658,7 @@ def backend_make_result(target: str) -> dict:
 
 
 def backend_storage_report() -> dict:
-    result = run_make_target("storage-report", capture_output=True)
+    result = run_make_target("cometbft-storage-report", capture_output=True)
     payload = json.loads(result.stdout)
     payload["target"] = "storage-report"
     return payload
@@ -1675,7 +1677,7 @@ def backend_bds_snapshot_export(
         "XIAN_BDS_SNAPSHOT_FORCE": "1" if force else "0",
     }
     result = run_make_target(
-        "bds-snapshot-export",
+        "cometbft-bds-snapshot-export",
         capture_output=True,
         env=env,
     )
@@ -1706,7 +1708,7 @@ def backend_bds_snapshot_import(
         "XIAN_BDS_SNAPSHOT_CLEAR_SPOOL": "1" if clear_spool else "0",
     }
     result = run_make_target(
-        "bds-snapshot-import",
+        "cometbft-bds-snapshot-import",
         capture_output=True,
         env=env,
     )

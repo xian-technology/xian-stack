@@ -158,8 +158,15 @@ def network(tmp_path):
                     self.end_headers()
                     return
                 status = {"result": {
-                    "node_info": {"network": chain_id},
-                    "sync_info": {"latest_block_height": "7", "latest_app_hash": "test-hash"},
+                    "node_info": {
+                        "network": chain_id,
+                        "id": os.getenv("FAKE_XIAN_PEER_ID", "unused-single-validator-peer-id"),
+                        "version": os.getenv("FAKE_XIAN_VERSION", "xian-malachite/0.1.0"),
+                    },
+                    "sync_info": {
+                        "latest_block_height": "7", "latest_app_hash": "test-hash",
+                        "catching_up": False,
+                    },
                 }}
                 self.send_response(200)
                 self.end_headers()
@@ -331,13 +338,24 @@ def test_strict_profiles_reject_free_fees_before_creating_the_home(tmp_path, mon
     assert not home.exists()
 
 
-def test_failed_readiness_stops_the_processes(network, monkeypatch):
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("FAKE_XIAN_CHAIN_ID", "different-chain"),
+        ("FAKE_XIAN_PEER_ID", "different-peer"),
+        ("FAKE_XIAN_VERSION", "cometbft/0.40.0"),
+    ],
+)
+def test_failed_readiness_stops_the_processes(network, monkeypatch, field, value):
     home, _, binaries = network
-    monkeypatch.setenv("FAKE_XIAN_CHAIN_ID", "different-chain")
-    result = backend("start", home, *binaries, "--timeout-seconds", "1", check=False)
-    assert result.returncode == 1
-    assert "did not start" in result.stderr
-    assert payload("status", home)["running"] is False
+    monkeypatch.setenv(field, value)
+    try:
+        result = backend("start", home, *binaries, "--timeout-seconds", "1", check=False)
+        assert result.returncode == 1
+        assert "did not start" in result.stderr
+        assert payload("status", home)["running"] is False
+    finally:
+        payload("stop", home)
 
 
 def test_start_refuses_an_occupied_port(network):

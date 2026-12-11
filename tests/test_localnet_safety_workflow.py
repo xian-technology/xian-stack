@@ -46,6 +46,17 @@ def test_scheduled_safety_runs_native_localnet_and_uploads_only_public_proof():
     assert "!cancelled()" in replay
 
 
+def test_native_ci_restores_pinned_ignored_rust_wheel_inputs():
+    action = (ROOT / ".github/actions/checkout-localnet/action.yml").read_text()
+    restore = "scripts/release_rust_inputs.py"
+    assert action.index("path: xian-contracting") < action.index(restore)
+    assert '--manifest "$STACK_RELEASE_MANIFEST"' in action[action.index(restore) :]
+
+    validate = (ROOT / ".github/workflows/validate.yml").read_text()
+    assert job(validate, "validate").index(restore) < job(validate, "validate").index("cargo audit")
+    assert job(validate, "smoke").index(restore) < job(validate, "smoke").index("make smoke")
+
+
 def test_network_workflows_never_upload_raw_runtime_or_stage_directories():
     for name in ["localnet-safety.yml", "release.yml"]:
         text = (ROOT / ".github/workflows" / name).read_text()
