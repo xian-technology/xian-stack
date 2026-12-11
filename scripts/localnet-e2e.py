@@ -22,6 +22,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import aiohttp
 from governance_vote_helpers import (
@@ -1728,9 +1729,10 @@ class E2ERunner:
             self.output_dir = Path(args.resume_dir).expanduser().resolve()
             self.run_id = self.output_dir.name
         else:
-            self.run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+            timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+            self.run_id = f"{timestamp}-{uuid4().hex[:12]}"
             self.output_dir = OUTPUT_ROOT / self.run_id
-            self.output_dir.mkdir(parents=True, exist_ok=True)
+            self.output_dir.mkdir(mode=0o700, parents=True)
         self.network: dict[str, Any] | None = None
         self.nodes: list[LocalnetNode] = []
         self.founder_wallet: Wallet | None = None

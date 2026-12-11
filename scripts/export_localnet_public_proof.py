@@ -33,7 +33,7 @@ NEVER_FIELDS = frozenset(
         "scheduler_authorization",
     }
 )
-RUN_NAME = re.compile(r"[0-9]{8}T[0-9]{6}Z")
+RUN_NAME = re.compile(r"[0-9]{8}T[0-9]{6}Z(?:-[0-9a-f]{12})?")
 FLAGS = re.compile(
     r"(--[\w-]*(?:private[-_]key|password|secret|seed|founder[-_]key)[\w-]*)(?:=|\s+)([^\s,]+)",
     re.I,
@@ -179,10 +179,16 @@ def export_run(
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(sanitize(value, secrets), indent=2) + "\n")
         summaries.append({key: value[key] for key in ("name", "ok", "status") if key in value})
-    if summaries:
-        (destination / run.name / "summary.json").write_text(
-            json.dumps({"run_id": run.name, "kind": kind, "stages": summaries}, indent=2) + "\n"
-        )
+    summary = {"run_id": run.name, "kind": kind, "stages": summaries}
+    source_summary = run / "summary.json"
+    if source_summary.exists() or source_summary.is_symlink():
+        ok = read_json(source_summary).get("ok")
+        if isinstance(ok, bool):
+            summary["ok"] = ok
+    if summaries or "ok" in summary:
+        output = destination / run.name / "summary.json"
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(summary, indent=2) + "\n")
     return summaries
 
 

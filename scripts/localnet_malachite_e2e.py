@@ -89,6 +89,7 @@ class MalachiteE2EMixin:
         require(
             self.args.bootstrap, "Malachite E2E owns a disposable network and requires bootstrap"
         )
+        require(self.args.resume_dir is None, "Malachite E2E does not accept --resume-dir")
         require(self.args.start_phase == "00-bootstrap", "Malachite E2E starts from fresh genesis")
         require(self.args.nodes == VALIDATORS, "Malachite E2E requires exactly five validators")
         require(
@@ -104,7 +105,6 @@ class MalachiteE2EMixin:
         self.native = None
         self.database = None
         self.network_path = self.output_dir / "network.json"
-        self.output_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         try:
             with tempfile.TemporaryDirectory(prefix="xian-mal-e2e-", dir="/tmp") as directory:
                 self.socket_home = Path(directory)

@@ -269,10 +269,24 @@ def test_short_credentials_and_overlapping_values_are_fully_redacted():
 def test_only_timestamped_regular_run_directories_are_selected(tmp_path):
     valid = tmp_path / "20261116T000000Z"
     valid.mkdir()
+    concurrent = tmp_path / "20261116T000000Z-0a1b2c3d4e5f"
+    concurrent.mkdir()
     (tmp_path / "20261116T000001Z").write_text("not a directory")
     (tmp_path / "homes").mkdir()
     (tmp_path / "20261116T000002Z").symlink_to(valid, target_is_directory=True)
-    assert exporter.run_directories(tmp_path) == [valid]
+    assert exporter.run_directories(tmp_path) == [valid, concurrent]
+
+
+def test_failed_run_with_no_phase_produces_a_public_failure_summary(tmp_path):
+    root = tmp_path / "raw"
+    run = root / "20261116T000000Z"
+    out = tmp_path / "public"
+    write(run / "summary.json", {"ok": False, "error": "private failure details"})
+
+    exporter.export_proof(root, out, kind="e2e", network=None)
+
+    summary = json.loads((out / run.name / "summary.json").read_text())
+    assert summary == {"run_id": run.name, "kind": "e2e", "ok": False, "stages": []}
 
 
 def test_runtime_only_secret_is_removed_without_bootstrap_phase(tmp_path):

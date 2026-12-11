@@ -51,6 +51,30 @@ def test_native_parser_selects_malachite_by_default():
     assert parser.parse_args(["--engine", "cometbft"]).engine == "cometbft"
 
 
+def test_native_runs_started_in_the_same_second_get_separate_private_homes(tmp_path, monkeypatch):
+    monkeypatch.setattr(e2e, "OUTPUT_ROOT", tmp_path)
+    started_at = e2e.datetime(2026, 12, 11, tzinfo=e2e.UTC)
+    monkeypatch.setattr(e2e, "datetime", SimpleNamespace(now=lambda zone: started_at))
+    first = e2e.MalachiteE2ERunner(e2e.build_parser().parse_args([]))
+    second = e2e.MalachiteE2ERunner(e2e.build_parser().parse_args([]))
+
+    assert first.output_dir != second.output_dir
+    assert first.output_dir.is_dir() and second.output_dir.is_dir()
+    assert first.output_dir.stat().st_mode & 0o077 == 0
+    assert second.output_dir.stat().st_mode & 0o077 == 0
+
+
+def test_native_run_cannot_reuse_an_existing_run_directory(tmp_path, monkeypatch):
+    args = e2e.build_parser().parse_args(["--resume-dir", str(tmp_path)])
+    runner = e2e.MalachiteE2ERunner(args)
+    base_run = AsyncMock(return_value=0)
+    monkeypatch.setattr(e2e.E2ERunner, "run", base_run)
+
+    with pytest.raises(e2e.E2EError, match="--resume-dir"):
+        asyncio.run(runner.run())
+    base_run.assert_not_awaited()
+
+
 def test_malachite_full_inventory_accounts_for_every_legacy_phase():
     from localnet_malachite_e2e import native_phase_inventory
 
