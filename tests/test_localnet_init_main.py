@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 import sys
 import tomllib
 from pathlib import Path
@@ -276,6 +277,10 @@ def test_consensus_and_mempool_overrides_reach_every_node_config(run_init, tmp_p
     assert config["rpc"]["laddr"] == "tcp://0.0.0.0:26657"
 
 
+@pytest.mark.skipif(
+    shutil.which("xian-validator-key") is None,
+    reason="requires archived CometBFT validator tooling",
+)
 def test_ml_dsa_localnet_separates_account_and_consensus_keys(run_init, tmp_path):
     summary = run_init("--validator-key-type", "ml_dsa_65")
     node = summary["nodes"][0]

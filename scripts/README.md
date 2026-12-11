@@ -16,8 +16,8 @@ tooling behind `xian-stack`.
   `xian-dex-automation` Python sidecar, including generated config, service
   wallet key file, process lifecycle, and health probing
 - `stack-env.sh`: shared environment/bootstrap shell helper for Compose flows
-- `release-safety.sh`: cross-repo release gate that runs repo validation plus
-  the native-VM and governance localnet safety paths
+- `release-safety.sh`: cross-repo release gate that runs repo validation and
+  the full five-validator Malachite suite
 - `smoke-stack.sh` and `smoke-cli.sh`: isolated repo-level smoke entrypoints
 - `smoke_isolation.py`: creates private runtime paths, images, projects and
   ports before launching the internal `smoke-*-run.sh` payloads; owns cleanup
@@ -52,8 +52,8 @@ tooling behind `xian-stack`.
 - `localnet_replay_corpus.py`: exports public block-replay inputs and verifies
   re-execution against the source network. `e2e_replay_hooks/` captures actual
   replay results so persisted CometBFT responses cannot satisfy the comparison.
-- `localnet-protocol-safety.py`: focused protocol safety exercise against a
-  real 5-validator localnet, including validator/delegation
+- `localnet-protocol-safety.py`: historical CometBFT protocol safety exercise,
+  including validator/delegation
   flows, real duplicate-vote evidence injection, governance state-patch
   activation, and announce-leave coverage, with JSON artifacts under
   `.artifacts/localnet-protocol-safety/<run-id>/`
@@ -115,17 +115,14 @@ quoting to group arguments, with no command or variable expansion.
   unchanged; local DEX availability is an explicit operator action. Product
   entrypoints live in `xian-dex`, and this stack script remains available for
   release/e2e validation and low-level local debugging.
-- The protocol safety runner should be executed through `uv` with the
-  `xian-abci` project and local `xian-py` package available, preferably through
-  `make localnet-protocol-safety`.
 - `make localnet-node-report` is the quick operator/debugging path for
   checking whether all localnet nodes report the fixed Xian VM capability.
 - `make localnet-vm-tps-bench` is the benchmark wrapper for a tuned 5-node
   native-VM localnet. Prefer `committed_workload_tps` over client-side
   `workload_tps` when reporting chain throughput.
-- `./scripts/release-safety.sh` and `make release-safety` are the release-grade
-  stack entrypoints. They validate sibling repos, run the localnet e2e harness,
-  enforce the node report, and run the protocol safety localnet.
+- `./scripts/release-safety.sh` and `make release-safety` validate sibling repos
+  and run the full Malachite E2E suite. The suite manages its own nodes and
+  PostgreSQL instance and writes a node report with its results.
 
 ```mermaid
 flowchart LR
@@ -133,9 +130,7 @@ flowchart LR
   Backend --> Localnet["localnet-init and localnet-up"]
   Localnet --> Workloads["localnet-workload"]
   Localnet --> E2E["localnet-e2e"]
-  Localnet --> ProtocolSafety["protocol-safety"]
   E2E --> RuntimeReport["Node report"]
-  ProtocolSafety --> ReleaseSafety["release-safety"]
   RuntimeReport --> ReleaseSafety
 ```
 

@@ -86,3 +86,30 @@ def test_private_genesis_commits_pool_identity_with_everything_else_held_fixed()
     assert evidence["app_hash"] == root
     assert evidence["different_pool_app_hash"] != root
     assert entries["__matrict_pool_id"] == pool_id
+
+
+def test_malachite_private_checkpoint_binds_the_successor_to_the_certified_parent():
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from localnet_e2e_support import E2EError
+    from localnet_malachite_matrict import malachite_checkpoint_at
+
+    signed = {
+        "header": {"height": "70"},
+        "commit": {
+            "height": "70",
+            "block_id": {"hash": "ABCD"},
+            "malachite": {"certificate": "dGVzdA=="},
+        },
+    }
+    successor = {"height": "71", "last_block_id": {"hash": "ABCD"}, "app_hash": "0123"}
+    rpc = AsyncMock()
+    rpc.request.side_effect = lambda method, *_: {
+        "commit": {"signed_header": signed, "canonical": True},
+        "block": {"block": {"header": successor}},
+    }[method]
+    assert asyncio.run(malachite_checkpoint_at(rpc, 70, 0)) == ("0123", "ABCD")
+    successor["last_block_id"]["hash"] = "WRONG"
+    with pytest.raises(E2EError, match="checkpoint and successor disagree"):
+        asyncio.run(malachite_checkpoint_at(rpc, 70, 0))

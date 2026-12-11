@@ -29,7 +29,7 @@ mkdir -p "${cli_workspace}"
 cd "${stack_root}"
 
 ./scripts/validate-stack.sh
-make abci-build
+make cometbft-abci-build
 uv sync --project "${xian_cli_dir}" --group dev
 
 uv run --project "${xian_cli_dir}" xian network join "${node_name}" \

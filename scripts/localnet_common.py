@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any, Protocol
 
 import aiohttp
 import xian_py.transaction as tr
+from localnet_e2e_support import E2EError
 from xian_py import chi_to_supply
 from xian_py.xian_async import XianAsync
 
@@ -28,6 +30,7 @@ REBALANCE_TX_CHI = 20_000
 # transactions supply a budget for executing the proposal (rev-11 validator and
 # policy actions used at most ~4,600 chi; state patches more).
 GOVERNANCE_TX_CHI = 50_000
+SIMULATION_CAPACITY_ERROR = "Simulation capacity exceeded on this node; retry later"
 
 
 async def simulated_chi_supply(
@@ -40,10 +43,15 @@ async def simulated_chi_supply(
 
     Unlike xian-py's automatic chi this also sizes a call whose simulation
     fails: the e2e submits failing transactions on purpose."""
-    simulation = await tr.simulate_tx_async(
-        rpc_url, payload, vm_profile="xian_vm_v2", session=session
-    )
-    return chi_to_supply(int(simulation["chi_used"]))
+    for attempt in range(6):
+        simulation = await tr.simulate_tx_async(
+            rpc_url, payload, vm_profile="xian_vm_v2", session=session
+        )
+        if simulation.get("result") != SIMULATION_CAPACITY_ERROR:
+            return chi_to_supply(int(simulation["chi_used"]))
+        if attempt < 5:
+            await asyncio.sleep(0.05 * 2**attempt)
+    raise E2EError(f"{rpc_url}: {SIMULATION_CAPACITY_ERROR}")
 
 
 def paid_fee_chi(

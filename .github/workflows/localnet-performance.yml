@@ -1,29 +1,21 @@
-name: Localnet Performance
+name: Localnet Load
 
 on:
   workflow_dispatch:
-    inputs:
-      baseline_run_id:
-        description: 'Accepted successful performance run ID (empty collects measurements only)'
-        required: false
-        type: string
   schedule:
     - cron: '43 4 * * *'
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: xian-stack-localnet-performance
   cancel-in-progress: false
 
 jobs:
-  benchmark:
+  load:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      BASELINE_RUN_ID: ${{ inputs.baseline_run_id || vars.XIAN_PERFORMANCE_BASELINE_RUN_ID }}
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,70 +34,20 @@ jobs:
           python-version: '3.14'
       - name: Install uv
         run: python -m pip install uv
-      - name: Validate reference run ID
-        if: env.BASELINE_RUN_ID != ''
-        run: |
-          python - <<'PY'
-          import os, re
-          assert re.fullmatch(r'[1-9][0-9]*', os.environ['BASELINE_RUN_ID']), 'invalid baseline run ID'
-          PY
-      - name: Download accepted reference
-        if: env.BASELINE_RUN_ID != ''
-        uses: actions/download-artifact@v8
-        with:
-          name: localnet-performance
-          path: baseline
-          run-id: ${{ env.BASELINE_RUN_ID }}
-          github-token: ${{ github.token }}
-      - name: Measure five-node manual and automatic submission
+      - name: Check mixed load and soak behavior on five native validators
         working-directory: xian-stack
-        env:
-          LOCALNET_TPS_BENCH_OPS: '1000'
-          LOCALNET_TPS_BENCH_WALLET_COUNT: '16'
-          LOCALNET_TPS_BENCH_SUBMIT_WORKERS: '32'
-          LOCALNET_TPS_BENCH_RECEIPT_WORKERS: '32'
-          XIAN_PERF_ENABLED: '1'
-        shell: bash
-        run: |
-          args='--runner-class github-ubuntu-24.04-x64 --output-path .artifacts/performance/result.json'
-          if [ -n "$BASELINE_RUN_ID" ]; then
-            args="$args --baseline ../baseline/result.json"
-          fi
-          make localnet-vm-tps-bench LOCALNET_TPS_BENCH_ARGS="$args"
-      - name: Summarize measurements
+        run: make localnet-e2e LOCALNET_E2E_SUITE=load
+      - name: Export public load evidence
         if: always()
         working-directory: xian-stack
-        run: |
-          python - <<'PY'
-          import json, os
-          from pathlib import Path
-          path = Path('.artifacts/performance/result.json')
-          if path.exists():
-              result = json.loads(path.read_text())
-              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as output:
-                  print('Five validators on one runner; successful end-to-end TPS.\n', file=output)
-                  print('| Workload / mode / operations | Median TPS | Min | Max |', file=output)
-                  print('| --- | ---: | ---: | ---: |', file=output)
-                  for key, value in result['measurements'].items():
-                      print(f"| {key} | {value['median_tps']:.2f} | {value['min_tps']:.2f} | {value['max_tps']:.2f} |", file=output)
-                  comparison = result.get('baseline_comparison')
-                  print('\nReference comparison: ' + (json.dumps(comparison) if comparison else 'measurement only; no accepted reference configured'), file=output)
-          PY
-      - name: Upload public measurements
+        run: >-
+          python3 scripts/export_localnet_public_proof.py --kind e2e
+          --input .artifacts/localnet-e2e --output .artifacts/public-localnet-e2e
+      - name: Upload native load evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: localnet-performance
-          path: xian-stack/.artifacts/performance/result.json
+          name: localnet-malachite-load
+          path: xian-stack/.artifacts/public-localnet-e2e
           retention-days: 90
           if-no-files-found: warn
-      - name: Check mixed load and soak behavior
-        working-directory: xian-stack
-        run: |
-          # The benchmark containers leave root-owned data in the bind-mounted node homes.
-          sudo -n chown -hR -- "$(id -u):$(id -g)" .localnet
-          make localnet-e2e LOCALNET_E2E_SUITE=load LOCALNET_E2E_BUILD=0
-      - name: Stop load test network
-        if: always()
-        working-directory: xian-stack
-        run: make localnet-down LOCALNET_REMOVE_VOLUMES=1

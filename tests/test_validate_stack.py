@@ -22,6 +22,9 @@ def test_failed_intentkit_compose_check_leaves_env_absent(tmp_path):
         "require_uv() { :; }\n"
     )
     (scripts / "release_manifest.py").touch()
+    native_entrypoint = tmp_path / "docker/malachite/run-node.sh"
+    native_entrypoint.parent.mkdir(parents=True)
+    native_entrypoint.touch()
     intentkit = tmp_path / "intentkit"
     deployment = intentkit / "deployment"
     deployment.mkdir(parents=True)

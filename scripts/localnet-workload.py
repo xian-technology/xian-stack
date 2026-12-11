@@ -888,12 +888,10 @@ def coerce_numeric(value: Any) -> int | float | Decimal:
     raise WorkloadError(f"expected numeric workload value, got {value!r}")
 
 
-def load_network() -> dict[str, Any]:
-    if not NETWORK_PATH.exists():
-        raise WorkloadError(
-            f"localnet metadata not found at {NETWORK_PATH}; run localnet-init first"
-        )
-    return json.loads(NETWORK_PATH.read_text(encoding="utf-8"))
+def load_network(path: Path = NETWORK_PATH) -> dict[str, Any]:
+    if not path.exists():
+        raise WorkloadError(f"localnet metadata not found at {path}; run localnet-init first")
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def read_fixture(path: str) -> str:
@@ -3022,6 +3020,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Run deterministic workload scenarios against the localnet",
     )
+    parser.add_argument("--network-file", type=Path, default=NETWORK_PATH)
     parser.add_argument(
         "--scenario",
         choices=(
@@ -3151,7 +3150,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 async def async_main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    network = load_network()
+    network = load_network(args.network_file)
     context = WorkloadContext(
         network,
         sample_nodes=args.state_sample_nodes,

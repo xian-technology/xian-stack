@@ -1,7 +1,7 @@
 # Repository Guidelines
 
 ## Scope
-- `xian-stack` owns Docker Compose topology, container images, shell entrypoints, and runtime backend operations.
+- `xian-stack` owns Malachite node images, native development topology, runtime backend commands, and five-validator release qualification.
 - This repo is a backend, not the long-term operator UX. Public workflows should move into `xian-cli`.
 - Keep protocol logic out of this repo unless the runtime backend truly requires it.
 
@@ -12,24 +12,24 @@
 - Before push, review downstream impact on `xian-deploy` and `xian-docs-web`, and run the local validation path from this file.
 
 ## Project Layout
-- `Makefile`: backend entrypoints for build, `node-*` runtime operations, and
-  `dev-*` shell utilities.
-- `docker/`: container image definitions.
-- `docker-compose-*.yml`: runtime compositions for ABCI, BDS, and development flows.
+- `Makefile`: native image build, `node-*` and `localnet-*` development runtime
+  operations, and validation entrypoints.
+- `docker/`: native image and runtime definitions, plus archived release inputs.
+- `scripts/malachite_localnet*.py` and `scripts/localnet_malachite_*.py`:
+  development supervision and native end-to-end validation.
 - `contracts/`: runtime-local contract mount/data directory.
 
 ## Workflow
 - The shared `~/xian` sibling workspace is the only supported authoring model.
 - The stack expects sibling checkouts of `xian-abci`, `xian-configs`,
   `xian-contracting`, and `xian-py`.
-- Keep backend operations stable: prepare, `node-init`, `node-configure`,
-  `node-start`, `node-stop`, `node-status`, and container bring-up/down. Do not
-  keep expanding the Makefile into the primary operator interface.
-- Prefer package entrypoints such as `python -m xian.cli.configure_node` over
-  reaching into internal script paths inside `xian-abci`.
-- When documenting operator workflows, prefer `xian-cli` commands. Reserve
-  direct `make node-*` examples for backend validation, smoke coverage, and
-  local debugging.
+- Use `xian network localnet` for local validator management and
+  `xian node malachite prepare` to prepare a reviewed home for `xian-deploy`.
+  Reserve direct `make node-*` and `make localnet-*` commands for backend
+  validation and development.
+- Use `release-manifest.json` for active signed builds. Only archived release
+  reproduction, replay, and maintenance use the explicit CometBFT recipe or
+  `cometbft-` runtime targets.
 - Prefer path-driven integration over copying code into images. The containers should consume mounted repos from the shared workspace.
 - Keep runtime images on supported LTS toolchains. Do not reintroduce the deprecated NodeSource 16 install path.
 - Keep the PostGraphile service on the stable v5 line once validated here.
@@ -42,21 +42,21 @@
 - Preflight: `make validate`
 - Lint and tests (CI runs them): `uv sync --locked --group dev`, then
   `uv run --locked ruff check .`, `uv run --locked ruff format --check .` and
-  `uv run --locked pytest -q`. The README's test setup builds
-  `xian-validator-key` for the ML-DSA localnet test and syncs the
-  `xian-dex-automation` sibling for the automation backend tests.
-- Runtime smoke: `make smoke`
+  `uv run --locked pytest -q`. Sync the `xian-dex-automation` sibling for the
+  automation backend tests. The historical ML-DSA test runs when its
+  `xian-validator-key` executable is available.
+- Native runtime smoke: `make smoke`
+- Five-validator validation: `make localnet-e2e LOCALNET_E2E_SUITE=full`
 - Inspect resolved paths: `make print-env`
 - Validate the smallest affected runtime flow after preflight.
 - Preferred operator smoke path lives in `xian-cli`; this repo validates the
   backend those commands call.
 - Common paths:
   - `make abci-build`
-  - `make abci-up`
+  - `make localnet-build`
   - `make node-init`
-  - `make node-configure CONFIGURE_ARGS='...'`
   - `make node-status`
-  - `make node-start` or `make node-start-bds`
+  - `make node-start`
   - `make node-stop`
 
 ## Notes

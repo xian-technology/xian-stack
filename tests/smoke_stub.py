@@ -81,16 +81,16 @@ def make(args, env):
     )
     env.update(line.split("=", 1) for line in resolved.splitlines() if "=" in line)
     record("resolved-make", args, env)
-    if "abci-build" in args:
+    if "cometbft-abci-build" in args:
         change("images", env["XIAN_NODE_INTEGRATED_IMAGE"], True)
         fail("build")
-    elif "node-init" in args or "node-configure" in args:
+    elif "cometbft-node-init" in args or "cometbft-node-configure" in args:
         write_home(env)
-    elif "node-start" in args:
+    elif "cometbft-node-start" in args:
         docker(["compose", "up"], env)
-    elif "node-stop" in args or "abci-down" in args:
+    elif "cometbft-node-stop" in args or "cometbft-abci-down" in args:
         docker(["compose", "down"], env)
-    elif "node-status" in args:
+    elif "cometbft-node-status" in args:
         print(
             json.dumps(
                 dict(

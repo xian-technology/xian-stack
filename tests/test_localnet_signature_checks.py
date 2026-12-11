@@ -107,7 +107,7 @@ def test_live_genesis_time_oracle_checks_committed_contract_metadata(
     path = tmp_path / ".localnet/node-0/.cometbft/config/genesis.json"
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(genesis))
-    monkeypatch.setattr(checks, "STACK", tmp_path)
+    runner.genesis_path = lambda _node: path
     text = "2026-01-02 03:04:05.123456" if not corrupt else "2026-01-02 03:04:05"
     response = AsyncMock(
         return_value={"response": {"code": 0, "value": base64.b64encode(text.encode()).decode()}}

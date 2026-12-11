@@ -619,7 +619,7 @@ def main():
     )
 
     print(f"\nLocalnet initialized in {LOCALNET_DIR}")
-    print("Start with: make localnet-up")
+    print("Start with: make cometbft-localnet-up")
 
 
 def node_host_ports(idx: int) -> tuple[int, int, int, int]:

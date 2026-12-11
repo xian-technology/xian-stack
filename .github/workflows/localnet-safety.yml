@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       replay_run_id:
-        description: 'Optional prior Localnet Safety run ID: replay its exact corpus without creating a new network'
+        description: 'Optional prior Localnet Safety run ID containing a CometBFT replay corpus'
         required: false
         type: string
       replay_corpus_ref:
@@ -75,53 +75,7 @@ jobs:
           path: replay-import-proof.json
           if-no-files-found: error
 
-  protocol-safety-localnet:
-    if: ${{ !inputs.replay_run_id && !inputs.replay_corpus_ref && !inputs.replay_archive_sha256 && !inputs.replay_manifest_sha256 }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-
-    steps:
-      - name: Check out xian-stack
-        uses: actions/checkout@v7
-        with:
-          path: xian-stack
-
-      - name: Check out pinned localnet dependencies
-        uses: ./xian-stack/.github/actions/checkout-localnet
-
-      - name: Set up Python 3.14
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.14"
-
-      - name: Install uv
-        run: python -m pip install uv
-
-      - name: Run protocol safety localnet
-        working-directory: xian-stack
-        env:
-          LOCALNET_PROTOCOL_SAFETY_BUILD: "1"
-        run: make localnet-protocol-safety
-
-      - name: Export public protocol proof
-        if: always()
-        working-directory: xian-stack
-        run: >-
-          python3 scripts/export_localnet_public_proof.py --kind protocol
-          --input .artifacts/localnet-protocol-safety
-          --output .artifacts/public-localnet-protocol
-          --network .localnet/network.json
-
-      - name: Upload protocol safety artifacts
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: xian-stack-protocol-safety-localnet
-          path: xian-stack/.artifacts/public-localnet-protocol
-          if-no-files-found: warn
-
   release-safety-localnet:
-    needs: protocol-safety-localnet
     if: ${{ !inputs.replay_run_id && !inputs.replay_corpus_ref && !inputs.replay_archive_sha256 && !inputs.replay_manifest_sha256 }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -145,9 +99,9 @@ jobs:
       - name: Install uv
         run: python -m pip install uv
 
-      - name: Run release safety localnet
+      - name: Run the five-validator Malachite release suite
         working-directory: xian-stack
-        run: ./scripts/release-safety.sh --skip-repo-validation --skip-protocol-safety
+        run: ./scripts/release-safety.sh --skip-repo-validation
 
       - name: Export public localnet proof
         if: always()
@@ -156,7 +110,6 @@ jobs:
           python3 scripts/export_localnet_public_proof.py --kind e2e
           --input .artifacts/localnet-e2e
           --output .artifacts/public-localnet-e2e
-          --network .localnet/network.json
 
       - name: Upload localnet safety artifacts
         if: always()
@@ -166,18 +119,10 @@ jobs:
           path: xian-stack/.artifacts/public-localnet-e2e
           if-no-files-found: warn
 
-      - name: Upload corpus for native architecture replay
-        uses: actions/upload-artifact@v7
-        with:
-          name: xian-stack-replay-corpus
-          include-hidden-files: true
-          path: xian-stack/.artifacts/localnet-e2e/*/replay-corpus/
-          if-no-files-found: error
-
   replay-architecture:
-    name: Replay corpus (${{ matrix.runner }})
-    needs: [release-safety-localnet, import-replay-corpus]
-    if: ${{ always() && !cancelled() && (needs.release-safety-localnet.result == 'success' || (inputs.replay_run_id != '' && !inputs.replay_corpus_ref && !inputs.replay_archive_sha256 && !inputs.replay_manifest_sha256) || needs.import-replay-corpus.result == 'success') }}
+    name: Replay historical CometBFT corpus (${{ matrix.runner }})
+    needs: import-replay-corpus
+    if: ${{ always() && !cancelled() && ((inputs.replay_run_id != '' && !inputs.replay_corpus_ref && !inputs.replay_archive_sha256 && !inputs.replay_manifest_sha256) || needs.import-replay-corpus.result == 'success') }}
     permissions:
       actions: read
       contents: read

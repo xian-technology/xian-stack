@@ -302,7 +302,7 @@ def format_subprocess_error(
 
 
 def run_make(target: str, *, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    return run_cmd(["make", target], env=env)
+    return run_cmd(["make", f"cometbft-{target}"], env=env)
 
 
 def image_available(tag: str) -> bool:

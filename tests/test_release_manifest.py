@@ -7,16 +7,29 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1] / "scripts"))
 
-from release_manifest import flatten_outputs, load_manifest, validate_manifest
+from release_manifest import (
+    active_manifest_path,
+    consensus_engine,
+    flatten_outputs,
+    load_manifest,
+    malachite_candidate,
+    validate_manifest,
+)
+
+ROOT = Path(__file__).absolute().parents[1]
 
 
 class ReleaseManifestTests(unittest.TestCase):
+    def test_canonical_recipe_selects_malachite(self) -> None:
+        canonical = ROOT / "release-manifest.json"
+        self.assertEqual(active_manifest_path(ROOT), canonical)
+        self.assertEqual(consensus_engine(load_manifest(canonical)), "malachite")
+
     def test_repository_manifest_includes_pinned_release_inputs(self) -> None:
         manifest = load_manifest(Path(__file__).absolute().parents[1] / "release-manifest.json")
         validate_manifest(manifest)
         build = manifest["build"]
         self.assertIn("@sha256:", build["python_image"])
-        self.assertIn("@sha256:", build["go_image"])
         self.assertIn("@sha256:", build["rust_image"])
         self.assertIn("@sha256:", build["uv_image"])
         self.assertRegex(build["debian_snapshot"], r"^[0-9]{8}T[0-9]{6}Z$")
@@ -25,15 +38,8 @@ class ReleaseManifestTests(unittest.TestCase):
         self.assertRegex(build["packaging_version"], r"^[0-9][0-9A-Za-z.]+$")
         self.assertRegex(build["wheel_version"], r"^[0-9][0-9A-Za-z.]+$")
         self.assertRegex(build["maturin_version"], r"^[0-9][0-9A-Za-z.]+$")
-        self.assertEqual(
-            build["cometbft_source_url"],
-            "https://codeload.github.com/cometbft/cometbft/tar.gz/"
-            + build["cometbft_source_commit"],
-        )
-        self.assertRegex(build["cometbft_source_sha256"], r"^[0-9a-f]{64}$")
-        self.assertRegex(build["s6_overlay_noarch_sha256"], r"^[0-9a-f]{64}$")
-        self.assertRegex(build["s6_overlay_x86_64_sha256"], r"^[0-9a-f]{64}$")
-        self.assertRegex(build["s6_overlay_aarch64_sha256"], r"^[0-9a-f]{64}$")
+        self.assertRegex(build["malachite_version"], r"^\d+\.\d+\.\d+$")
+        self.assertRegex(build["malachite_cargo_lock_sha256"], r"^[0-9a-f]{64}$")
 
     def test_dockerfile_rust_image_matches_the_manifest_and_minimum_toolchain(self) -> None:
         root = Path(__file__).absolute().parents[1]
@@ -53,7 +59,6 @@ class ReleaseManifestTests(unittest.TestCase):
         outputs = flatten_outputs(manifest)
         for key in (
             "python_image",
-            "go_image",
             "rust_image",
             "uv_image",
             "debian_snapshot",
@@ -62,11 +67,8 @@ class ReleaseManifestTests(unittest.TestCase):
             "packaging_version",
             "wheel_version",
             "maturin_version",
-            "cometbft_source_url",
-            "cometbft_source_sha256",
-            "s6_overlay_noarch_sha256",
-            "s6_overlay_x86_64_sha256",
-            "s6_overlay_aarch64_sha256",
+            "malachite_version",
+            "malachite_cargo_lock_sha256",
         ):
             self.assertIn(key, outputs)
 
@@ -80,10 +82,30 @@ class ReleaseManifestTests(unittest.TestCase):
         validate_manifest(manifest)  # Historical release with no wallet phase.
 
     def test_validate_manifest_rejects_missing_go_image(self) -> None:
-        manifest = load_manifest(Path(__file__).absolute().parents[1] / "release-manifest.json")
+        manifest = load_manifest(ROOT / "release-manifest.cometbft.json")
         manifest["build"].pop("go_image")
         with self.assertRaisesRegex(SystemExit, "build.go_image"):
             validate_manifest(manifest)
+
+    def test_malachite_release_binds_locked_node_and_selects_native_target(self) -> None:
+        manifest = load_manifest(ROOT / "release-manifest.cometbft.json")
+        candidate = malachite_candidate(
+            manifest, "b" * 40, "0.1.0", "a" * 64, "xian-native", py_ref="c" * 40
+        )
+        outputs = flatten_outputs(candidate)
+        self.assertEqual(outputs["consensus_engine"], "malachite")
+        self.assertEqual(outputs["integrated_target"], "integrated-malachite")
+        self.assertEqual(outputs["malachite_cargo_lock_sha256"], "a" * 64)
+        self.assertNotIn("cometbft_source_url", outputs)
+        self.assertNotIn("go_image", outputs)
+        self.assertEqual(outputs["xian_abci_ref"], "b" * 40)
+        self.assertEqual(outputs["xian_py_ref"], "c" * 40)
+        self.assertEqual(manifest["schema_version"], 1)
+
+        with self.assertRaisesRegex(SystemExit, "malachite_cargo_lock_sha256"):
+            malachite_candidate(manifest, "b" * 40, "0.1.0", "a" * 63, "xian-native")
+        with self.assertRaisesRegex(SystemExit, "xian-abci"):
+            malachite_candidate(manifest, "main", "0.1.0", "a" * 64, "xian-native")
 
 
 if __name__ == "__main__":

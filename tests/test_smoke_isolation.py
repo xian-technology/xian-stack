@@ -140,7 +140,7 @@ def interrupt(process):
 
 
 def test_resource_identity_is_reported_before_the_flow_finishes(smoke):
-    process = start(smoke, "smoke", SMOKE_STUB_WAIT="1", PYTHONUNBUFFERED="")
+    process = start(smoke, "cometbft-smoke", SMOKE_STUB_WAIT="1", PYTHONUNBUFFERED="")
     try:
         wait_for_project(smoke, process)
         descriptor = process.stdout.fileno()
@@ -211,7 +211,7 @@ def test_cleanup_does_not_publish_image_inspection_metadata(
     check_existing(smoke)
 
 
-@pytest.mark.parametrize("target", ["smoke", "smoke-cli"])
+@pytest.mark.parametrize("target", ["cometbft-smoke", "cometbft-smoke-cli"])
 def test_smoke_ignores_existing_resources_and_nested_make_overrides(smoke, target):
     code, output = finish(start(smoke, target))
     assert code == 0, output
@@ -227,7 +227,7 @@ def test_smoke_ignores_existing_resources_and_nested_make_overrides(smoke, targe
     assert all(not Path(home).exists() for home in homes)
 
 
-@pytest.mark.parametrize("target", ["smoke", "smoke-cli"])
+@pytest.mark.parametrize("target", ["cometbft-smoke", "cometbft-smoke-cli"])
 @pytest.mark.parametrize("failure", ["build", "startup", "preflight"])
 def test_failure_cleanup_does_not_touch_existing_resources(smoke, target, failure):
     code, output = finish(
@@ -244,7 +244,7 @@ def test_failure_cleanup_does_not_touch_existing_resources(smoke, target, failur
 
 
 def test_simultaneous_smoke_runs_have_distinct_resources(smoke):
-    processes = [start(smoke, target) for target in ("smoke", "smoke-cli")]
+    processes = [start(smoke, target) for target in ("cometbft-smoke", "cometbft-smoke-cli")]
     for process in processes:
         code, output = finish(process)
         assert code == 0, output
@@ -256,18 +256,18 @@ def test_simultaneous_smoke_runs_have_distinct_resources(smoke):
         assert len({c[key] for c in records}) == 2
 
 
-@pytest.mark.parametrize("target", ["smoke", "smoke-cli"])
+@pytest.mark.parametrize("target", ["cometbft-smoke", "cometbft-smoke-cli"])
 def test_inherited_image_reuse_settings_cannot_skip_the_private_build(smoke, target):
     code, output = finish(
         start(smoke, target, XIAN_SMOKE_SKIP_BUILD="1", XIAN_SMOKE_IMAGE="existing:local")
     )
     assert code == 0, output
     check_existing(smoke)
-    assert any("abci-build" in c["args"] for c in calls(smoke))
+    assert any("cometbft-abci-build" in c["args"] for c in calls(smoke))
     assert not any(c["args"][:1] == ["tag"] for c in calls(smoke))
 
 
-@pytest.mark.parametrize("target", ["smoke", "smoke-cli"])
+@pytest.mark.parametrize("target", ["cometbft-smoke", "cometbft-smoke-cli"])
 def test_interruption_cleans_up_only_the_interrupted_run(smoke, target):
     process = start(smoke, target, SMOKE_STUB_WAIT="1")
     try:
@@ -280,7 +280,7 @@ def test_interruption_cleans_up_only_the_interrupted_run(smoke, target):
 
 
 def test_cleanup_failure_retains_only_owned_resources_for_diagnosis(smoke):
-    code, output = finish(start(smoke, "smoke", SMOKE_STUB_FAIL="cleanup"))
+    code, output = finish(start(smoke, "cometbft-smoke", SMOKE_STUB_FAIL="cleanup"))
     assert code != 0
     assert "retained owned resources" in output
     assert (smoke[2] / "config/genesis.json").read_text() == "original genesis"

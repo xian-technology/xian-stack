@@ -148,9 +148,9 @@ cd "${stack_root}"
 
 ./scripts/validate-stack.sh
 
-make abci-build
-make node-init
-make node-id >/dev/null
+make cometbft-abci-build
+make cometbft-node-init
+make cometbft-node-id >/dev/null
 
 configure_args=(
   --moniker "${smoke_moniker}"
@@ -165,12 +165,12 @@ elif [[ -n "${smoke_genesis_source}" ]]; then
 fi
 
 printf -v configure_args_quoted '%q ' "${configure_args[@]}"
-make node-configure CONFIGURE_ARGS="${configure_args_quoted% }"
+make cometbft-node-configure CONFIGURE_ARGS="${configure_args_quoted% }"
 
-make node-start
+make cometbft-node-start
 wait_for_abci_runtime
 
-make --no-print-directory node-status >"${smoke_status_file}"
+make --no-print-directory cometbft-node-status >"${smoke_status_file}"
 wait_for_endpoint "${smoke_status_url}" "CometBFT RPC status"
 wait_for_endpoint "${smoke_abci_info_url}" "ABCI info"
 
@@ -190,8 +190,8 @@ PY
 docker compose --profile integrated -f docker-compose-abci.yml exec -T abci python - \
   <"${script_dir}/localnet_abci_probe.py"
 
-make node-stop
-make abci-down
+make cometbft-node-stop
+make cometbft-abci-down
 
 if [[ -n "$(docker compose --profile integrated -f docker-compose-abci.yml ps -q)" ]]; then
   printf 'abci stack is still running after shutdown\n' >&2

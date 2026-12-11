@@ -10,7 +10,13 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from release_manifest import release_component_names, validate_manifest
+from release_manifest import (
+    active_manifest_path,
+    consensus_engine,
+    malachite_source_inputs,
+    release_component_names,
+    validate_manifest,
+)
 
 WORKSPACE_ROOT = Path(__file__).resolve().parents[2]
 
@@ -792,7 +798,7 @@ def choose_prerelease_target_version(
 
 
 def build_stack_manifest_updates(plans_by_key: dict[str, ReleasePlan]) -> dict[str, str]:
-    manifest_path = REPOS["xian-stack"].path / "release-manifest.json"
+    manifest_path = active_manifest_path(REPOS["xian-stack"].path)
     current_manifest = json.loads(read_text(manifest_path))
     validate_manifest(current_manifest)
     current_components = current_manifest["components"]
@@ -829,7 +835,8 @@ def stack_dependency_reasons(
     reasons = []
     if manifest_updates:
         refs = ", ".join(f"{name}@{sha[:12]}" for name, sha in sorted(manifest_updates.items()))
-        reasons.append(f"release-manifest.json will advance {refs}")
+        recipe = active_manifest_path(REPOS["xian-stack"].path)
+        reasons.append(f"{recipe.name} will advance {refs}")
     future_releases = sorted(
         {
             plan.unit.stack_component
@@ -1112,12 +1119,17 @@ def sync_unit_files(plan: ReleasePlan, plans_by_key: dict[str, ReleasePlan]) -> 
             ),
         )
     elif plan.unit.key == "xian-stack":
-        manifest_path = repo_path / "release-manifest.json"
+        manifest_path = active_manifest_path(repo_path)
         manifest = json.loads(read_text(manifest_path))
         validate_manifest(manifest)
         manifest_updates = build_stack_manifest_updates(plans_by_key)
         for component, ref in manifest_updates.items():
             manifest["components"][component]["ref"] = ref
+        if consensus_engine(manifest) == "malachite" and "xian-abci" in manifest_updates:
+            version, lock = malachite_source_inputs(
+                REPOS["xian-abci"].path, manifest_updates["xian-abci"]
+            )
+            manifest["build"].update(malachite_version=version, malachite_cargo_lock_sha256=lock)
         validate_manifest(manifest)
         updated = json.dumps(manifest, indent=2) + "\n"
         if updated != read_text(manifest_path):

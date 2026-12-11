@@ -7,7 +7,7 @@ import copy
 import json
 from datetime import UTC, datetime
 
-from localnet_chain_checks import STACK, agreement, broadcast, deploy, query, require, rpc
+from localnet_chain_checks import agreement, broadcast, deploy, query, require, rpc
 from xian_py import transaction
 from xian_py.wallet import Wallet
 
@@ -89,7 +89,7 @@ def genesis_timestamp(genesis):
 async def check_genesis_times(runner, session):
     timestamps = []
     for node in runner.nodes:
-        path = STACK / ".localnet" / node.moniker / ".cometbft" / "config" / "genesis.json"
+        path = runner.genesis_path(node)
         genesis = json.loads(path.read_text())
         require(genesis["chain_id"] == runner.network["chain_id"], "Wrong genesis chain")
         timestamp = genesis_timestamp(genesis)

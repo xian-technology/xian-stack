@@ -17,6 +17,7 @@ XIAN_ABCI_DIR ?= ../xian-abci
 XIAN_CONFIGS_DIR ?= ../xian-configs
 XIAN_CONTRACTING_DIR ?= ../xian-contracting
 XIAN_INTENTKIT_DIR ?= ../xian-intentkit
+XIAN_JS_DIR ?= ../xian-js
 XIAN_PY_DIR ?= ../xian-py
 XIAN_DEX_BUNDLE ?= ../xian-dex/contract-bundle.json
 XIAN_DEX_CONTRACTS_DIR ?=
@@ -337,6 +338,8 @@ LOCALNET_TPS_BENCH_RECEIPT_TIMEOUT_SECONDS ?= 90
 LOCALNET_TPS_BENCH_HEAVY_ROUNDS ?= 64
 LOCALNET_TPS_BENCH_ARGS ?=
 LOCALNET_E2E_BOOTSTRAP ?= 1
+LOCALNET_E2E_ENGINE ?= malachite
+LOCALNET_E2E_NODE_BIN ?=
 LOCALNET_E2E_BUILD ?= 1
 LOCALNET_E2E_NODES ?= 5
 LOCALNET_E2E_GENESIS_NETWORK ?= local
@@ -380,68 +383,20 @@ LOCALNET_PROTOCOL_SAFETY_GENESIS_NETWORK ?= local
 .PHONY: help print-env validate release-safety smoke smoke-cli guard-stack-security prepare-dirs \
 	dev-contracting-shell dev-contracting-up dev-contracting-build dev-contracting-down \
 	dev-abci-build dev-abci-up dev-abci-down dev-abci-shell \
-	abci-build abci-up abci-down dev-base-abci-shell \
+	cometbft-abci-build cometbft-abci-up cometbft-abci-down dev-base-abci-shell \
 	dashboard-build dashboard-up dashboard-down dashboard-bds-up dashboard-bds-down \
 	monitoring-up monitoring-down monitoring-bds-up monitoring-bds-down \
 	abci-bds-build abci-bds-up abci-bds-down dev-bds-abci-shell \
-	wipe-bds node-wipe node-wipe-all node-reset \
-	node-stop node-start node-start-bds node-init node-configure node-id \
-	node-status bds-postgres-up bds-snapshot-export bds-snapshot-import \
+	wipe-bds cometbft-node-wipe cometbft-node-wipe-all cometbft-node-reset \
+	cometbft-node-stop cometbft-node-start cometbft-node-start-bds cometbft-node-init cometbft-node-configure cometbft-node-id \
+	cometbft-node-status bds-postgres-up bds-snapshot-export bds-snapshot-import \
 	storage-report \
-	localnet-init localnet-build localnet-up localnet-down localnet-status \
-	localnet-workload localnet-memwatch localnet-leak-hunt localnet-e2e localnet-node-report localnet-vm-tps-bench localnet-protocol-safety \
-	localnet-clean localnet-logs localnet-shell
+	cometbft-localnet-init cometbft-localnet-build cometbft-localnet-up cometbft-localnet-down cometbft-localnet-status \
+	cometbft-localnet-workload cometbft-localnet-memwatch cometbft-localnet-leak-hunt localnet-e2e cometbft-localnet-node-report cometbft-localnet-vm-tps-bench cometbft-localnet-protocol-safety \
+	cometbft-localnet-clean cometbft-localnet-logs cometbft-localnet-shell
 
 help:
-	@printf "Available targets:\n"
-	@printf "  %-24s %s\n" "print-env" "Show resolved workspace and data paths"
-	@printf "  %-24s %s\n" "guard-stack-security" "Validate hardened stack exposure and secret settings"
-	@printf "  %-24s %s\n" "validate" "Validate compose topology and required local paths"
-	@printf "  %-24s %s\n" "release-safety" "Run the cross-repo release gate, including repo validation and localnet safety checks"
-	@printf "  %-24s %s\n" "smoke" "Run the smallest real ABCI bring-up and shutdown path"
-	@printf "  %-24s %s\n" "smoke-cli" "Run the cross-repo operator flow through xian-cli"
-	@printf "  %-24s %s\n" "abci-build" "Build the default integrated node image"
-	@printf "  %-24s %s\n" "abci-up" "Start the integrated node runtime container"
-	@printf "  %-24s %s\n" "abci-down" "Stop the integrated node runtime container"
-	@printf "  %-24s %s\n" "dashboard-build" "Build the optional integrated dashboard image"
-	@printf "  %-24s %s\n" "dashboard-up" "Start the optional integrated dashboard service"
-	@printf "  %-24s %s\n" "dashboard-down" "Stop the optional integrated dashboard service"
-	@printf "  %-24s %s\n" "dashboard-bds-up" "Start the optional dashboard with integrated BDS mode"
-	@printf "  %-24s %s\n" "dashboard-bds-down" "Stop the optional dashboard in integrated BDS mode"
-	@printf "  %-24s %s\n" "monitoring-up" "Start optional Prometheus, Grafana and node-exporter for the integrated node"
-	@printf "  %-24s %s\n" "monitoring-down" "Stop optional Prometheus, Grafana and node-exporter for the integrated node"
-	@printf "  %-24s %s\n" "monitoring-bds-up" "Start optional Prometheus, Grafana and node-exporter for the integrated BDS stack"
-	@printf "  %-24s %s\n" "monitoring-bds-down" "Stop optional Prometheus, Grafana and node-exporter for the integrated BDS stack"
-	@printf "  %-24s %s\n" "abci-bds-build" "Build the integrated ABCI + BDS stack"
-	@printf "  %-24s %s\n" "abci-bds-up" "Start the integrated ABCI + BDS stack"
-	@printf "  %-24s %s\n" "abci-bds-down" "Stop the integrated ABCI + BDS stack"
-	@printf "  %-24s %s\n" "node-init" "Initialize the CometBFT home via a helper container"
-	@printf "  %-24s %s\n" "node-configure" "Render node config via xian-abci's configure helper"
-	@printf "  %-24s %s\n" "node-start/node-stop" "Start or stop the integrated node runtime"
-	@printf "  %-24s %s\n" "node-start-bds" "Start the node runtime with BDS enabled"
-	@printf "  %-24s %s\n" "node-status" "Report integrated runtime state as JSON"
-	@printf "  %-24s %s\n" "bds-snapshot-export" "Export a BDS snapshot to XIAN_BDS_SNAPSHOT_PATH"
-	@printf "  %-24s %s\n" "bds-snapshot-import" "Import a BDS snapshot from XIAN_BDS_SNAPSHOT_PATH"
-	@printf "  %-24s %s\n" "storage-report" "Report host-side chain, BDS, and free-disk usage"
-	@printf "  %-24s %s\n" "dev-abci-build/dev-abci-up" "Developer-only ABCI dev stack targets"
-	@printf "  %-24s %s\n" "dev-contracting-build" "Developer-only contracting image build"
-	@printf "\n  Localnet (multi-node):\n"
-	@printf "  %-24s %s\n" "localnet-init" "Generate localnet assets"
-	@printf "  %-24s %s\n" "localnet-build" "Build the localnet Docker image"
-	@printf "  %-24s %s\n" "localnet-up" "Start all localnet nodes"
-	@printf "  %-24s %s\n" "localnet-down" "Stop all localnet nodes"
-	@printf "  %-24s %s\n" "localnet-status" "Show block height and peer count for each node"
-	@printf "  %-24s %s\n" "localnet-dex-bootstrap" "Deploy canonical DEX contracts and a demo pool to a running localnet"
-	@printf "  %-24s %s\n" "localnet-workload" "Run a deterministic workload scenario (counter_basic or dex_mixed)"
-	@printf "  %-24s %s\n" "localnet-memwatch" "Sample container memory during localnet tx load"
-	@printf "  %-24s %s\n" "localnet-leak-hunt" "Split localnet memory growth by process"
-	@printf "  %-24s %s\n" "localnet-e2e" "Run the 5-validator chain end-to-end suite"
-	@printf "  %-24s %s\n" "localnet-node-report" "Collect the current node capability report from localnet nodes"
-	@printf "  %-24s %s\n" "localnet-vm-tps-bench" "Run the VM-native throughput sweep on a tuned 5-node localnet"
-	@printf "  %-24s %s\n" "localnet-protocol-safety" "Run the 5-validator protocol safety exercise"
-	@printf "  %-24s %s\n" "localnet-logs" "Tail logs from all nodes"
-	@printf "  %-24s %s\n" "localnet-shell" "Open a shell in node-0"
-	@printf "  %-24s %s\n" "localnet-clean" "Stop nodes and delete all localnet data"
+	@printf '%s\n' 		'Native Malachite development and validation:' 		'  localnet-build       Build the native release executable and sync the application' 		'  localnet-init        Initialize a private, source-backed validator group' 		'  localnet-up          Start the validator group and wait for readiness' 		'  localnet-status      Print native validator and application status' 		'  localnet-logs        Print logs for LOCALNET_LOG_NODE (default: 0)' 		'  localnet-down        Stop the group and preserve its home' 		'  node-init/start/stop/status   Manage a separate single-validator development home' 		'  localnet-e2e        Run the disposable five-validator suite' 		'  abci-build          Build the local, unsigned Malachite node image' 		'  validate            Validate the release recipe and repository wiring' 		'  smoke               Exercise native transaction relay and restart' 		'  release-safety      Run the release qualification suite' 		'  print-env           Show workspace and historical Compose settings' 		'Historical CometBFT operations use explicit cometbft- targets.'
 
 print-env:
 	@printf "XIAN_CLI_DIR=%s\n" "$(XIAN_CLI_DIR)"
@@ -553,10 +508,10 @@ validate:
 release-safety:
 	./scripts/release-safety.sh
 
-smoke:
+cometbft-smoke:
 	./scripts/smoke-stack.sh
 
-smoke-cli:
+cometbft-smoke-cli:
 	./scripts/smoke-cli.sh
 
 guard-stack-security:
@@ -595,14 +550,14 @@ dev-abci-shell: dev-abci-up
 
 
 # Runtime container commands
-abci-build: prepare-dirs
+cometbft-abci-build: prepare-dirs
 	$(ABCI_COMPOSE) build --no-cache abci
 
-abci-up: prepare-dirs
+cometbft-abci-up: prepare-dirs
 	$(call maybe_pull_integrated,$(ABCI_COMPOSE),abci)
 	$(ABCI_COMPOSE) up -d $(NODE_UP_BUILD_FLAG) abci
 
-abci-down:
+cometbft-abci-down:
 	$(ABCI_COMPOSE) down --remove-orphans
 
 dashboard-build dashboard-up dashboard-bds-up: XIAN_DASHBOARD_ENABLED := 1
@@ -643,7 +598,7 @@ dev-base-abci-shell:
 
 
 # ABCI BDS Commands
-abci-bds-build abci-bds-up dashboard-bds-up monitoring-bds-up bds-postgres-up bds-snapshot-export bds-snapshot-import node-start-bds: XIAN_BDS_ENABLED=1
+abci-bds-build abci-bds-up dashboard-bds-up monitoring-bds-up bds-postgres-up bds-snapshot-export bds-snapshot-import cometbft-node-start-bds: XIAN_BDS_ENABLED=1
 
 abci-bds-build: prepare-dirs
 	$(ABCI_BDS_COMPOSE) build --no-cache abci postgres postgraphile
@@ -663,36 +618,97 @@ wipe-bds:
 	rm -rf "$(XIAN_BDS_DATA_DIR)"/*
 
 
-# Node runtime commands
-node-wipe:
-	$(ABCI_COMPOSE) run --rm --no-deps --entrypoint /bin/bash abci -lc "rm -rf /root/.cometbft/xian && cometbft unsafe-reset-all"
+# Native development. Signed deployments use xian-deploy.
+XIAN_MALACHITE_LOCALNET_HOME ?= $(STACK_DIR)/.malachite-localnet
+XIAN_MALACHITE_NODE_HOME ?= $(STACK_DIR)/.malachite-node
+LOCALNET_PORT_OFFSET ?= 0
+LOCALNET_GENESIS_PROFILE ?= standard
+LOCALNET_LOG_NODE ?= 0
+LOCALNET_LOG_LINES ?= 50
+MALACHITE_BACKEND = python3 ./scripts/backend.py
+MALACHITE_REPO_ARGS = --abci-dir "$(XIAN_ABCI_DIR)" --configs-dir "$(XIAN_CONFIGS_DIR)"
+MALACHITE_NODE_BIN = $(abspath $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),$(XIAN_ABCI_DIR)/malachite-node/target))/release/xian-malachite
 
-node-wipe-all: wipe-bds node-wipe
+.PHONY: abci-build abci-up abci-down node-init node-start node-status node-stop \
+        localnet-init localnet-build localnet-up localnet-down localnet-status localnet-logs
 
-node-reset: node-wipe node-init
+localnet-build:
+	cargo build --locked --release --manifest-path "$(XIAN_ABCI_DIR)/malachite-node/Cargo.toml"
+	uv sync --locked --project "$(XIAN_ABCI_DIR)" --python "$(XIAN_STACK_PYTHON)"
 
-node-stop:
-	$(ABCI_COMPOSE) down --remove-orphans
+localnet-init:
+	$(MALACHITE_BACKEND) malachite-localnet-init --home "$(XIAN_MALACHITE_LOCALNET_HOME)" \
+		$(MALACHITE_REPO_ARGS) --nodes $(LOCALNET_NODES) --port-offset $(LOCALNET_PORT_OFFSET) \
+		--genesis-profile "$(LOCALNET_GENESIS_PROFILE)"
+
+localnet-up:
+	$(MALACHITE_BACKEND) malachite-localnet-start --home "$(XIAN_MALACHITE_LOCALNET_HOME)" --abci-dir "$(XIAN_ABCI_DIR)"
+
+localnet-down:
+	$(MALACHITE_BACKEND) malachite-localnet-stop --home "$(XIAN_MALACHITE_LOCALNET_HOME)"
+
+localnet-status:
+	$(MALACHITE_BACKEND) malachite-localnet-status --home "$(XIAN_MALACHITE_LOCALNET_HOME)"
+
+localnet-logs:
+	$(MALACHITE_BACKEND) malachite-localnet-logs --home "$(XIAN_MALACHITE_LOCALNET_HOME)" --node $(LOCALNET_LOG_NODE) --lines $(LOCALNET_LOG_LINES)
+
+node-init:
+	$(MALACHITE_BACKEND) malachite-localnet-init --home "$(XIAN_MALACHITE_NODE_HOME)" \
+		$(MALACHITE_REPO_ARGS) --chain-id xian-malachite-node-1 --nodes 1 --port-offset 100
 
 node-start:
+	$(MALACHITE_BACKEND) malachite-localnet-start --home "$(XIAN_MALACHITE_NODE_HOME)" --abci-dir "$(XIAN_ABCI_DIR)"
+
+node-status:
+	$(MALACHITE_BACKEND) malachite-localnet-status --home "$(XIAN_MALACHITE_NODE_HOME)"
+
+node-stop:
+	$(MALACHITE_BACKEND) malachite-localnet-stop --home "$(XIAN_MALACHITE_NODE_HOME)"
+
+abci-build:
+	docker buildx build --load --target integrated-malachite \
+		--build-context "xian-abci=$(XIAN_ABCI_DIR)" --build-context "xian-configs=$(XIAN_CONFIGS_DIR)" \
+		--build-context "xian-contracting=$(XIAN_CONTRACTING_DIR)" --build-context "xian-py=$(XIAN_PY_DIR)" \
+		-t xian-node-malachite:local -f docker/xian-node.Dockerfile .
+
+abci-up: node-start
+abci-down: node-stop
+
+smoke: localnet-build
+	XIAN_MALACHITE_E2E_NODE_BIN="$(MALACHITE_NODE_BIN)" \
+		uv run --locked --group dev pytest -q tests/test_malachite_localnet.py::test_native_malachite_relay_and_restart
+
+# Historical CometBFT runtime commands
+cometbft-node-wipe:
+	$(ABCI_COMPOSE) run --rm --no-deps --entrypoint /bin/bash abci -lc "rm -rf /root/.cometbft/xian && cometbft unsafe-reset-all"
+
+cometbft-node-wipe-all: wipe-bds cometbft-node-wipe
+
+cometbft-node-reset: cometbft-node-wipe cometbft-node-init
+
+cometbft-node-stop:
+	$(ABCI_COMPOSE) down --remove-orphans
+
+cometbft-node-start:
 	$(call maybe_pull_integrated,$(ABCI_COMPOSE),abci)
 	$(ABCI_COMPOSE) up -d $(NODE_UP_BUILD_FLAG) abci
 
-node-start-bds:
+cometbft-node-start-bds:
 	$(call maybe_pull_integrated,$(ABCI_BDS_COMPOSE),abci)
 	$(call maybe_build_postgraphile,$(ABCI_BDS_COMPOSE))
 	$(ABCI_BDS_COMPOSE) up -d $(NODE_UP_BUILD_FLAG) abci postgres postgraphile
 
-node-init:
+cometbft-node-init:
 	$(ABCI_COMPOSE) run --rm --no-deps --entrypoint cometbft abci init
 
-node-configure: guard-stack-security
+cometbft-node-configure: guard-stack-security
 	@python3 ./scripts/configure_node.py
 
-node-id:
+cometbft-node-id:
 	$(ABCI_COMPOSE) run --rm --no-deps --entrypoint cometbft abci show-node-id
 
-node-status:
+cometbft-node-status:
 	@./scripts/node-status.sh
 
 bds-postgres-up: prepare-dirs
@@ -722,27 +738,27 @@ storage-report:
 
 # ── Localnet (multi-node) ────────────────────────────────────────────
 
-localnet-init:
+cometbft-localnet-init:
 	uv run --locked --project "$(XIAN_ABCI_DIR)" --python "$(XIAN_STACK_PYTHON)" python3 ./scripts/localnet-init.py --nodes $(LOCALNET_NODES) --validator-key-type "$(LOCALNET_VALIDATOR_KEY_TYPE)" --genesis-network "$(XIAN_LOCALNET_GENESIS_NETWORK)" --clean
 
-localnet-build:
+cometbft-localnet-build:
 	$(LOCALNET_COMPOSE) build $(LOCALNET_BUILD_SERVICE)
 
-localnet-up:
+cometbft-localnet-up:
 	@if [ ! -f docker-compose-localnet.yml ]; then \
-		echo "ERROR: Run 'make localnet-init' first." >&2; exit 1; \
+		echo "ERROR: Run 'make cometbft-localnet-init' first." >&2; exit 1; \
 	fi
 	$(LOCALNET_COMPOSE) up -d
 
-localnet-down:
+cometbft-localnet-down:
 	@if [ -f docker-compose-localnet.yml ]; then \
 		$(LOCALNET_COMPOSE) down $(if $(filter 1,$(LOCALNET_REMOVE_VOLUMES)),--volumes); \
 	fi
 
-localnet-status:
+cometbft-localnet-status:
 	@./scripts/localnet-status.sh
 
-localnet-dex-bootstrap:
+cometbft-localnet-dex-bootstrap:
 	uv run --project "$(XIAN_PY_DIR)" --extra hybrid --with "$(XIAN_CONTRACTING_DIR)" --python "$(XIAN_STACK_PYTHON)" python3 ./scripts/localnet-dex-bootstrap.py \
 		--dex-bundle "$(XIAN_DEX_BUNDLE)" \
 		$(if $(XIAN_DEX_CONTRACTS_DIR),--dex-contracts-dir "$(XIAN_DEX_CONTRACTS_DIR)",) \
@@ -763,7 +779,7 @@ localnet-dex-bootstrap:
 		--liquidity-demo-token-amount $(LOCALNET_DEX_LIQUIDITY_DEMO_TOKEN_AMOUNT) \
 		--test-swap-amount $(LOCALNET_DEX_TEST_SWAP_AMOUNT)
 
-localnet-workload:
+cometbft-localnet-workload:
 	uv run --project "$(XIAN_PY_DIR)" --with "$(XIAN_CONTRACTING_DIR)" --python "$(XIAN_STACK_PYTHON)" python3 ./scripts/localnet-workload.py \
 		--scenario "$(LOCALNET_WORKLOAD_SCENARIO)" \
 		--seed "$(LOCALNET_WORKLOAD_SEED)" \
@@ -781,10 +797,10 @@ localnet-workload:
 		--receipt-workers $(LOCALNET_RECEIPT_WORKERS) \
 		$(if $(filter 0,$(LOCALNET_WORKLOAD_MEASURE_MEMORY)),--no-measure-memory,--measure-memory)
 
-localnet-memwatch:
+cometbft-localnet-memwatch:
 	uv run --project "$(XIAN_PY_DIR)" --python "$(XIAN_STACK_PYTHON)" python3 ./scripts/localnet-memwatch.py $(LOCALNET_MEMWATCH_MINUTES)
 
-localnet-leak-hunt:
+cometbft-localnet-leak-hunt:
 	uv run --project "$(XIAN_PY_DIR)" --python "$(XIAN_STACK_PYTHON)" python3 ./scripts/localnet-leak-hunt.py $(LOCALNET_LEAK_HUNT_MINUTES)
 
 ifneq ($(filter core full,$(LOCALNET_E2E_SUITE)),)
@@ -793,10 +809,13 @@ endif
 
 .PHONY: matrict-localnet-inputs
 matrict-localnet-inputs:
-	./scripts/prepare-matrict-localnet.sh
+	XIAN_JS_DIR="$(XIAN_JS_DIR)" ./scripts/prepare-matrict-localnet.sh $(if $(filter malachite,$(LOCALNET_E2E_ENGINE)),--native)
 
 localnet-e2e:
 	uv run --frozen --project "$(CURDIR)" --python "$(XIAN_STACK_PYTHON)" python3 ./scripts/localnet-e2e.py \
+		--engine "$(LOCALNET_E2E_ENGINE)" \
+		$(if $(strip $(LOCALNET_E2E_NODE_BIN)),--malachite-node-bin "$(LOCALNET_E2E_NODE_BIN)") \
+		--xian-js-dir "$(XIAN_JS_DIR)" \
 		--suite "$(LOCALNET_E2E_SUITE)" \
 		$(if $(filter 0,$(LOCALNET_E2E_BOOTSTRAP)),--no-bootstrap,--bootstrap) \
 		$(if $(filter 1,$(LOCALNET_E2E_BUILD)),--build,--no-build) \
@@ -827,18 +846,18 @@ localnet-e2e:
 		--soak-progress-interval-seconds $(LOCALNET_E2E_SOAK_PROGRESS_INTERVAL_SECONDS) \
 		$(if $(filter 1,$(LOCALNET_E2E_INTENTKIT_X402)),--intentkit-x402,--no-intentkit-x402)
 
-localnet-node-report:
+cometbft-localnet-node-report:
 	python3 ./scripts/localnet_node_report.py \
 		--timeout-seconds 5
 
-localnet-vm-tps-bench:
+cometbft-localnet-vm-tps-bench:
 	@bash -lc 'set -euo pipefail; \
-		trap "cd \"$(CURDIR)\" && $(MAKE) localnet-down >/dev/null" EXIT; \
+		trap "cd \"$(CURDIR)\" && $(MAKE) cometbft-localnet-down >/dev/null" EXIT; \
 		cd "$(CURDIR)"; \
 		XIAN_LOCALNET_PROFILE="$(LOCALNET_TPS_BENCH_PROFILE)" \
 		XIAN_LOCALNET_PORT_OFFSET="$(LOCALNET_TPS_BENCH_PORT_OFFSET)" \
 		LOCALNET_NODES="$(LOCALNET_TPS_BENCH_NODES)" \
-		$(MAKE) localnet-init localnet-build localnet-up; \
+		$(MAKE) cometbft-localnet-init cometbft-localnet-build cometbft-localnet-up; \
 		uv run --project "$(XIAN_PY_DIR)" --python "$(XIAN_STACK_PYTHON)" python3 ./scripts/localnet-tps-bench.py \
 			--scenario "$(LOCALNET_TPS_BENCH_SCENARIO)" \
 			--ops $(LOCALNET_TPS_BENCH_OPS) \
@@ -849,7 +868,7 @@ localnet-vm-tps-bench:
 			--heavy-rounds $(LOCALNET_TPS_BENCH_HEAVY_ROUNDS) $(LOCALNET_TPS_BENCH_ARGS); \
 	'
 
-localnet-protocol-safety:
+cometbft-localnet-protocol-safety:
 	uv run --project "$(XIAN_ABCI_DIR)" --with "$(XIAN_PY_DIR)" --python "$(XIAN_STACK_PYTHON)" python3 ./scripts/localnet-protocol-safety.py \
 		$(if $(filter 0,$(LOCALNET_PROTOCOL_SAFETY_BOOTSTRAP)),--no-bootstrap,--bootstrap) \
 		$(if $(filter 1,$(LOCALNET_PROTOCOL_SAFETY_BUILD)),--build,--no-build) \
@@ -860,19 +879,19 @@ localnet-protocol-safety:
 		--log-level "$(LOCALNET_PROTOCOL_SAFETY_LOG_LEVEL)" \
 		--rpc-timeout-seconds $(LOCALNET_PROTOCOL_SAFETY_RPC_TIMEOUT_SECONDS)
 
-localnet-logs:
+cometbft-localnet-logs:
 	$(LOCALNET_COMPOSE) logs -f --tail=50
 
-localnet-shell:
+cometbft-localnet-shell:
 	$(LOCALNET_COMPOSE) exec node-0 /bin/bash
 
-localnet-clean:
+cometbft-localnet-clean:
 	@if [ "$(FORCE)" != "1" ]; then \
 		echo "localnet-clean will delete .localnet/, its Docker volumes, and docker-compose-localnet.yml."; \
 		echo "All localnet state (keys, data, logs) will be lost."; \
-		echo "Re-run with FORCE=1 to confirm: make localnet-clean FORCE=1"; \
+		echo "Re-run with FORCE=1 to confirm: make cometbft-localnet-clean FORCE=1"; \
 		exit 1; \
 	fi
-	$(MAKE) localnet-down LOCALNET_REMOVE_VOLUMES=1
+	$(MAKE) cometbft-localnet-down LOCALNET_REMOVE_VOLUMES=1
 	rm -rf .localnet
 	rm -f docker-compose-localnet.yml

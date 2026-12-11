@@ -67,7 +67,7 @@ def configuration_probe(tmp_path):
             "CONFIGURE_ARGS": "--moniker placeholder",
             **(overrides or {}),
         }
-        command = ["make", "--no-print-directory", "node-configure", *make_arguments]
+        command = ["make", "--no-print-directory", "cometbft-node-configure", *make_arguments]
         result = subprocess.run(
             command, cwd=ROOT, env=environment, capture_output=True, text=True, check=False
         )

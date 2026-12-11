@@ -15,11 +15,11 @@ ROOT = Path(__file__).absolute().parents[1]
 
 @pytest.fixture
 def upstream_manifest(tmp_path):
-    data = release_manifest.load_manifest(ROOT / "release-manifest.json")
+    data = release_manifest.load_manifest(ROOT / "release-manifest.cometbft.json")
     for field in ("cometbft_patch_path", "cometbft_patch_sha256", "cometbft_history_revision"):
         data["build"].pop(field, None)
     data["build"].pop("cometbft_abci_flush_patch_sha256", None)
-    path = tmp_path / "release-manifest.json"
+    path = tmp_path / "release-manifest.cometbft.json"
     path.write_text(json.dumps(data))
     return path, data
 
@@ -28,7 +28,7 @@ def upstream_manifest(tmp_path):
 def patched_manifest():
     import hashlib
 
-    data = release_manifest.load_manifest(ROOT / "release-manifest.json")
+    data = release_manifest.load_manifest(ROOT / "release-manifest.cometbft.json")
     patch = ROOT / "docker/cometbft-abci-flush-2ms.patch"
     data["build"]["cometbft_abci_flush_patch_sha256"] = hashlib.sha256(
         patch.read_bytes()
@@ -166,7 +166,7 @@ def test_native_tools_use_the_verified_release_source_and_receipt_helper(tmp_pat
 
     monkeypatch.setattr(builder.subprocess, "run", record)
     builder.build(binary_dir)
-    build = release_manifest.load_manifest(ROOT / "release-manifest.json")["build"]
+    build = release_manifest.load_manifest(ROOT / "release-manifest.cometbft.json")["build"]
     assert calls[0][1]["env"]["COMETBFT_SOURCE_SHA256"] == build["cometbft_source_sha256"]
     assert calls[1][0][-1] == "./cmd/cometbft"
     assert calls[0][1]["env"]["COMETBFT_ABCI_FLUSH_PATCH_SHA256"] == ""
@@ -176,7 +176,7 @@ def test_native_tools_use_the_verified_release_source_and_receipt_helper(tmp_pat
 
 
 def test_current_manifest_and_dockerfile_default_to_stock_cometbft():
-    data = release_manifest.load_manifest(ROOT / "release-manifest.json")
+    data = release_manifest.load_manifest(ROOT / "release-manifest.cometbft.json")
     build = data["build"]
     dockerfile = (ROOT / "docker/xian-node.Dockerfile").read_text()
     assert "cometbft_abci_flush_patch_sha256" not in build

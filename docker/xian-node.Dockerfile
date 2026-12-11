@@ -71,6 +71,27 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 FROM ${RUST_IMAGE} AS rust-toolchain
 
+FROM rust-toolchain AS malachite-builder
+
+ARG MALACHITE_VERSION=
+ARG MALACHITE_CARGO_LOCK_SHA256=
+WORKDIR /src/malachite-node
+COPY --from=xian-abci malachite-node/Cargo.toml malachite-node/Cargo.lock malachite-node/build.rs ./
+COPY --from=xian-abci malachite-node/src ./src
+COPY --from=xian-abci protos /src/protos
+
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    set -eu; \
+    if [ -n "${MALACHITE_CARGO_LOCK_SHA256}" ]; then \
+        echo "${MALACHITE_CARGO_LOCK_SHA256}  Cargo.lock" | sha256sum -c -; \
+    fi; \
+    cargo fetch --locked; \
+    RUSTFLAGS="--remap-path-prefix=/src=." cargo build --frozen --release; \
+    install -D target/release/xian-malachite /out/xian-malachite; \
+    if [ -n "${MALACHITE_VERSION}" ]; then \
+        test "$(/out/xian-malachite --version)" = "xian-malachite ${MALACHITE_VERSION}"; \
+    fi
+
 FROM ${UV_IMAGE} AS uv-bin
 
 FROM ${PYTHON_IMAGE} AS python-wheel-builder
@@ -105,9 +126,6 @@ WORKDIR /tmp/build
 
 COPY --from=rust-toolchain /usr/local/cargo /usr/local/cargo
 COPY --from=rust-toolchain /usr/local/rustup /usr/local/rustup
-COPY --from=xian-py . /tmp/build/xian-py
-COPY --from=xian-contracting . /tmp/build/xian-contracting
-COPY --from=xian-abci . /tmp/build/xian-abci
 COPY docker/python-runtime-requirements.txt /tmp/build/python-runtime-requirements.txt
 
 RUN python -m pip install --upgrade \
@@ -116,26 +134,25 @@ RUN python -m pip install --upgrade \
     wheel=="${WHEEL_VERSION}" \
     maturin=="${MATURIN_VERSION}" \
     && python -m pip download --require-hashes --dest /tmp/wheels \
-    -r /tmp/build/python-runtime-requirements.txt \
-    && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-accounts \
+    -r /tmp/build/python-runtime-requirements.txt
+
+COPY --from=xian-py . /tmp/build/xian-py
+COPY --from=xian-contracting . /tmp/build/xian-contracting
+
+RUN python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-accounts \
     && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-compiler-core \
     && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-runtime-types \
     && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-vm-core \
     && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-py \
-    && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting \
-    && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-abci
+    && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting
 
-FROM ${PYTHON_IMAGE} AS node-base
+# Reuse dependency wheels when the ABCI checkout changes.
+COPY --from=xian-abci . /tmp/build/xian-abci
+RUN python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-abci
+
+FROM ${PYTHON_IMAGE} AS app-base
 
 ARG DEBIAN_SNAPSHOT
-ARG COMETBFT_VERSION
-ARG COMETBFT_SOURCE_COMMIT
-ARG COMETBFT_ABCI_FLUSH_PATCH_SHA256
-ARG TARGETARCH
-
-LABEL org.xian.cometbft.version="${COMETBFT_VERSION}" \
-    org.xian.cometbft.source.commit="${COMETBFT_SOURCE_COMMIT}" \
-    org.xian.cometbft.abci-flush-patch.sha256="${COMETBFT_ABCI_FLUSH_PATCH_SHA256}"
 ARG SOURCE_DATE_EPOCH
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -172,12 +189,6 @@ COPY --from=xian-configs networks /opt/xian-configs/networks
 COPY --from=xian-configs templates /opt/xian-configs/templates
 COPY --from=python-wheel-builder /tmp/wheels /tmp/wheels
 COPY --from=python-wheel-builder /tmp/build/python-runtime-requirements.txt /tmp/python-runtime-requirements.txt
-COPY --from=cometbft-builder /out/cometbft /usr/local/bin/cometbft
-COPY --from=cometbft-builder /out/xian-validator-key /usr/local/bin/xian-validator-key
-COPY --from=cometbft-builder /out/xian-node-store-inspect /usr/local/bin/xian-node-store-inspect
-COPY --chmod=0755 scripts/node_store_runtime_guard.py /usr/local/bin/xian-node-store-check-stopped
-COPY --from=cometbft-builder /out/cometbft-provenance.json /usr/local/share/xian/cometbft-provenance.json
-
 # Release image reproducibility: uv injects two non-deterministic artifacts into
 # this layer that `rewrite-timestamp` cannot normalize (they are bytes *inside*
 # files, not filesystem mtimes), and they were the sole source of release rootfs
@@ -220,6 +231,21 @@ if not compileall.compile_dir(
     raise SystemExit("Python runtime bytecode compilation failed")
 PY
 
+FROM app-base AS node-base
+
+ARG COMETBFT_VERSION
+ARG COMETBFT_SOURCE_COMMIT
+ARG COMETBFT_ABCI_FLUSH_PATCH_SHA256
+LABEL org.xian.consensus.engine="cometbft" \
+    org.xian.cometbft.version="${COMETBFT_VERSION}" \
+    org.xian.cometbft.source.commit="${COMETBFT_SOURCE_COMMIT}" \
+    org.xian.cometbft.abci-flush-patch.sha256="${COMETBFT_ABCI_FLUSH_PATCH_SHA256}"
+COPY --from=cometbft-builder /out/cometbft /usr/local/bin/cometbft
+COPY --from=cometbft-builder /out/xian-validator-key /usr/local/bin/xian-validator-key
+COPY --from=cometbft-builder /out/xian-node-store-inspect /usr/local/bin/xian-node-store-inspect
+COPY --chmod=0755 scripts/node_store_runtime_guard.py /usr/local/bin/xian-node-store-check-stopped
+COPY --from=cometbft-builder /out/cometbft-provenance.json /usr/local/share/xian/cometbft-provenance.json
+
 FROM node-base AS integrated
 
 ARG S6_OVERLAY_VERSION=3.2.3.0
@@ -257,3 +283,14 @@ RUN uv pip install --system pytest parameterized
 
 WORKDIR /workspace
 CMD ["/bin/bash"]
+
+FROM app-base AS integrated-malachite
+
+ARG MALACHITE_VERSION=
+ARG MALACHITE_CARGO_LOCK_SHA256=
+LABEL org.xian.consensus.engine="malachite" \
+    org.xian.malachite.version="${MALACHITE_VERSION}" \
+    org.xian.malachite.cargo-lock.sha256="${MALACHITE_CARGO_LOCK_SHA256}"
+COPY --from=malachite-builder /out/xian-malachite /usr/local/bin/xian-malachite
+COPY --chmod=0755 docker/malachite/run-node.sh /usr/local/bin/xian-malachite-service
+ENTRYPOINT ["/usr/local/bin/xian-malachite-service"]

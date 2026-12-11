@@ -13,6 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import release_orchestrator as orchestrator
+from release_manifest import malachite_candidate
 
 
 @pytest.mark.parametrize(
@@ -118,6 +119,40 @@ def test_release_planning_includes_the_source_of_a_move_to_excluded_docs(tmp_pat
     git("update-ref", "refs/remotes/origin/main", "HEAD")
 
     assert orchestrator.relevant_changed_files(unit, "v1.0.0") == ["app.py"]
+
+
+def test_native_release_advances_executable_source_and_lock_together(
+    tmp_path, release_repo, monkeypatch
+):
+    repo_root = Path(__file__).resolve().parents[1]
+    legacy = (repo_root / "release-manifest.cometbft.json").read_text()
+    (tmp_path / "release-manifest.cometbft.json").write_text(legacy)
+    candidate = malachite_candidate(json.loads(legacy), "a" * 40, "0.1.0", "b" * 64, "native")
+    recipe = tmp_path / "release-manifest.json"
+    recipe.write_text(json.dumps(candidate))
+    revised_ref = "c" * 40
+
+    def resolve(repo, *_args):
+        return (
+            revised_ref if repo.name == "xian-abci" else candidate["components"][repo.name]["ref"]
+        )
+
+    def read_new_lock(repo_path, ref):
+        assert repo_path == orchestrator.REPOS["xian-abci"].path
+        assert ref == revised_ref
+        return "0.1.1", "d" * 64
+
+    monkeypatch.setattr(orchestrator, "run_git", resolve)
+    monkeypatch.setattr(orchestrator, "malachite_source_inputs", read_new_lock)
+    unit = orchestrator.UNITS["xian-stack"]
+    plan = orchestrator.ReleasePlan(unit, "v1.0.0", "1.0.0", None, "1.0.1", "patch", [], "")
+
+    assert orchestrator.sync_unit_files(plan, {}) == [recipe]
+    revised = json.loads(recipe.read_text())
+    assert revised["components"]["xian-abci"]["ref"] == revised_ref
+    assert revised["build"]["malachite_version"] == "0.1.1"
+    assert revised["build"]["malachite_cargo_lock_sha256"] == "d" * 64
+    assert (tmp_path / "release-manifest.cometbft.json").read_text() == legacy
 
 
 @pytest.mark.parametrize("stable_tag", [None, "v1.0.0"])

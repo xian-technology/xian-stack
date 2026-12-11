@@ -12,7 +12,7 @@ from release_manifest import cometbft_build_id, load_manifest, validate_manifest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def build(directory, *, manifest_path=ROOT / "release-manifest.json"):
+def build(directory, *, manifest_path=ROOT / "release-manifest.cometbft.json"):
     manifest = load_manifest(manifest_path)
     validate_manifest(manifest)
     settings = manifest["build"]
@@ -54,6 +54,6 @@ def build(directory, *, manifest_path=ROOT / "release-manifest.json"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / ".artifacts/comet-bin")
-    parser.add_argument("--manifest", type=Path, default=ROOT / "release-manifest.json")
+    parser.add_argument("--manifest", type=Path, default=ROOT / "release-manifest.cometbft.json")
     args = parser.parse_args()
     build(args.output, manifest_path=args.manifest)

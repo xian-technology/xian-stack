@@ -30,10 +30,6 @@ def _run_release_safety(tmp_path, *arguments, e2e_exit=0):
         GITHUB_ACTIONS="false",
         RELEASE_TEST_CALLS=str(calls),
         RELEASE_TEST_EXIT=str(e2e_exit),
-        XIAN_STACK_SECRETS_ENV=str(tmp_path / "secrets.env"),
-        XIAN_COMETBFT_HOME=str(tmp_path / "node"),
-        XIAN_BDS_DATA_DIR=str(tmp_path / "bds"),
-        XIAN_CONTRACTS_DIR=str(tmp_path / "contracts"),
     )
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
@@ -52,20 +48,16 @@ def test_release_wrapper_requires_full_suite_and_preserves_failure(tmp_path, e2e
     result, calls = _run_release_safety(
         tmp_path,
         "--skip-repo-validation",
-        "--skip-protocol-safety",
-        "--skip-vm-report",
         e2e_exit=e2e_exit,
     )
     assert result.returncode == e2e_exit, result.stderr
     assert calls == [
-        ["localnet-e2e", "LOCALNET_E2E_SUITE=full"],
-        ["localnet-down"],
+        ["localnet-e2e", "LOCALNET_E2E_ENGINE=malachite", "LOCALNET_E2E_SUITE=full"],
     ]
 
 
-def test_release_wrapper_rejects_the_removed_validator_governance_alias(tmp_path):
-    # --skip-protocol-safety is the one spelling; the old alias is refused.
-    result, calls = _run_release_safety(tmp_path, "--skip-validator-governance")
+def test_release_wrapper_rejects_the_removed_protocol_safety_toggle(tmp_path):
+    result, calls = _run_release_safety(tmp_path, "--skip-protocol-safety")
     assert result.returncode == 1
-    assert "unknown argument: --skip-validator-governance" in result.stderr
+    assert "unknown argument: --skip-protocol-safety" in result.stderr
     assert calls == []

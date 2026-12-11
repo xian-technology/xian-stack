@@ -9,6 +9,8 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+from release_manifest import COMETBFT_BUILD_FIELDS, MALACHITE_BUILD_FIELDS, consensus_engine
+
 SUPPORTED_PLATFORMS = ("linux/amd64", "linux/arm64")
 SUPPORTED_TARGETS = ("integrated", "split")
 
@@ -210,6 +212,7 @@ def build_platform_archive(
     archive_path: Path,
 ) -> None:
     build = manifest["build"]
+    engine = consensus_engine(manifest)
     labels = expected_image_labels(image_release)[target]
     stack_root = workspace_root / "xian-stack"
     command = [
@@ -220,7 +223,7 @@ def build_platform_archive(
         "--file",
         str(stack_root / "docker" / "xian-node.Dockerfile"),
         "--target",
-        target,
+        "integrated-malachite" if target == "integrated" and engine == "malachite" else target,
         "--platform",
         platform,
         "--build-context",
@@ -233,8 +236,6 @@ def build_platform_archive(
         f"xian-py={workspace_root / 'xian-py'}",
         "--build-arg",
         f"PYTHON_IMAGE={build['python_image']}",
-        "--build-arg",
-        f"GO_IMAGE={build['go_image']}",
         "--build-arg",
         f"RUST_IMAGE={build['rust_image']}",
         "--build-arg",
@@ -251,27 +252,15 @@ def build_platform_archive(
         f"WHEEL_VERSION={build['wheel_version']}",
         "--build-arg",
         f"MATURIN_VERSION={build['maturin_version']}",
-        "--build-arg",
-        f"COMETBFT_VERSION={build['cometbft_version']}",
-        "--build-arg",
-        f"COMETBFT_SOURCE_URL={build['cometbft_source_url']}",
-        "--build-arg",
-        f"COMETBFT_SOURCE_SHA256={build['cometbft_source_sha256']}",
-        "--build-arg",
-        f"COMETBFT_SOURCE_COMMIT={build['cometbft_source_commit']}",
-        "--build-arg",
-        f"COMETBFT_ABCI_FLUSH_PATCH_SHA256={build.get('cometbft_abci_flush_patch_sha256', '')}",
-        "--build-arg",
-        f"S6_OVERLAY_VERSION={build['s6_overlay_version']}",
-        "--build-arg",
-        f"S6_OVERLAY_NOARCH_SHA256={build['s6_overlay_noarch_sha256']}",
-        "--build-arg",
-        f"S6_OVERLAY_X86_64_SHA256={build['s6_overlay_x86_64_sha256']}",
-        "--build-arg",
-        f"S6_OVERLAY_AARCH64_SHA256={build['s6_overlay_aarch64_sha256']}",
         "--output",
         f"type=oci,dest={archive_path},rewrite-timestamp=true",
     ]
+    if engine == "malachite":
+        engine_build_fields = MALACHITE_BUILD_FIELDS
+    else:
+        engine_build_fields = (*COMETBFT_BUILD_FIELDS, "cometbft_abci_flush_patch_sha256")
+    for field in engine_build_fields:
+        command.extend(["--build-arg", f"{field.upper()}={build.get(field, '')}"])
     for label in labels:
         command.extend(["--label", label])
     subprocess.run(command, check=True)

@@ -83,6 +83,8 @@ jobs:
 
       - name: Check out frozen release dependencies
         uses: ./xian-stack/.github/actions/checkout-localnet
+        with:
+          manifest: ${{ hashFiles('xian-stack/release-manifest.malachite.json') != '' && 'release-manifest.malachite.json' || 'release-manifest.json' }}
 
       - name: Download original signed release metadata
         uses: actions/download-artifact@v8
@@ -101,7 +103,10 @@ jobs:
           import json, os
           from pathlib import Path
           read = lambda p: json.loads(Path(p).read_text())
-          assert read('release-assets/release-manifest.json') == read('xian-stack/release-manifest.json')
+          source = Path('xian-stack/release-manifest.malachite.json')
+          if not source.is_file():
+              source = Path('xian-stack/release-manifest.json')
+          assert read('release-assets/release-manifest.json') == read(source)
           release = read('release-assets/image-release.json')
           assert release['version'] == os.environ['RELEASE_TAG'][1:], 'version mismatch'
           for image in release['images'].values():
@@ -117,7 +122,7 @@ jobs:
       - name: Restore recorded Rust wheel dependencies
         run: |
           python tooling/scripts/release_rust_inputs.py \
-            --manifest xian-stack/release-manifest.json \
+            --manifest release-assets/release-manifest.json \
             --contracting-root xian-contracting > rust-inputs.json
 
       - name: Set up QEMU
@@ -128,7 +133,7 @@ jobs:
         if: '!inputs.finalize_release'
         run: |
           python tooling/scripts/release_layer_diagnostics.py \
-            --manifest xian-stack/release-manifest.json \
+            --manifest release-assets/release-manifest.json \
             --image-release release-assets/image-release.json \
             --workspace-root "$GITHUB_WORKSPACE" \
             --output-dir diagnostics
@@ -143,7 +148,7 @@ jobs:
             done
           fi
           python tooling/scripts/verify_release_reproducibility.py \
-            --manifest xian-stack/release-manifest.json \
+            --manifest release-assets/release-manifest.json \
             --image-release release-assets/image-release.json \
             --workspace-root "$GITHUB_WORKSPACE" > reproducibility.json
           cat reproducibility.json

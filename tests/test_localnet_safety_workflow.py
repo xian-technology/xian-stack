@@ -32,13 +32,16 @@ def uploaded_paths(text):
     return paths
 
 
-def test_five_node_jobs_are_serial_and_replay_only_remains_independent():
+def test_scheduled_safety_runs_native_localnet_and_uploads_only_public_proof():
     text = (ROOT / ".github/workflows/localnet-safety.yml").read_text()
     release = job(text, "release-safety-localnet")
-    assert re.search(r"^    needs: protocol-safety-localnet$", release, re.MULTILINE)
+    assert "protocol-safety-localnet:" not in text
     assert "!inputs.replay_run_id && !inputs.replay_corpus_ref" in release
+    assert "run: ./scripts/release-safety.sh --skip-repo-validation" in release
+    assert "--network .localnet/network.json" not in release
+    assert uploaded_paths(release) == ["xian-stack/.artifacts/public-localnet-e2e"]
     replay = job(text, "replay-architecture")
-    assert "needs: [release-safety-localnet, import-replay-corpus]" in replay
+    assert "needs: import-replay-corpus" in replay
     assert "always()" in replay and "inputs.replay_run_id != ''" in replay
     assert "!cancelled()" in replay
 
@@ -75,19 +78,18 @@ def test_replay_ref_inputs_are_immutable_and_both_digests_are_exposed():
     assert "archive SHA256" in text and "manifest SHA256" in text
 
 
-def test_any_replay_input_prevents_both_network_jobs():
+def test_any_replay_input_prevents_the_network_job():
     text = (ROOT / ".github/workflows/localnet-safety.yml").read_text()
-    for name in ("protocol-safety-localnet", "release-safety-localnet"):
-        body = job(text, name)
-        condition = re.search(r"^    if: (.+)$", body, re.MULTILINE)[1]
-        for field in (
-            "replay_run_id",
-            "replay_corpus_ref",
-            "replay_archive_sha256",
-            "replay_manifest_sha256",
-        ):
-            assert "!inputs." + field in condition
-        assert "||" not in condition
+    body = job(text, "release-safety-localnet")
+    condition = re.search(r"^    if: (.+)$", body, re.MULTILINE)[1]
+    for field in (
+        "replay_run_id",
+        "replay_corpus_ref",
+        "replay_archive_sha256",
+        "replay_manifest_sha256",
+    ):
+        assert "!inputs." + field in condition
+    assert "||" not in condition
 
 
 def test_ref_import_validates_before_data_checkout_and_uploads_only_validated_files():
@@ -115,10 +117,11 @@ def test_ref_import_validates_before_data_checkout_and_uploads_only_validated_fi
     assert "${{" not in shell
 
 
-def test_native_replays_are_serial_and_accept_only_successful_import_or_unmixed_prior_run():
+def test_historical_replays_accept_only_successful_import_or_unmixed_prior_run():
     text = (ROOT / ".github/workflows/localnet-safety.yml").read_text()
     body = job(text, "replay-architecture")
-    assert "needs: [release-safety-localnet, import-replay-corpus]" in body
+    assert "needs: import-replay-corpus" in body
+    assert "needs.release-safety-localnet.result" not in body
     assert "needs.import-replay-corpus.result == 'success'" in body
     assert "inputs.replay_run_id != '' && !inputs.replay_corpus_ref" in body
     assert "!inputs.replay_archive_sha256 && !inputs.replay_manifest_sha256" in body

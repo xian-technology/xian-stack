@@ -225,7 +225,9 @@ def identity(workspace, binary):
 
     from release_manifest import cometbft_build_id, validate_cometbft_pins
 
-    build = json.loads((workspace / "xian-stack/release-manifest.json").read_text())["build"]
+    build = json.loads((workspace / "xian-stack/release-manifest.cometbft.json").read_text())[
+        "build"
+    ]
     validate_cometbft_pins(build)
     version = subprocess.check_output([binary, "version"], text=True).strip()
     if version.partition("+")[2] != cometbft_build_id(build):

@@ -19,8 +19,20 @@ def dry_run(target, **environment):
     ).stdout
 
 
-def test_localnet_init_generates_a_clean_localnet_for_the_requested_genesis():
-    recipe = dry_run("localnet-init", LOCALNET_NODES="5", XIAN_LOCALNET_GENESIS_NETWORK="local")
+def test_localnet_defaults_use_the_native_backend():
+    init = dry_run("localnet-init", LOCALNET_NODES="5", LOCALNET_GENESIS_PROFILE="strict")
+    assert "malachite-localnet-init" in init
+    assert "--nodes 5" in init
+    assert '--genesis-profile "strict"' in init
+    assert "malachite-localnet-start" in dry_run("localnet-up")
+    assert "malachite-localnet-stop" in dry_run("localnet-down")
+    assert "malachite-localnet-status" in dry_run("localnet-status")
+
+
+def test_archived_localnet_init_uses_the_historical_genesis():
+    recipe = dry_run(
+        "cometbft-localnet-init", LOCALNET_NODES="5", XIAN_LOCALNET_GENESIS_NETWORK="local"
+    )
     assert "./scripts/localnet-init.py --nodes 5" in recipe
     assert '--genesis-network "local"' in recipe
     assert "--clean" in recipe
