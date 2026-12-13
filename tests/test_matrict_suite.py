@@ -113,3 +113,45 @@ def test_malachite_private_checkpoint_binds_the_successor_to_the_certified_paren
     successor["last_block_id"]["hash"] = "WRONG"
     with pytest.raises(E2EError, match="checkpoint and successor disagree"):
         asyncio.run(malachite_checkpoint_at(rpc, 70, 0))
+
+
+def test_malachite_private_phase_runs_one_network_at_a_time(tmp_path, monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    import localnet_malachite_e2e as native
+    import localnet_malachite_matrict as private
+
+    runner = native.MalachiteE2EMixin()
+    runner.output_dir = tmp_path
+    runner.args = argparse.Namespace(port_offset=1000, xian_js_dir=tmp_path)
+    runner.nodes = [
+        argparse.Namespace(index=i, moniker=str(i), mempool_port=38002 + 3 * i) for i in range(5)
+    ]
+    running = set(range(5))
+
+    async def stop(node):
+        running.remove(node.index)
+
+    async def start(nodes):
+        assert not running
+        running.update(node.index for node in nodes)
+
+    async def qualify(_args):
+        assert not running
+        return {"validators": 5}
+
+    runner.native = argparse.Namespace(
+        network=argparse.Namespace(nodes=runner.nodes),
+        node_bin=tmp_path / "node",
+        stop_node=stop,
+        start_nodes=start,
+    )
+    runner.await_validator_heights = AsyncMock()
+    monkeypatch.setattr(native, "query", AsyncMock(return_value=None))
+    monkeypatch.setattr(native, "height", AsyncMock(side_effect=[8, 8, 9, 8, 8]))
+    monkeypatch.setattr(private, "qualify", qualify)
+    session = object()
+    assert asyncio.run(runner.matrict_phase(session)) == {"default_off": True, "validators": 5}
+    assert running == set(range(5))
+    runner.await_validator_heights.assert_awaited_once_with(session, 10)

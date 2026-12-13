@@ -292,17 +292,22 @@ class MalachiteE2EMixin:
         )
         return {"node": node.moniker, "ready_height": ready}
 
-    async def restart_localnet_and_wait_ready(
-        self, session, *, timeout_seconds=None, require_additional_block=True
-    ):
+    async def _stop_validators(self, session):
         previous = await asyncio.gather(
             *(height(session, node) for node in self.nodes), return_exceptions=True
         )
         await asyncio.gather(*(self.stop_node_runtime(node) for node in self.nodes))
+        return max((value for value in previous if isinstance(value, int)), default=0)
+
+    async def _resume_validators(self, session, target):
         await self.native.start_nodes(self.native.network.nodes)
-        target = max((value for value in previous if isinstance(value, int)), default=0)
-        target = max(1, target + int(require_additional_block))
-        await self.await_validator_heights(session, target)
+        await self.await_validator_heights(session, max(1, target))
+
+    async def restart_localnet_and_wait_ready(
+        self, session, *, timeout_seconds=None, require_additional_block=True
+    ):
+        previous = await self._stop_validators(session)
+        await self._resume_validators(session, previous + int(require_additional_block))
         return [{"result": await rpc(session, node, "status")} for node in self.nodes]
 
     async def matrict_phase(self, session):
@@ -329,10 +334,12 @@ class MalachiteE2EMixin:
             xian_js_dir=self.args.xian_js_dir,
             wallet_cli_python=None,
         )
-        return {
-            "default_off": True,
-            **await asyncio.to_thread(lambda: asyncio.run(qualify(args))),
-        }
+        # The private scenario owns another five validators. Its supervisor
+        # stops them before returning. On failure the outer run cleans up.
+        previous = await self._stop_validators(session)
+        report = await asyncio.to_thread(lambda: asyncio.run(qualify(args)))
+        await self._resume_validators(session, previous + 1)
+        return {"default_off": True, **report}
 
     async def block_cadence_phase(self, session):
         from localnet_rng_checks import timestamp_nanoseconds
