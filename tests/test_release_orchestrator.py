@@ -10,10 +10,24 @@ from unittest.mock import patch
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[1] / "scripts"))
 
 import release_orchestrator as orchestrator
+import trusted_publishers
 from release_manifest import malachite_candidate
+
+
+def test_trusted_publishers_cover_all_python_release_units():
+    projects = {
+        unit.display_name
+        for unit in orchestrator.UNITS.values()
+        if unit.display_name.startswith("xian-tech-")
+    }
+    publishers = {publisher.project: publisher for publisher in trusted_publishers.PUBLISHERS}
+    assert set(publishers) == projects
+    assert publishers["xian-tech-vm-core"].environment == "pypi-xian-vm-core"
+    docs = Path(__file__).absolute().parents[1] / "docs/RELEASES.md"
+    assert trusted_publishers.render_markdown().strip() in docs.read_text()
 
 
 @pytest.mark.parametrize(
@@ -78,13 +92,54 @@ def test_contract_abi_changes_release_its_consumers(monkeypatch, unit_key):
     assert orchestrator.relevant_changed_files(orchestrator.UNITS[unit_key], None) == changed
 
 
-def test_native_payment_verifier_versions_with_the_vm(monkeypatch):
-    changed = ["packages/xian-matrict/native/wallet.c"]
+@pytest.mark.parametrize(
+    "dependency",
+    [
+        "xian-matrict/native/wallet.c",
+        "xian-fastpath-core/src/lib.rs",
+        "xian-compiler-core/src/lib.rs",
+    ],
+)
+def test_native_dependencies_version_with_the_vm(monkeypatch, dependency):
+    changed = [f"packages/{dependency}"]
     monkeypatch.setattr(orchestrator, "list_changed_files", lambda *_: changed)
     assert orchestrator.relevant_changed_files(orchestrator.UNITS["xian-vm-core"], None) == changed
     assert "xian-zk" not in orchestrator.UNITS
     assert "xian-zk" not in orchestrator.RELEASE_ORDER
     assert orchestrator.UNITS["xian-js"].stack_component == "xian-js"
+
+
+def test_wallet_lock_tracks_types_in_each_linked_sdk_package(tmp_path, monkeypatch):
+    wallet = orchestrator.UNITS["xian-wallet-browser"]
+    monkeypatch.setitem(
+        orchestrator.REPOS, wallet.repo, orchestrator.RepoConfig(wallet.repo, tmp_path)
+    )
+    for name in (
+        "package.json",
+        "packages/wallet-core/package.json",
+        "apps/wallet-extension/package.json",
+        "apps/wallet-extension/public/manifest.json",
+    ):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{"version":"0.4.0"}')
+    packages = {
+        f"../xian-js/packages/{name}": {
+            "version": "0.5.0",
+            "dependencies": {"@xian-tech/types": "0.5.0"},
+        }
+        for name in ("client", "dex", "provider")
+    }
+    lock = tmp_path / "package-lock.json"
+    lock.write_text(json.dumps({"packages": packages}))
+    sdk = release_plan()
+    sdk.target_version = "0.5.1"
+    plan = orchestrator.ReleasePlan(wallet, None, None, "0.4.0", "0.4.1", "bump", [], "")
+
+    orchestrator.sync_unit_files(plan, {"xian-js": sdk})
+    for package in json.loads(lock.read_text())["packages"].values():
+        assert package["version"] == package["dependencies"]["@xian-tech/types"] == "0.5.1"
+    assert orchestrator.sync_unit_files(plan, {"xian-js": sdk}) == []
 
 
 @pytest.fixture
@@ -153,6 +208,71 @@ def test_native_release_advances_executable_source_and_lock_together(
     assert revised["build"]["malachite_version"] == "0.1.1"
     assert revised["build"]["malachite_cargo_lock_sha256"] == "d" * 64
     assert (tmp_path / "release-manifest.cometbft.json").read_text() == legacy
+
+
+def test_native_release_locks_the_vm_version_at_the_selected_commit(
+    tmp_path, release_repo, monkeypatch
+):
+    root = Path(__file__).resolve().parents[1]
+    recipe = tmp_path / "release-manifest.json"
+    recipe.write_bytes((root / "release-manifest.json").read_bytes())
+    ref = "b" * 40
+    lock = tmp_path / "uv.lock"
+    lock.write_text(
+        '[[package]]\nname = "xian-tech-vm-core"\nversion = "0.3.0"\n'
+        'source = { directory = "../xian-contracting/packages/xian-vm-core" }\n'
+        '[[package]]\nname = "xian-stack"\nversion = "0.0.0"\nsource = { editable = "." }\n'
+        '[[package]]\nname = "xian-tech-abci"\nsource = { editable = "../xian-abci" }\n'
+        '[[package]]\nname = "requests"\nversion = "2.0.0"\nsource = { registry = "pypi" }\n'
+    )
+    monkeypatch.setattr(
+        orchestrator, "build_stack_manifest_updates", lambda _: {"xian-contracting": ref}
+    )
+
+    def show(repo, *args):
+        assert repo == orchestrator.REPOS["xian-contracting"]
+        assert args == ("show", f"{ref}:packages/xian-vm-core/pyproject.toml")
+        return '[project]\nname = "xian-tech-vm-core"\nversion = "0.3.2"\n'
+
+    monkeypatch.setattr(orchestrator, "run_git", show)
+    unit = orchestrator.UNITS["xian-stack"]
+    plan = orchestrator.ReleasePlan(unit, "v1.0.0", "1.0.0", None, "1.0.1", "patch", [], "")
+
+    assert set(orchestrator.sync_unit_files(plan, {})) == {recipe, lock}
+    assert tomllib.loads(lock.read_text())["package"][0]["version"] == "0.3.2"
+
+
+@pytest.mark.parametrize("key", ["xian-vm-core", "xian-runtime-types", "xian-cli", "xian-py"])
+def test_release_keeps_own_python_package_versions_in_sync(tmp_path, monkeypatch, key):
+    unit = orchestrator.UNITS[key]
+    repo = orchestrator.RepoConfig(unit.repo, tmp_path)
+    monkeypatch.setitem(orchestrator.REPOS, unit.repo, repo)
+    subproject = unit.repo == "xian-contracting"
+    project = tmp_path / "packages" / key if subproject else tmp_path
+    project.mkdir(parents=True, exist_ok=True)
+    metadata = project / "pyproject.toml"
+    metadata.write_text(f'[project]\nname = "{unit.display_name}"\nversion = "0.3.0"\n')
+    locks = {tmp_path / "uv.lock", project / "uv.lock"}
+    unrelated = tmp_path / "packages/other/uv.lock"
+    unrelated.parent.mkdir(parents=True)
+    original = (
+        f'[[package]]\nname = "{unit.display_name}"\nversion = "0.2.0"\n'
+        'source = { registry = "pypi" }\n'
+        '[[package]]\nname = "other"\nversion = "0.5.0"\nsource = { editable = "." }\n'
+    )
+    unrelated.write_text(original)
+    for path in locks:
+        path.write_text(
+            f'[[package]]\nname = "{unit.display_name}"\nversion = "0.3.0"\n'
+            f'source = {{ editable = "{project.relative_to(path.parent)}" }}\n'
+        )
+    plan = orchestrator.ReleasePlan(unit, None, None, "0.3.0", "0.3.1-rc.2", "bump", [], "")
+
+    assert set(orchestrator.sync_unit_files(plan, {})) == {metadata, *locks}
+    assert unrelated.read_text() == original
+    for path in locks:
+        assert tomllib.loads(path.read_text())["package"][0]["version"] == "0.3.1rc2"
+    assert orchestrator.sync_unit_files(plan, {}) == []
 
 
 @pytest.mark.parametrize("stable_tag", [None, "v1.0.0"])

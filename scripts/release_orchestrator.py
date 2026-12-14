@@ -7,6 +7,7 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -145,6 +146,9 @@ UNITS = {
             include_prefixes=(
                 "packages/xian-vm-core/",
                 "packages/xian-contract-abi/",
+                "packages/xian-compiler-core/Cargo.toml",
+                "packages/xian-compiler-core/src/",
+                "packages/xian-fastpath-core/",
                 "packages/xian-numeric/",
                 "packages/xian-matrict/",
             ),
@@ -375,36 +379,24 @@ def write_text(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def read_pyproject_version(path: Path) -> str:
-    match = PYPROJECT_VERSION_RE.search(read_text(path))
+def _version_pattern(path: Path) -> re.Pattern[str]:
+    return MODULE_VERSION_RE if path.suffix == ".py" else PYPROJECT_VERSION_RE
+
+
+def read_package_version(path: Path) -> str:
+    match = _version_pattern(path).search(read_text(path))
     if not match:
         raise ReleaseError(f"{path}: version not found")
     return match.group(1)
 
 
-def set_toml_version(path: Path, version: str) -> bool:
+def set_package_version(path: Path, version: str) -> bool:
     text = read_text(path)
-    updated, count = PYPROJECT_VERSION_RE.subn(f'version = "{version}"', text, count=1)
+    pattern = _version_pattern(path)
+    key = "__version__" if pattern is MODULE_VERSION_RE else "version"
+    updated, count = pattern.subn(f'{key} = "{version}"', text, count=1)
     if count != 1:
-        raise ReleaseError(f"{path}: failed to update version")
-    if updated == text:
-        return False
-    write_text(path, updated)
-    return True
-
-
-def read_module_version(path: Path) -> str:
-    match = MODULE_VERSION_RE.search(read_text(path))
-    if not match:
-        raise ReleaseError(f"{path}: __version__ not found")
-    return match.group(1)
-
-
-def set_module_version(path: Path, version: str) -> bool:
-    text = read_text(path)
-    updated, count = MODULE_VERSION_RE.subn(f'__version__ = "{version}"', text, count=1)
-    if count != 1:
-        raise ReleaseError(f"{path}: failed to update __version__")
+        raise ReleaseError(f"{path}: failed to update {key}")
     if updated == text:
         return False
     write_text(path, updated)
@@ -550,7 +542,7 @@ def ensure_matching_versions(label: str, versions: dict[str, str]) -> str:
 def read_source_version(unit: ReleaseUnit) -> str | None:
     repo_path = REPOS[unit.repo].path
     if unit.key == "xian-abci":
-        return read_module_version(repo_path / "src/abci/__init__.py")
+        return read_package_version(repo_path / "src/abci/__init__.py")
     if unit.key == "xian-js":
         return ensure_matching_versions(
             "xian-js",
@@ -587,7 +579,7 @@ def read_source_version(unit: ReleaseUnit) -> str | None:
         return ensure_matching_versions(
             "xian-compiler-core",
             {
-                "packages/xian-compiler-core/pyproject.toml": read_pyproject_version(
+                "packages/xian-compiler-core/pyproject.toml": read_package_version(
                     repo_path / "packages/xian-compiler-core/pyproject.toml"
                 ),
                 "packages/xian-compiler-core/npm/package.json": read_json(
@@ -601,8 +593,8 @@ def read_source_version(unit: ReleaseUnit) -> str | None:
             "xian-runtime-types": "packages/xian-runtime-types",
             "xian-vm-core": "packages/xian-vm-core",
         }[unit.key]
-        return read_pyproject_version(repo_path / package_dir / "pyproject.toml")
-    return read_pyproject_version(repo_path / "pyproject.toml")
+        return read_package_version(repo_path / package_dir / "pyproject.toml")
+    return read_package_version(repo_path / "pyproject.toml")
 
 
 @dataclass(frozen=True)
@@ -955,239 +947,182 @@ def record_change(changed_paths: set[Path], path: Path, changed: bool) -> None:
         changed_paths.add(path)
 
 
-def sync_unit_files(plan: ReleasePlan, plans_by_key: dict[str, ReleasePlan]) -> list[Path]:
-    repo_path = REPOS[plan.unit.repo].path
-    changed_paths: set[Path] = set()
-    version = plan.target_version
+def _python_version(version: str) -> str:
+    return version.replace("-alpha.", "a").replace("-beta.", "b").replace("-rc.", "rc")
 
-    if plan.unit.key == "xian-abci":
-        record_change(
-            changed_paths,
-            repo_path / "src/abci/__init__.py",
-            set_module_version(repo_path / "src/abci/__init__.py", version),
-        )
-    elif plan.unit.key == "xian-js":
-        record_change(
-            changed_paths,
-            repo_path / "package.json",
-            set_json_version(repo_path / "package.json", version),
-        )
-        for package_path in XIAN_JS_PUBLISHABLE_PACKAGE_PATHS:
-            manifest_path = repo_path / package_path / "package.json"
-            record_change(
-                changed_paths,
-                manifest_path,
-                set_json_version(manifest_path, version),
-            )
-        record_change(
-            changed_paths,
-            repo_path / "examples/browser-dapp/package.json",
-            update_json_dependencies(
-                repo_path / "examples/browser-dapp/package.json",
-                {
-                    "@xian-tech/client": version,
-                    "@xian-tech/provider": version,
-                },
-            ),
-        )
-        record_change(
-            changed_paths,
-            repo_path / "packages/client/package.json",
-            update_json_dependencies(
-                repo_path / "packages/client/package.json",
-                {"@xian-tech/types": version},
-            ),
-        )
-        record_change(
-            changed_paths,
-            repo_path / "packages/dex/package.json",
-            update_json_dependencies(
-                repo_path / "packages/dex/package.json",
-                {"@xian-tech/types": version},
-            ),
-        )
-        record_change(
-            changed_paths,
-            repo_path / "packages/provider/package.json",
-            update_json_dependencies(
-                repo_path / "packages/provider/package.json",
-                {"@xian-tech/types": version},
-            ),
-        )
-        record_change(
-            changed_paths,
-            repo_path / "packages/web-kit/package.json",
-            update_json_dependencies(
-                repo_path / "packages/web-kit/package.json",
-                {"@xian-tech/provider": version},
-            ),
-        )
-        record_change(
-            changed_paths,
-            repo_path / "package-lock.json",
-            update_package_lock(
-                repo_path / "package-lock.json",
-                root_version=version,
-                package_versions={
-                    package_path: version for package_path in XIAN_JS_PUBLISHABLE_PACKAGE_PATHS
-                },
-                dependency_updates={
-                    "examples/browser-dapp": {
-                        "@xian-tech/client": version,
-                        "@xian-tech/provider": version,
-                    },
-                    "packages/client": {"@xian-tech/types": version},
-                    "packages/dex": {"@xian-tech/types": version},
-                    "packages/provider": {"@xian-tech/types": version},
-                    "packages/web-kit": {"@xian-tech/provider": version},
-                },
-            ),
-        )
-    elif plan.unit.key == "xian-wallet-browser":
-        xian_js_version = plans_by_key.get("xian-js", None)
-        resolved_xian_js_version = (
-            xian_js_version.target_version
-            if xian_js_version is not None
-            else read_source_version(UNITS["xian-js"])
-        )
-        record_change(
-            changed_paths,
-            repo_path / "package.json",
-            set_json_version(repo_path / "package.json", version),
-        )
-        record_change(
-            changed_paths,
-            repo_path / "packages/wallet-core/package.json",
-            set_json_version(repo_path / "packages/wallet-core/package.json", version),
-        )
-        record_change(
-            changed_paths,
-            repo_path / "apps/wallet-extension/package.json",
-            set_json_version(repo_path / "apps/wallet-extension/package.json", version),
-        )
-        record_change(
-            changed_paths,
-            repo_path / "apps/wallet-extension/public/manifest.json",
-            set_chrome_manifest_version(
-                repo_path / "apps/wallet-extension/public/manifest.json", version
-            ),
-        )
-        record_change(
-            changed_paths,
-            repo_path / "packages/wallet-core/package.json",
-            update_json_dependencies(
-                repo_path / "packages/wallet-core/package.json",
-                {
-                    "@xian-tech/client": resolved_xian_js_version,
-                    "@xian-tech/provider": resolved_xian_js_version,
-                },
-            ),
-        )
-        extension_dependencies = {
-            "@xian-tech/client": resolved_xian_js_version,
-            "@xian-tech/dex": resolved_xian_js_version,
-            "@xian-tech/provider": resolved_xian_js_version,
-            "@xian-tech/wallet-core": version,
-        }
-        record_change(
-            changed_paths,
-            repo_path / "apps/wallet-extension/package.json",
-            update_json_dependencies(
-                repo_path / "apps/wallet-extension/package.json", extension_dependencies
-            ),
-        )
-        record_change(
-            changed_paths,
-            repo_path / "package-lock.json",
-            update_package_lock(
-                repo_path / "package-lock.json",
-                root_version=version,
-                package_versions={
-                    "../xian-js/packages/client": resolved_xian_js_version,
-                    "../xian-js/packages/dex": resolved_xian_js_version,
-                    "../xian-js/packages/provider": resolved_xian_js_version,
-                    "apps/wallet-extension": version,
-                    "packages/wallet-core": version,
-                },
-                dependency_updates={
-                    "apps/wallet-extension": extension_dependencies,
-                    "packages/wallet-core": {
-                        "@xian-tech/client": resolved_xian_js_version,
-                        "@xian-tech/provider": resolved_xian_js_version,
-                    },
-                },
-            ),
-        )
-    elif plan.unit.key == "xian-stack":
-        manifest_path = active_manifest_path(repo_path)
-        manifest = json.loads(read_text(manifest_path))
-        validate_manifest(manifest)
-        manifest_updates = build_stack_manifest_updates(plans_by_key)
-        for component, ref in manifest_updates.items():
-            manifest["components"][component]["ref"] = ref
-        if consensus_engine(manifest) == "malachite" and "xian-abci" in manifest_updates:
-            version, lock = malachite_source_inputs(
-                REPOS["xian-abci"].path, manifest_updates["xian-abci"]
-            )
-            manifest["build"].update(malachite_version=version, malachite_cargo_lock_sha256=lock)
-        validate_manifest(manifest)
-        updated = json.dumps(manifest, indent=2) + "\n"
-        if updated != read_text(manifest_path):
-            write_text(manifest_path, updated)
-            changed_paths.add(manifest_path)
-    elif plan.unit.key == "xian-compiler-core":
-        record_change(
-            changed_paths,
-            repo_path / "packages/xian-compiler-core/pyproject.toml",
-            set_toml_version(
-                repo_path / "packages/xian-compiler-core/pyproject.toml",
-                version,
-            ),
-        )
-        record_change(
-            changed_paths,
-            repo_path / "packages/xian-compiler-core/npm/package.json",
-            set_json_version(
-                repo_path / "packages/xian-compiler-core/npm/package.json",
-                version,
-            ),
-        )
-        lock_path = repo_path / "uv.lock"
-        if lock_path.exists():
-            record_change(
-                changed_paths,
-                lock_path,
-                update_lock_version(lock_path, "xian-tech-compiler-core", version),
-            )
-    elif plan.unit.key == "xian-linter":
-        pep440_version = (
-            version.replace("-alpha.", "a").replace("-beta.", "b").replace("-rc.", "rc")
-        )
-        for filename in ("pyproject.toml", "Cargo.toml"):
-            path = repo_path / filename
-            record_change(changed_paths, path, set_toml_version(path, version))
-        for filename, package, locked_version in (
-            ("Cargo.lock", "xian-linter", version),
-            ("uv.lock", "xian-tech-linter", pep440_version),
+
+def _package_locks(root: Path, project: str, version: str) -> set[Path]:
+    """Keep local releases in step with every lock in their owning repository."""
+    changed = set()
+    for path in (root / "uv.lock", *root.glob("packages/*/uv.lock")):
+        if not path.is_file():
+            continue
+        packages = tomllib.loads(read_text(path))["package"]
+        if any(
+            pkg["name"] == project and ("directory" in pkg["source"] or "editable" in pkg["source"])
+            for pkg in packages
         ):
-            path = repo_path / filename
-            record_change(changed_paths, path, update_lock_version(path, package, locked_version))
-    elif plan.unit.key in {"xian-accounts", "xian-runtime-types", "xian-vm-core"}:
-        package_dir = {
-            "xian-accounts": "packages/xian-accounts",
-            "xian-runtime-types": "packages/xian-runtime-types",
-            "xian-vm-core": "packages/xian-vm-core",
-        }[plan.unit.key]
-        target_path = repo_path / package_dir / "pyproject.toml"
-        record_change(changed_paths, target_path, set_toml_version(target_path, version))
-    else:
-        record_change(
-            changed_paths,
-            repo_path / "pyproject.toml",
-            set_toml_version(repo_path / "pyproject.toml", version),
-        )
+            record_change(
+                changed, path, update_lock_version(path, project, _python_version(version))
+            )
+    return changed
 
-    return sorted(changed_paths)
+
+def _stack_lock_versions(path: Path, updates: dict[str, str]) -> dict[str, str]:
+    """Read each changed path dependency from the selected commit, even in a dirty workspace."""
+    versions = {}
+    for package in tomllib.loads(read_text(path))["package"]:
+        source = package["source"]
+        location = source.get("directory") or source.get("editable")
+        if "version" not in package or not location or not location.startswith("../"):
+            continue
+        _, component, *subdir = Path(location).parts
+        if component not in updates:
+            continue
+        file = Path(*subdir, "pyproject.toml").as_posix()
+        metadata = run_git(REPOS[component], "show", f"{updates[component]}:{file}")
+        project = tomllib.loads(metadata)["project"]
+        if project["name"] != package["name"]:
+            raise ReleaseError(f"{component}/{file} does not provide {package['name']}")
+        versions[package["name"]] = _python_version(project["version"])
+    return versions
+
+
+def _sdk_type_dependencies(version: str) -> dict[str, dict[str, str]]:
+    return {
+        f"packages/{name}": {"@xian-tech/types": version} for name in ("client", "dex", "provider")
+    }
+
+
+def _sync_npm(
+    root: Path,
+    version: str,
+    packages: dict[str, str],
+    dependencies: dict[str, dict[str, str]],
+) -> set[Path]:
+    changed = set()
+    for package in ("", *packages):
+        if package.startswith("../"):
+            # Linked workspace metadata belongs only in the lock, never edit the sibling.
+            continue
+        path = root / package / "package.json"
+        record_change(changed, path, set_json_version(path, version))
+    for package, updates in dependencies.items():
+        if not package.startswith("../"):
+            path = root / package / "package.json"
+            record_change(changed, path, update_json_dependencies(path, updates))
+    lock = root / "package-lock.json"
+    updated = update_package_lock(
+        lock, root_version=version, package_versions=packages, dependency_updates=dependencies
+    )
+    record_change(changed, lock, updated)
+    return changed
+
+
+def _sync_sdk(root: Path, version: str) -> set[Path]:
+    packages = dict.fromkeys(XIAN_JS_PUBLISHABLE_PACKAGE_PATHS, version)
+    dependencies = {
+        **_sdk_type_dependencies(version),
+        "examples/browser-dapp": {"@xian-tech/client": version, "@xian-tech/provider": version},
+        "packages/web-kit": {"@xian-tech/provider": version},
+    }
+    return _sync_npm(root, version, packages, dependencies)
+
+
+def _sync_wallet(root: Path, version: str, sdk: ReleasePlan | None) -> set[Path]:
+    sdk_version = sdk.target_version if sdk else read_source_version(UNITS["xian-js"])
+    linked = {
+        f"../xian-js/{key}": values for key, values in _sdk_type_dependencies(sdk_version).items()
+    }
+    packages = {
+        **dict.fromkeys(linked, sdk_version),
+        "apps/wallet-extension": version,
+        "packages/wallet-core": version,
+    }
+    core = {"@xian-tech/client": sdk_version, "@xian-tech/provider": sdk_version}
+    dependencies = {
+        **linked,
+        "packages/wallet-core": core,
+        "apps/wallet-extension": {
+            **core,
+            "@xian-tech/dex": sdk_version,
+            "@xian-tech/wallet-core": version,
+        },
+    }
+    changed = _sync_npm(root, version, packages, dependencies)
+    manifest = root / "apps/wallet-extension/public/manifest.json"
+    record_change(changed, manifest, set_chrome_manifest_version(manifest, version))
+    return changed
+
+
+def _sync_stack(repo_path: Path, plans_by_key: dict[str, ReleasePlan]) -> set[Path]:
+    changed_paths = set()
+    manifest_path = active_manifest_path(repo_path)
+    manifest = json.loads(read_text(manifest_path))
+    validate_manifest(manifest)
+    manifest_updates = build_stack_manifest_updates(plans_by_key)
+    for component, ref in manifest_updates.items():
+        manifest["components"][component]["ref"] = ref
+    if consensus_engine(manifest) == "malachite" and "xian-abci" in manifest_updates:
+        version, lock = malachite_source_inputs(
+            REPOS["xian-abci"].path, manifest_updates["xian-abci"]
+        )
+        manifest["build"].update(malachite_version=version, malachite_cargo_lock_sha256=lock)
+    validate_manifest(manifest)
+    lock_path = repo_path / "uv.lock"
+    if lock_path.is_file():
+        for name, value in _stack_lock_versions(lock_path, manifest_updates).items():
+            record_change(changed_paths, lock_path, update_lock_version(lock_path, name, value))
+    updated = json.dumps(manifest, indent=2) + "\n"
+    if updated != read_text(manifest_path):
+        write_text(manifest_path, updated)
+        changed_paths.add(manifest_path)
+    return changed_paths
+
+
+def _sync_linter(repo_path: Path, version: str) -> set[Path]:
+    changed_paths = set()
+    for filename in ("pyproject.toml", "Cargo.toml"):
+        path = repo_path / filename
+        record_change(changed_paths, path, set_package_version(path, version))
+    for filename, package, locked_version in (
+        ("Cargo.lock", "xian-linter", version),
+        ("uv.lock", "xian-tech-linter", _python_version(version)),
+    ):
+        path = repo_path / filename
+        record_change(changed_paths, path, update_lock_version(path, package, locked_version))
+    return changed_paths
+
+
+def _sync_python_package(root: Path, unit: ReleaseUnit, version: str) -> set[Path]:
+    nested = unit.repo == "xian-contracting" and unit.key != unit.repo
+    project = root / "packages" / unit.key if nested else root
+    metadata = project / "pyproject.toml"
+    changed = set()
+    record_change(changed, metadata, set_package_version(metadata, version))
+    if unit.key == "xian-compiler-core":
+        npm = project / "npm/package.json"
+        record_change(changed, npm, set_json_version(npm, version))
+    changed.update(_package_locks(root, unit.display_name, version))
+    return changed
+
+
+def sync_unit_files(plan: ReleasePlan, plans_by_key: dict[str, ReleasePlan]) -> list[Path]:
+    unit = plan.unit
+    root = REPOS[unit.repo].path
+    version = plan.target_version
+    if unit.key == "xian-js":
+        return sorted(_sync_sdk(root, version))
+    if unit.key == "xian-wallet-browser":
+        return sorted(_sync_wallet(root, version, plans_by_key.get("xian-js")))
+    if unit.key == "xian-stack":
+        return sorted(_sync_stack(root, plans_by_key))
+    if unit.key == "xian-linter":
+        return sorted(_sync_linter(root, version))
+    if unit.key == "xian-abci":
+        module = root / "src/abci/__init__.py"
+        return [module] if set_package_version(module, version) else []
+    return sorted(_sync_python_package(root, unit, version))
 
 
 def commit_message(plan: ReleasePlan) -> str:

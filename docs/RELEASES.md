@@ -9,10 +9,10 @@ tag pushes, and `xian-stack` publishes GHCR images from an explicit manifest.
 Recommended release order:
 
 1. `xian-contracting` shared packages:
-   - `compiler-core-vX.Y.Z`
    - `accounts-vX.Y.Z`
    - `runtime-types-vX.Y.Z`
-   - `zk-vX.Y.Z`
+   - `compiler-core-vX.Y.Z`
+   - `vm-core-vX.Y.Z`
 2. `xian-contracting`:
    - `contracting-vX.Y.Z`
 3. `xian-py`:
@@ -26,7 +26,7 @@ Recommended release order:
 7. `xian-js`:
    - `vX.Y.Z`
    - publishes `@xian-tech/types`, `@xian-tech/client`,
-     `@xian-tech/provider`, and `@xian-tech/web-kit` from the same tag
+     `@xian-tech/dex`, `@xian-tech/provider`, and `@xian-tech/web-kit` from the same tag
 8. `xian-wallet-browser`:
    - `vX.Y.Z`
 9. `xian-stack`:
@@ -36,6 +36,11 @@ Recommended release order:
 checks out sibling `xian-js` sources. `xian-stack` stays last because its release
 manifest pins exact component refs and should be updated after upstream release
 commits exist on `main`.
+
+The VM wheel includes the native compiler and transaction admission code.
+Changes to either select a VM release. The browser VM package
+(`@xian-tech/vm`) uses a separate `vm-wasm-vX.Y.Z` release tag in
+`xian-contracting`. Coordinate that tag separately from the Python release.
 
 The full release E2E suite requires periodic block production so lifecycle and
 full-store restore checks can advance during idle periods. Its optional localnet
@@ -78,19 +83,28 @@ The orchestrator:
 - checks the latest GitHub check runs for every `origin/main` ref it will use
   before any release commit or tag is pushed
 - creates release-prep commits only where the source tree still needs version edits
+- updates the package's versions in local Python lockfiles and refreshes the
+  Stack lock's path dependency versions from the selected component commits
 - pushes tags in dependency order
 - updates `release-manifest.json` and tags `xian-stack` last
 - ignores docs-only `xian-stack` changes for image-release planning
 
 `apply` refuses to run if any repo it needs is dirty, off `main`, or ahead/behind
 `origin/main`. It also refuses to run when the latest GitHub check run for any
-required release input ref is missing, pending, cancelled, or failed. That keeps
-the release set anchored to the exact state already on GitHub and prevents
-tagging code that has not passed GitHub validation.
+required release input ref is missing, pending, cancelled, or failed. These
+checks run before version edits. The orchestrator pushes newly created
+release-prep commits and tags without waiting for another CI run.
+
+For a release requiring validation of the exact tagged commits, prepare and
+validate the version changes first. Align each consumer's pinned sibling
+commits with its Python lock. Prepare the reviewed Stack wheel locks under
+`release/rust-inputs/<contracting-ref>/` for the final contracting revision,
+then verify the Stack manifest, `uv.lock` and qualification checkouts together.
+Check the plan again before publishing.
 
 The `xian-js` release unit is intentionally repo-wide. Changes under
 `xian-js/packages/web-kit/` are released by the `xian-js` tag workflow, which
-verifies all JS package versions match the tag and publishes all four npm
+verifies all JS package versions match the tag and publishes all five npm
 packages together. If `web-kit` becomes a standalone repository later, add it as
 a separate `ReleaseUnit` in `scripts/release_orchestrator.py`.
 Release-process and root documentation changes in `xian-js`, such as
@@ -144,6 +158,7 @@ Trusted Publishing setup still has to be completed once in PyPI for each project
 - `xian-tech-accounts`: `pypi-xian-accounts`
 - `xian-tech-runtime-types`: `pypi-xian-runtime-types`
 - `xian-tech-compiler-core`: `pypi-xian-compiler-core`
+- `xian-tech-vm-core`: `pypi-xian-vm-core`
 - `xian-tech-abci`: `pypi`
 - `xian-tech-cli`: `pypi`
 - `xian-tech-py`: `pypi`
@@ -170,6 +185,7 @@ Current publisher matrix:
 | `xian-tech-contracting` | `xian-technology` | `xian-contracting` | `release.yml` | `pypi-xian-contracting` |
 | `xian-tech-runtime-types` | `xian-technology` | `xian-contracting` | `release.yml` | `pypi-xian-runtime-types` |
 | `xian-tech-compiler-core` | `xian-technology` | `xian-contracting` | `release.yml` | `pypi-xian-compiler-core` |
+| `xian-tech-vm-core` | `xian-technology` | `xian-contracting` | `release.yml` | `pypi-xian-vm-core` |
 | `xian-tech-abci` | `xian-technology` | `xian-abci` | `release.yml` | `pypi` |
 | `xian-tech-cli` | `xian-technology` | `xian-cli` | `release.yml` | `pypi` |
 | `xian-tech-py` | `xian-technology` | `xian-py` | `release.yml` | `pypi` |
@@ -189,6 +205,7 @@ to npm instead of PyPI. A `xian-js` tag publishes these npm packages together:
 
 - `@xian-tech/types`
 - `@xian-tech/client`
+- `@xian-tech/dex`
 - `@xian-tech/provider`
 - `@xian-tech/web-kit`
 

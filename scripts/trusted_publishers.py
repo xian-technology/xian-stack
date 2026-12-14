@@ -46,6 +46,13 @@ PUBLISHERS = (
         environment="pypi-xian-compiler-core",
     ),
     TrustedPublisher(
+        project="xian-tech-vm-core",
+        owner="xian-technology",
+        repository="xian-contracting",
+        workflow="release.yml",
+        environment="pypi-xian-vm-core",
+    ),
+    TrustedPublisher(
         project="xian-tech-abci",
         owner="xian-technology",
         repository="xian-abci",
