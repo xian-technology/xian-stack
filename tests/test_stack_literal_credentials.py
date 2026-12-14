@@ -304,18 +304,22 @@ def test_failed_file_inspection_closes_the_open_descriptor(tmp_path, monkeypatch
     original_open = os.open
     original_fstat = os.fstat
 
-    def record_open(*args, **kwargs):
-        descriptor = original_open(*args, **kwargs)
-        opened.append(descriptor)
+    def record_open(filename, *args, **kwargs):
+        descriptor = original_open(filename, *args, **kwargs)
+        if filename == path:
+            opened.append(descriptor)
         return descriptor
 
-    def fail_fstat(_descriptor):
-        raise OSError("simulated file inspection failure")
+    def fail_fstat(descriptor):
+        if descriptor in opened:
+            raise OSError("simulated file inspection failure")
+        return original_fstat(descriptor)
 
-    monkeypatch.setattr(os, "open", record_open)
-    monkeypatch.setattr(os, "fstat", fail_fstat)
-    with pytest.raises(OSError, match="inspection failure"):
-        credentials.read_credentials(path)
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", record_open)
+        patch.setattr(os, "fstat", fail_fstat)
+        with pytest.raises(OSError, match="inspection failure"):
+            credentials.read_credentials(path)
     with pytest.raises(OSError):
         original_fstat(opened[0])
 
