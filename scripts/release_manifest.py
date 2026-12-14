@@ -218,6 +218,7 @@ def command_select(_args: argparse.Namespace) -> None:
 def command_github_output(args: argparse.Namespace) -> None:
     data = validated_manifest(args.manifest)
     outputs = flatten_outputs(data)
+    outputs["manifest_sha256"] = hashlib.sha256(args.manifest.read_bytes()).hexdigest()
     with Path(args.github_output).open("a", encoding="utf-8") as handle:
         for key, value in outputs.items():
             handle.write(f"{key}={value}\n")

@@ -16,6 +16,7 @@ jobs:
       contents: read
     outputs:
       manifest_file: ${{ steps.resolve.outputs.manifest_file }}
+      manifest_sha256: ${{ steps.resolve.outputs.manifest_sha256 }}
       xian_abci_repository: ${{ steps.resolve.outputs.xian_abci_repository }}
       xian_abci_ref: ${{ steps.resolve.outputs.xian_abci_ref }}
       xian_configs_repository: ${{ steps.resolve.outputs.xian_configs_repository }}
@@ -238,7 +239,7 @@ jobs:
           labels: |
             org.opencontainers.image.title=Xian Node
             org.opencontainers.image.description=Integrated Xian node with ${{ needs.release-manifest.outputs.consensus_engine }} consensus
-            io.xian.release.manifest-sha=${{ hashFiles(format('xian-stack/{0}', needs.release-manifest.outputs.manifest_file)) }}
+            io.xian.release.manifest-sha=${{ needs.release-manifest.outputs.manifest_sha256 }}
 
       - name: Build and publish integrated image
         id: build-integrated

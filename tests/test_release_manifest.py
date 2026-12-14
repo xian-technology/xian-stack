@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import re
 import subprocess
 import sys
@@ -21,6 +22,31 @@ from release_manifest import (
 )
 
 ROOT = Path(__file__).absolute().parents[1]
+
+
+def test_image_label_pins_exact_release_asset_bytes(tmp_path):
+    manifest = tmp_path / "recipe.json"
+    manifest.write_bytes((ROOT / "release-manifest.json").read_bytes() + b"\n")
+    output = tmp_path / "github-output"
+    subprocess.run(
+        [
+            sys.executable,
+            ROOT / "scripts/release_manifest.py",
+            "--manifest",
+            manifest,
+            "github-output",
+            "--github-output",
+            output,
+        ],
+        check=True,
+    )
+    fields = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert fields.get("manifest_sha256") == hashlib.sha256(manifest.read_bytes()).hexdigest()
+
+    workflow = (ROOT / ".github/workflows/release.yml").read_text()
+    assert "manifest_sha256: ${{ steps.resolve.outputs.manifest_sha256 }}" in workflow
+    label = "io.xian.release.manifest-sha=${{ needs.release-manifest.outputs.manifest_sha256 }}"
+    assert label in workflow
 
 
 @pytest.mark.parametrize("asset_matches", [True, False])
