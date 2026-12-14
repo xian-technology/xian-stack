@@ -44,6 +44,11 @@ to the native tool, for example `xian-bds-snapshot --home /path/to/node/app expo
 Use the certified recovery commands in the deployment guide for consensus
 history and signing state.
 
+To include IntentKit v4, use `make node-start INTENTKIT=1` or
+`make localnet-up INTENTKIT=1`. The normal status and stop targets include
+the optional Docker services. See the [IntentKit guide](../xian-docs-web/tools/xian-intentkit.md)
+for configuration and wallet key storage.
+
 ## Five-Validator Validation
 
 ```bash

@@ -17,6 +17,12 @@ XIAN_ABCI_DIR ?= ../xian-abci
 XIAN_CONFIGS_DIR ?= ../xian-configs
 XIAN_CONTRACTING_DIR ?= ../xian-contracting
 XIAN_INTENTKIT_DIR ?= ../xian-intentkit
+INTENTKIT ?= 0
+ifeq ($(INTENTKIT),1)
+MALACHITE_INTENTKIT_ARGS = --intentkit \
+    $(if $(XIAN_INTENTKIT_PORT),--intentkit-port $(XIAN_INTENTKIT_PORT)) \
+    $(if $(XIAN_INTENTKIT_API_PORT),--intentkit-api-port $(XIAN_INTENTKIT_API_PORT))
+endif
 XIAN_JS_DIR ?= ../xian-js
 XIAN_PY_DIR ?= ../xian-py
 XIAN_DEX_BUNDLE ?= ../xian-dex/contract-bundle.json
@@ -657,7 +663,7 @@ localnet-init:
 		--genesis-profile "$(LOCALNET_GENESIS_PROFILE)"
 
 localnet-up:
-	$(MALACHITE_BACKEND) malachite-localnet-start --home "$(XIAN_MALACHITE_LOCALNET_HOME)" --abci-dir "$(XIAN_ABCI_DIR)"
+	$(MALACHITE_BACKEND) malachite-localnet-start --home "$(XIAN_MALACHITE_LOCALNET_HOME)" --abci-dir "$(XIAN_ABCI_DIR)" $(MALACHITE_INTENTKIT_ARGS)
 
 localnet-down:
 	$(MALACHITE_BACKEND) malachite-localnet-stop --home "$(XIAN_MALACHITE_LOCALNET_HOME)"
@@ -673,7 +679,7 @@ node-init:
 		$(MALACHITE_REPO_ARGS) --chain-id xian-malachite-node-1 --nodes 1 --port-offset 100
 
 node-start:
-	$(MALACHITE_BACKEND) malachite-localnet-start --home "$(XIAN_MALACHITE_NODE_HOME)" --abci-dir "$(XIAN_ABCI_DIR)"
+	$(MALACHITE_BACKEND) malachite-localnet-start --home "$(XIAN_MALACHITE_NODE_HOME)" --abci-dir "$(XIAN_ABCI_DIR)" $(MALACHITE_INTENTKIT_ARGS)
 
 node-status:
 	$(MALACHITE_BACKEND) malachite-localnet-status --home "$(XIAN_MALACHITE_NODE_HOME)"

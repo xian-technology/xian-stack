@@ -1,0 +1,14 @@
+# The Docker node exposes its private RPC under the abci service name.
+networks:
+  xian-stack:
+    name: ${XIAN_STACK_DOCKER_NETWORK:-xian-stack_xian-net}
+    external: true
+
+x-node: &node
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  networks: [default, xian-stack]
+
+services:
+  api: *node
+  xian-events: *node

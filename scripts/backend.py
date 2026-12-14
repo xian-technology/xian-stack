@@ -16,6 +16,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from urllib.request import urlopen
 
 import malachite_localnet as localnet
+import native_intentkit
 from dex_automation_backend import (
     DEFAULT_DEX_AUTOMATION_HOST,
     DEFAULT_DEX_AUTOMATION_PORT,
@@ -25,10 +26,14 @@ from dex_automation_backend import (
     stop_dex_automation_runtime,
 )
 from intentkit_backend import (
+    DEFAULT_INTENTKIT_PROJECT,
+    DEFAULT_INTENTKIT_S3_PORT,
     SUPPORTED_INTENTKIT_NETWORK_IDS,
+    default_intentkit_s3_port,
     ensure_intentkit_env,
     get_intentkit_status,
     intentkit_endpoints,
+    resolve_intentkit_env_file,
     start_intentkit_runtime,
     stop_intentkit_runtime,
 )
@@ -59,7 +64,6 @@ DEFAULT_PROMETHEUS_URL = "http://127.0.0.1:9090"
 DEFAULT_GRAFANA_URL = "http://127.0.0.1:3000"
 DEFAULT_GRAPHQL_URL = "http://127.0.0.1:5000/graphql"
 DEFAULT_GRAPHIQL_URL = "http://127.0.0.1:5000/graphiql"
-DEFAULT_INTENTKIT_S3_PORT = 39000
 DEFAULT_BDS_SNAPSHOT_PATH = STACK_DIR / ".cometbft" / "snapshots" / "xian-bds-snapshot.tar.gz"
 TRUTHY_VALUES = {"1", "true", "yes", "on"}
 
@@ -653,16 +657,13 @@ def runtime_env(
     env["XIAN_INTENTKIT_DIR"] = str(resolve_repo_dir("xian-intentkit", "XIAN_INTENTKIT_DIR"))
     env["XIAN_INTENTKIT_RELEASE"] = env.get("XIAN_INTENTKIT_RELEASE", "local")
     env["XIAN_INTENTKIT_PROJECT_NAME"] = env.get(
-        "XIAN_INTENTKIT_PROJECT_NAME", "xian-intentkit-stack"
+        "XIAN_INTENTKIT_PROJECT_NAME", DEFAULT_INTENTKIT_PROJECT
     )
     env["XIAN_STACK_DOCKER_NETWORK"] = env.get(
         "XIAN_STACK_DOCKER_NETWORK",
         f"{env.get('COMPOSE_PROJECT_NAME', STACK_DIR.name)}_xian-net",
     )
-    env["XIAN_INTENTKIT_ENV_FILE"] = env.get(
-        "XIAN_INTENTKIT_ENV_FILE",
-        str(resolve_repo_dir("xian-intentkit", "XIAN_INTENTKIT_DIR") / "deployment" / ".env"),
-    )
+    env["XIAN_INTENTKIT_ENV_FILE"] = str(resolve_intentkit_env_file(env=env))
     env["XIAN_INTENTKIT_NETWORK_ID"] = intentkit_network_id
     env["XIAN_INTENTKIT_HOST"] = intentkit_host
     env["XIAN_INTENTKIT_PUBLIC_HOST"] = url_host(
@@ -688,14 +689,6 @@ def runtime_env(
     if dex_automation_config is not None:
         env["XIAN_DEX_AUTOMATION_CONFIG"] = dex_automation_config
     return ensure_stack_security_env(env)
-
-
-def default_intentkit_s3_port(*, frontend_port: int, api_port: int) -> int:
-    candidate = DEFAULT_INTENTKIT_S3_PORT
-    reserved = {frontend_port, api_port}
-    while candidate in reserved:
-        candidate += 1
-    return candidate
 
 
 def add_node_image_args(parser: argparse.ArgumentParser) -> None:
@@ -1582,7 +1575,7 @@ def backend_health(
         }
     if intentkit_enabled:
         checks["intentkit"] = {
-            "ok": bool(status.get("intentkit_reachable")),
+            "ok": bool(status.get("intentkit_running")) and bool(status.get("intentkit_reachable")),
             "detail": {
                 "url": endpoints.get("intentkit"),
                 "error": status.get("intentkit_probe_error") or status.get("intentkit_error"),
@@ -2096,7 +2089,8 @@ def backend_malachite_localnet(args: argparse.Namespace) -> dict:
     network = localnet.Localnet.load(home)
     if args.malachite_action == "start":
         abci = resolve_repo_dir("xian-abci", "XIAN_ABCI_DIR", override=args.abci_dir)
-        return localnet.start(
+        native_intentkit.check_start(network, args)
+        result = localnet.start(
             network,
             app_bin=localnet.find_binary(args.app_bin, abci / ".venv/bin/xian-abci", "xian-abci"),
             node_bin=localnet.find_binary(
@@ -2106,11 +2100,22 @@ def backend_malachite_localnet(args: argparse.Namespace) -> dict:
             ),
             timeout_seconds=args.timeout_seconds,
         )
+        if args.intentkit:
+            try:
+                result.update(native_intentkit.start(network, args))
+            except BaseException:
+                localnet.stop(network)
+                raise
+        return result
     if args.malachite_action == "stop":
-        return localnet.stop(network)
+        try:
+            stopped = native_intentkit.stop(network)
+        finally:
+            result = localnet.stop(network)
+        return result | stopped
     if args.malachite_action == "logs":
         return localnet.logs(network, args.node, args.lines)
-    return network.status(running=localnet.is_running(network))
+    return network.status(running=localnet.is_running(network)) | native_intentkit.status(network)
 
 
 def add_intentkit_args(parser: argparse.ArgumentParser) -> None:

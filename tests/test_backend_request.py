@@ -110,6 +110,7 @@ class BackendRequestTests(unittest.TestCase):
                 "prometheus_reachable": True,
                 "grafana_reachable": True,
                 "graphiql_reachable": True,
+                "intentkit_running": True,
                 "intentkit_reachable": True,
                 "intentkit_api_reachable": True,
             }

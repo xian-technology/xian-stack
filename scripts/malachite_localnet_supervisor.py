@@ -13,6 +13,7 @@ import time
 from collections.abc import Collection
 from pathlib import Path
 
+import native_intentkit
 from malachite_localnet import CONTROL, POLL_INTERVAL, Localnet, Node
 
 
@@ -143,6 +144,8 @@ def serve(network: Localnet, app_bin: Path, node_bin: Path) -> None:
             finally:
                 supervisor.cleanup()
                 state_file.unlink(missing_ok=True)
+                # A child may fail without the operator invoking localnet stop.
+                native_intentkit.stop(network)
 
 
 if __name__ == "__main__":

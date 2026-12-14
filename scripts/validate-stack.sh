@@ -25,16 +25,13 @@ if [[ "${1:-}" == --cometbft ]]; then
   docker compose -f docker-compose-abci-dev.yml -f docker-compose-abci-bds.yml config -q
 fi
 docker compose -f docker-compose-contracting.yml config -q
-if [[ -f "${XIAN_INTENTKIT_DIR}/deployment/docker-compose.yml" ]]; then
-  intentkit_config_args=(-q)
-  if [[ ! -f "${XIAN_INTENTKIT_DIR}/deployment/.env" ]]; then
-    intentkit_config_args+=(--no-env-resolution)
-  fi
-  docker compose \
-    --project-directory "${XIAN_INTENTKIT_DIR}/deployment" \
-    -f "${XIAN_INTENTKIT_DIR}/deployment/docker-compose.yml" \
-    -f docker-compose-intentkit.yml \
-    config "${intentkit_config_args[@]}"
+if [[ -f "${XIAN_INTENTKIT_DIR}/docker-compose.yml" ]]; then
+  docker compose --env-file /dev/null \
+    --project-name "${XIAN_INTENTKIT_PROJECT_NAME:-xian-intentkit-stack-v4}" \
+    --project-directory "${XIAN_INTENTKIT_DIR}" \
+    -f "${XIAN_INTENTKIT_DIR}/docker-compose.yml" \
+    -f docker-compose-intentkit.yml -f docker-compose-intentkit-node.yml \
+    config -q
 fi
 uv run --project "${XIAN_CLI_DIR}" python3 "${XIAN_CONFIGS_DIR}/scripts/validate-manifests.py"
 ./scripts/test-monitoring-rules.sh

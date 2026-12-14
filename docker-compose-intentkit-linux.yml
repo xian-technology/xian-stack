@@ -1,0 +1,18 @@
+# The native validator accepts only loopback connections. On Linux the API
+# and listener share that namespace and reach the private Compose bridge by IP.
+x-local: &local
+  network_mode: host
+  extra_hosts:
+    db: "${INTENTKIT_DB_IP:-127.0.0.1}"
+    redis: "${INTENTKIT_REDIS_IP:-127.0.0.1}"
+    rustfs: "${INTENTKIT_RUSTFS_IP:-127.0.0.1}"
+
+services:
+  api:
+    <<: *local
+    ports: !reset []
+    environment:
+      LISTEN: "127.0.0.1:${XIAN_INTENTKIT_API_PORT}"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:${XIAN_INTENTKIT_API_PORT}/ready"]
+  xian-events: *local

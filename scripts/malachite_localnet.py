@@ -339,6 +339,9 @@ def add_localnet_commands(subparsers: argparse._SubParsersAction, *, default_hom
     )
 
     start_parser = parsers["start"]
+    start_parser.add_argument("--intentkit", action=argparse.BooleanOptionalAction, default=False)
+    start_parser.add_argument("--intentkit-port", type=int, default=38000)
+    start_parser.add_argument("--intentkit-api-port", type=int, default=38080)
     start_parser.add_argument("--abci-dir")
     start_parser.add_argument("--node-bin")
     start_parser.add_argument("--app-bin")

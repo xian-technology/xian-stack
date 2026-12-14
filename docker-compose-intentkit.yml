@@ -5,79 +5,58 @@ x-logging: &x-logging
     max-file: "${XIAN_DOCKER_LOG_MAX_FILES:-5}"
     mode: blocking
 
-x-intentkit-xian-source-volumes: &intentkit-xian-source-volumes
-  - ${XIAN_PY_DIR}:/xian-py:ro
-  - ${XIAN_CONTRACTING_DIR}:/xian-contracting:ro
+# Use the same v4 image and SDK on the API and indexed event worker.
+x-server: &server
+  logging: *x-logging
+  build:
+    additional_contexts:
+      xian_py: ${XIAN_PY_DIR}
+      xian_contracting: ${XIAN_CONTRACTING_DIR}
+    args:
+      RELEASE: ${XIAN_INTENTKIT_RELEASE}
+  env_file: !override
+    - path: ${XIAN_INTENTKIT_ENV_FILE}
+      required: false
 
-x-intentkit-xian-networks: &intentkit-xian-networks
-  - default
-  - xian-stack
-
-networks:
-  xian-stack:
-    name: ${XIAN_STACK_DOCKER_NETWORK:-xian-stack_xian-net}
-    external: true
+# Separate storage even when an operator reuses a pre-v4 project name.
+volumes:
+  postgres_data:
+    name: ${COMPOSE_PROJECT_NAME}_v4_postgres
+  redis_data:
+    name: ${COMPOSE_PROJECT_NAME}_v4_redis
+  rustfs_data:
+    name: ${COMPOSE_PROJECT_NAME}_v4_rustfs
 
 services:
   api:
-    logging: *x-logging
-    build:
-      context: ${XIAN_INTENTKIT_DIR}
-      dockerfile: ${XIAN_INTENTKIT_STACK_DOCKERFILE}
-      additional_contexts:
-        xian_py: ${XIAN_PY_DIR}
-        xian_contracting: ${XIAN_CONTRACTING_DIR}
-      args:
-        RELEASE: ${XIAN_INTENTKIT_RELEASE}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    volumes: *intentkit-xian-source-volumes
-    networks: *intentkit-xian-networks
-    ports:
+    <<: *server
+    environment:
+      APP_BASE_URL: http://${XIAN_INTENTKIT_PUBLIC_HOST}:${XIAN_INTENTKIT_PORT}
+      AWS_S3_CDN_URL: http://${XIAN_INTENTKIT_PUBLIC_HOST}:${XIAN_INTENTKIT_S3_PORT}/static
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/ready"]
+    ports: !override
       - target: 8000
         published: "${XIAN_INTENTKIT_API_PORT}"
         host_ip: "${XIAN_INTENTKIT_HOST}"
         protocol: tcp
 
-  autonomous:
-    logging: *x-logging
-    build:
-      context: ${XIAN_INTENTKIT_DIR}
-      dockerfile: ${XIAN_INTENTKIT_STACK_DOCKERFILE}
-      additional_contexts:
-        xian_py: ${XIAN_PY_DIR}
-        xian_contracting: ${XIAN_CONTRACTING_DIR}
-      args:
-        RELEASE: ${XIAN_INTENTKIT_RELEASE}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    volumes: *intentkit-xian-source-volumes
-    networks: *intentkit-xian-networks
-
-  scheduler:
-    logging: *x-logging
-    build:
-      context: ${XIAN_INTENTKIT_DIR}
-      dockerfile: ${XIAN_INTENTKIT_STACK_DOCKERFILE}
-      additional_contexts:
-        xian_py: ${XIAN_PY_DIR}
-        xian_contracting: ${XIAN_CONTRACTING_DIR}
-      args:
-        RELEASE: ${XIAN_INTENTKIT_RELEASE}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    volumes: *intentkit-xian-source-volumes
-    networks: *intentkit-xian-networks
+  xian-events:
+    <<: *server
+    environment:
+      ENCRYPTION_KEYS: ""
 
   frontend:
     logging: *x-logging
     build:
-      context: ${XIAN_INTENTKIT_DIR}/frontend
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_BASE_URL: http://${XIAN_INTENTKIT_PUBLIC_HOST}:${XIAN_INTENTKIT_API_PORT}
         NEXT_PUBLIC_AWS_S3_CDN_URL: http://${XIAN_INTENTKIT_PUBLIC_HOST}:${XIAN_INTENTKIT_S3_PORT}/static
-    ports:
+    volumes: !reset []
+    environment: !override
+      NODE_ENV: production
+    ports: !override
       - target: 3000
         published: "${XIAN_INTENTKIT_PORT}"
         host_ip: "${XIAN_INTENTKIT_HOST}"
@@ -85,20 +64,14 @@ services:
 
   rustfs:
     logging: *x-logging
-    ports:
+    ports: !override
       - target: 9000
         published: "${XIAN_INTENTKIT_S3_PORT}"
         host_ip: "${XIAN_INTENTKIT_HOST}"
         protocol: tcp
 
-  # Retention applies to services inherited from the upstream composition too.
   db:
     logging: *x-logging
-  caddy:
-    logging: *x-logging
+    ports: !reset []
   redis:
-    logging: *x-logging
-  telegram:
-    logging: *x-logging
-  wechat:
     logging: *x-logging

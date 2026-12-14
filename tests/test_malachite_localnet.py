@@ -510,3 +510,91 @@ def test_native_malachite_relay_and_restart(tmp_path):
         assert verify_payment(urls, chain_id, transaction, height, recipient, amount) == app_hash
     finally:
         payload("stop", home)
+
+
+@pytest.fixture
+def fake_intentkit(monkeypatch, tmp_path):
+    repo = tmp_path / "intentkit"
+    repo.mkdir()
+    (repo / ".env.example").write_text("ENCRYPTION_KEYS=\n")
+    (repo / "docker-compose.yml").touch()
+    monkeypatch.setenv("XIAN_INTENTKIT_DIR", str(repo))
+    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
+    log = tmp_path / "docker.jsonl"
+    fixture_binary(
+        tmp_path,
+        "docker",
+        f"""
+        import json, os, sys
+        with open({str(log)!r}, "a") as out:
+            print(json.dumps({{"args": sys.argv, "env": os.environ["XIAN_INTENTKIT_ENV_FILE"],
+                              "project": os.environ["XIAN_INTENTKIT_PROJECT_NAME"]}}),file=out)
+        if "ps" in sys.argv:
+            print(json.dumps([{{"Service": x, "State":"running"}} for x in
+                              ("db","rustfs","redis","api","xian-events","frontend")]))
+        if "hostname" in sys.argv:
+            print("172.19.0.5")
+        if "python3" in sys.argv and os.environ.get("FAIL_RPC_PROBE"):
+            sys.exit(1)
+    """,
+    )
+    return log
+
+
+def test_native_intentkit_lifecycle(network, fake_intentkit):
+    home, _, binaries = network
+    log = fake_intentkit
+    try:
+        started = payload("start", home, *binaries, "--intentkit", "--intentkit-port", "48111")
+        assert started["intentkit_running"]
+        assert started["intentkit"] == "http://127.0.0.1:48111"
+        settings = Path(started["intentkit_env_file"])
+        assert settings.is_relative_to(home)
+        values = settings.read_text()
+        assert "XIAN_LOCALNET_CHAIN_ID=" + started["chain_id"] in values
+        assert ":" + str(started["nodes"][0]["rpc_url"].split(":")[-1]) in values
+        assert "abci:26657" not in values
+        status = payload("status", home)
+        assert status["intentkit_running"]
+        assert status["intentkit"] == started["intentkit"]
+    finally:
+        stopped = payload("stop", home)
+    assert stopped["intentkit_stopped"]
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    assert len({call["project"] for call in calls}) == 1
+    assert any("down" in call["args"] for call in calls)
+    assert settings.exists()
+    assert "intentkit_running" not in payload("status", home)
+
+
+def test_failed_intentkit_start_stops_native_node(network, monkeypatch, tmp_path):
+    home, _, binaries = network
+    monkeypatch.setenv("XIAN_INTENTKIT_DIR", str(tmp_path / "missing"))
+    result = backend("start", home, *binaries, "--intentkit", check=False)
+    assert result.returncode != 0 and "xian-intentkit" in result.stderr
+    assert not payload("status", home)["running"]
+
+
+def test_failed_container_rpc_check_rolls_back_both_services(network, monkeypatch, fake_intentkit):
+    home, _, binaries = network
+    monkeypatch.setenv("FAIL_RPC_PROBE", "1")
+    result = backend("start", home, *binaries, "--intentkit", check=False)
+    assert result.returncode != 0
+    assert not payload("status", home)["running"]
+    assert "down" in json.loads(fake_intentkit.read_text().splitlines()[-1])["args"]
+
+
+def test_supervisor_stops_intentkit_on_app_failure(network, monkeypatch, fake_intentkit):
+    home, _, binaries = network
+    marker = home / "exit-app"
+    monkeypatch.setenv("FAKE_XIAN_APP_EXIT_FILE", str(marker))
+    try:
+        assert payload("start", home, *binaries, "--intentkit")["intentkit_running"]
+        marker.touch()
+        deadline = time.monotonic() + 5
+        while payload("status", home)["running"] and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not payload("status", home).get("intentkit_running")
+        assert "down" in json.loads(fake_intentkit.read_text().splitlines()[-1])["args"]
+    finally:
+        payload("stop", home)

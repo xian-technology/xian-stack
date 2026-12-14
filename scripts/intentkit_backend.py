@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import base64
+import fcntl
 import json
 import os
+import secrets
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -11,6 +15,8 @@ from stack_backend.net import display_host, http_url, is_loopback_host, url_host
 
 STACK_DIR = Path(__file__).resolve().parent.parent
 
+DEFAULT_INTENTKIT_PROJECT = "xian-intentkit-stack-v4"
+DEFAULT_INTENTKIT_S3_PORT = 39000
 SUPPORTED_INTENTKIT_NETWORK_IDS = (
     "xian-mainnet",
     "xian-localnet",
@@ -20,8 +26,7 @@ INTENTKIT_CORE_SERVICES = (
     "rustfs",
     "redis",
     "api",
-    "autonomous",
-    "scheduler",
+    "xian-events",
     "frontend",
 )
 _GENERATED_HEADER = (
@@ -48,7 +53,7 @@ def resolve_intentkit_repo_dir(*, env: dict[str, str] | None = None) -> Path:
 
 
 def resolve_intentkit_deployment_dir(*, env: dict[str, str] | None = None) -> Path:
-    return resolve_intentkit_repo_dir(env=env) / "deployment"
+    return resolve_intentkit_repo_dir(env=env) / "deployment-v4"
 
 
 def resolve_intentkit_env_file(*, env: dict[str, str] | None = None) -> Path:
@@ -56,20 +61,15 @@ def resolve_intentkit_env_file(*, env: dict[str, str] | None = None) -> Path:
     explicit = source_env.get("XIAN_INTENTKIT_ENV_FILE")
     if explicit:
         return Path(explicit).expanduser().resolve()
-    return resolve_intentkit_deployment_dir(env=env) / ".env"
+    return resolve_intentkit_deployment_dir(env=env) / "stack.env"
 
 
 def require_intentkit_repo(*, env: dict[str, str] | None = None) -> Path:
     repo_dir = resolve_intentkit_repo_dir(env=env)
-    deployment_dir = repo_dir / "deployment"
     env_example = repo_dir / ".env.example"
-    docker_compose = deployment_dir / "docker-compose.yml"
+    docker_compose = repo_dir / "docker-compose.yml"
 
-    missing = [
-        path
-        for path in (repo_dir, deployment_dir, env_example, docker_compose)
-        if not path.exists()
-    ]
+    missing = [path for path in (repo_dir, env_example, docker_compose) if not path.exists()]
     if missing:
         missing_list = ", ".join(str(path) for path in missing)
         raise FileNotFoundError(
@@ -164,13 +164,21 @@ def _render_env_value(value: str) -> str:
     return json.dumps(value)
 
 
+def default_intentkit_s3_port(*, frontend_port: int, api_port: int) -> int:
+    candidate = DEFAULT_INTENTKIT_S3_PORT
+    reserved = {frontend_port, api_port}
+    while candidate in reserved:
+        candidate += 1
+    return candidate
+
+
 def intentkit_endpoints(
     *,
     bind_host: str,
     frontend_port: int,
     api_port: int,
     public_host: str | None = None,
-    s3_port: int = 39000,
+    s3_port: int = DEFAULT_INTENTKIT_S3_PORT,
 ) -> dict[str, str]:
     public_host = public_host or display_host(bind_host)
     frontend_base = http_url(public_host, frontend_port)
@@ -178,7 +186,7 @@ def intentkit_endpoints(
     return {
         "intentkit": frontend_base,
         "intentkit_api": api_base,
-        "intentkit_api_health": f"{api_base}/health",
+        "intentkit_api_health": f"{api_base}/ready",
         "intentkit_static": http_url(public_host, s3_port, "/static"),
     }
 
@@ -188,27 +196,18 @@ def _derived_env_values(
     network_id: str,
     chain_id: str,
     rpc_status_url: str,
-    bind_host: str,
-    frontend_port: int,
-    api_port: int,
-    s3_port: int,
-    env: dict[str, str] | None = None,
+    endpoints: dict[str, str],
+    source_env: dict[str, str],
 ) -> dict[str, str]:
-    source_env = os.environ if env is None else env
     prefix = _network_env_prefix(network_id)
-    endpoints = intentkit_endpoints(
-        bind_host=bind_host,
-        frontend_port=frontend_port,
-        api_port=api_port,
-        s3_port=s3_port,
-    )
     stack_rpc_url = source_env.get("XIAN_INTENTKIT_RPC_URL", "http://abci:26657")
     derived = {
         "ENV": source_env.get("XIAN_INTENTKIT_ENV", "local"),
         "DEBUG": source_env.get("XIAN_INTENTKIT_DEBUG", "true"),
+        "API_BASE_URL": endpoints["intentkit_api"],
         "APP_BASE_URL": endpoints["intentkit"],
         "AWS_S3_CDN_URL": endpoints["intentkit_static"],
-        "XIAN_AGENT_LOGO_URL": f"{endpoints['intentkit_api']}/skills/xian/xian.jpg",
+        "XIAN_AGENT_LOGO_URL": f"{endpoints['intentkit_api']}/tools/xian/xian.jpg",
         f"{prefix}_RPC_URL": _intentkit_rpc_url(
             rpc_status_url,
             stack_rpc_url=stack_rpc_url,
@@ -249,57 +248,6 @@ def ensure_intentkit_env(
     env_file = resolve_intentkit_env_file(env=source_env)
     env_file.parent.mkdir(parents=True, exist_ok=True)
 
-    template_entries = _parse_env_entries(env_example)
-    template_keys = {entry[1] for entry in template_entries if entry and entry[0] == "key"}
-    current_values = _read_env_mapping(env_file)
-    derived_values = _derived_env_values(
-        network_id=network_id,
-        chain_id=chain_id,
-        rpc_status_url=rpc_status_url,
-        bind_host=bind_host,
-        frontend_port=frontend_port,
-        api_port=api_port,
-        s3_port=s3_port,
-        env=source_env,
-    )
-
-    lines = [_GENERATED_HEADER.rstrip("\n")]
-    resolved_keys: set[str] = set()
-    for entry in template_entries:
-        if entry[0] == "raw":
-            lines.append(entry[1])
-            continue
-        _, key, default_value = entry
-        resolved_keys.add(key)
-        value = derived_values.get(key)
-        if value is None:
-            value = source_env.get(key)
-        if value is None:
-            value = current_values.get(key, _decode_env_value(default_value))
-        lines.append(f"{key}={_render_env_value(value)}")
-
-    extra_keys = [
-        key
-        for key in current_values
-        if key not in template_keys and key not in resolved_keys and key not in derived_values
-    ]
-    derived_only_keys = [
-        key for key in derived_values if key not in template_keys and key not in resolved_keys
-    ]
-
-    if extra_keys or derived_only_keys:
-        lines.append("")
-    if extra_keys:
-        lines.append("# Preserved custom values")
-        for key in sorted(extra_keys):
-            lines.append(f"{key}={_render_env_value(current_values[key])}")
-    if derived_only_keys:
-        lines.append("# Xian stack derived values")
-        for key in sorted(derived_only_keys):
-            lines.append(f"{key}={_render_env_value(derived_values[key])}")
-
-    env_file.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-
     endpoints = intentkit_endpoints(
         bind_host=bind_host,
         frontend_port=frontend_port,
@@ -307,6 +255,32 @@ def ensure_intentkit_env(
         public_host=source_env.get("XIAN_INTENTKIT_PUBLIC_HOST"),
         s3_port=s3_port,
     )
+    derived_values = _derived_env_values(
+        network_id=network_id,
+        chain_id=chain_id,
+        rpc_status_url=rpc_status_url,
+        endpoints=endpoints,
+        source_env=source_env,
+    )
+    # Serialize first use and publish the complete file with owner-only permissions.
+    directory = os.open(env_file.parent, os.O_RDONLY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        content = _render_settings(env_example, env_file, derived_values, source_env)
+        with tempfile.NamedTemporaryFile(
+            mode="w", dir=env_file.parent, encoding="utf-8", delete=False
+        ) as handle:
+            pending = Path(handle.name)
+            try:
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
+                pending.replace(env_file)
+            finally:
+                pending.unlink(missing_ok=True)
+    finally:
+        os.close(directory)
+
     return {
         "intentkit_repo_dir": str(repo_dir),
         "intentkit_env_file": str(env_file),
@@ -316,21 +290,51 @@ def ensure_intentkit_env(
     }
 
 
+def _render_settings(
+    env_example: Path, env_file: Path, derived_values: dict[str, str], source_env: dict[str, str]
+) -> str:
+    template_entries = _parse_env_entries(env_example)
+    current = _read_env_mapping(env_file)
+    # An empty shell setting must never rotate a wallet encryption key.
+    keyring = source_env.get("ENCRYPTION_KEYS") or current.get("ENCRYPTION_KEYS")
+    if not keyring:
+        keyring = "k1:" + base64.b64encode(secrets.token_bytes(32)).decode("ascii")
+    values = current | derived_values | {"ENCRYPTION_KEYS": keyring}
+    lines = [_GENERATED_HEADER.rstrip("\n")]
+    for entry in template_entries:
+        if entry[0] == "raw":
+            lines.append(entry[1])
+            continue
+        _, key, default = entry
+        if key not in derived_values and key != "ENCRYPTION_KEYS":
+            values[key] = source_env.get(key, current.get(key, _decode_env_value(default)))
+        lines.append(f"{key}={_render_env_value(values.pop(key))}")
+    if values:
+        lines.extend(["", "# Additional deployment settings"])
+        lines.extend(f"{k}={_render_env_value(v)}" for k, v in sorted(values.items()))
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def _compose_cmd(*args: str, env: dict[str, str] | None = None) -> list[str]:
     source_env = os.environ if env is None else env
     repo_dir = require_intentkit_repo(env=source_env)
-    deployment_dir = repo_dir / "deployment"
+    mode = source_env.get("XIAN_INTENTKIT_RUNTIME", "stack")
+    overlays = {"stack": "node", "linux": "linux", "desktop": None}
+    overlay = overlays[mode]
     return [
         "docker",
         "compose",
         "--project-name",
-        source_env.get("XIAN_INTENTKIT_PROJECT_NAME", "xian-intentkit-stack"),
+        source_env.get("XIAN_INTENTKIT_PROJECT_NAME", DEFAULT_INTENTKIT_PROJECT),
+        "--env-file",
+        os.devnull,
         "--project-directory",
-        str(deployment_dir),
+        str(repo_dir),
         "-f",
-        str(deployment_dir / "docker-compose.yml"),
+        str(repo_dir / "docker-compose.yml"),
         "-f",
         str(STACK_DIR / "docker-compose-intentkit.yml"),
+        *(["-f", str(STACK_DIR / f"docker-compose-intentkit-{overlay}.yml")] if overlay else []),
         *args,
     ]
 
@@ -354,10 +358,7 @@ def run_intentkit_compose(
     source_env.setdefault("XIAN_INTENTKIT_DIR", str(intentkit_dir))
     source_env.setdefault("XIAN_PY_DIR", str(xian_py_dir))
     source_env.setdefault("XIAN_CONTRACTING_DIR", str(xian_contracting_dir))
-    source_env.setdefault(
-        "XIAN_INTENTKIT_STACK_DOCKERFILE",
-        str((STACK_DIR / "docker" / "intentkit.Dockerfile").resolve()),
-    )
+    source_env["XIAN_INTENTKIT_ENV_FILE"] = str(resolve_intentkit_env_file(env=source_env))
     source_env.setdefault(
         "XIAN_STACK_DOCKER_NETWORK",
         f"{source_env.get('COMPOSE_PROJECT_NAME', STACK_DIR.name)}_xian-net",
@@ -374,8 +375,15 @@ def run_intentkit_compose(
 
 
 def start_intentkit_runtime(*, env: dict[str, str] | None = None) -> dict[str, object]:
+    source = os.environ if env is None else env
+    host = source.get("XIAN_INTENTKIT_HOST", "127.0.0.1")
+    if not host or not is_loopback_host(host):
+        raise ValueError("IntentKit's local wallet API requires a loopback host")
     run_intentkit_compose(
         "up",
+        "--wait",
+        "--wait-timeout",
+        "240",
         "-d",
         "--build",
         *INTENTKIT_CORE_SERVICES,
@@ -388,7 +396,7 @@ def stop_intentkit_runtime(*, env: dict[str, str] | None = None) -> dict[str, ob
     run_intentkit_compose("down", "--remove-orphans", env=env)
     return {
         "intentkit_project_name": (os.environ if env is None else env).get(
-            "XIAN_INTENTKIT_PROJECT_NAME", "xian-intentkit-stack"
+            "XIAN_INTENTKIT_PROJECT_NAME", DEFAULT_INTENTKIT_PROJECT
         ),
         "intentkit_stopped": True,
     }
@@ -441,13 +449,13 @@ def get_intentkit_status(*, env: dict[str, str] | None = None) -> dict[str, obje
                 "publishers": item.get("Publishers"),
             }
         )
-        if state == "running":
+        if state == "running" and item.get("Health") in (None, "", "healthy"):
             running_services.add(service)
 
     expected = set(INTENTKIT_CORE_SERVICES)
     return {
         "intentkit_project_name": (os.environ if env is None else env).get(
-            "XIAN_INTENTKIT_PROJECT_NAME", "xian-intentkit-stack"
+            "XIAN_INTENTKIT_PROJECT_NAME", DEFAULT_INTENTKIT_PROJECT
         ),
         "intentkit_running": expected.issubset(running_services),
         "intentkit_services": normalized_services,

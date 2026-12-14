@@ -26,7 +26,7 @@ def test_failed_intentkit_compose_check_leaves_env_absent(tmp_path):
     native_entrypoint.parent.mkdir(parents=True)
     native_entrypoint.touch()
     intentkit = tmp_path / "intentkit"
-    deployment = intentkit / "deployment"
+    deployment = intentkit
     deployment.mkdir(parents=True)
     (deployment / "docker-compose.yml").touch()
     bin_dir = tmp_path / "bin"
@@ -44,4 +44,4 @@ def test_failed_intentkit_compose_check_leaves_env_absent(tmp_path):
     result = subprocess.run(["bash", str(validator)], env=env, capture_output=True, text=True)
 
     assert result.returncode == 23, result.stderr
-    assert not (deployment / ".env").exists()
+    assert not (intentkit / "deployment-v4" / "stack.env").exists()
