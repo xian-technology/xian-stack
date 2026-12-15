@@ -39,3 +39,10 @@ def test_runtime_image_ships_exact_standalone_host_guard_asset():
         "COPY --chmod=0755 scripts/node_store_runtime_guard.py "
         "/usr/local/bin/xian-node-store-check-stopped" in dockerfile
     )
+
+
+def test_malachite_builder_copies_locked_path_dependencies_before_fetch():
+    dockerfile = (PROJECT_ROOT / "docker/xian-node.Dockerfile").read_text()
+    stage = dockerfile.split(" AS malachite-builder", 1)[1].split("cargo fetch", 1)[0]
+    for folder in ("transport", "patches"):
+        assert f"COPY --from=xian-abci malachite-node/{folder} ./{folder}" in stage

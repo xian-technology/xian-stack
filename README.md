@@ -48,7 +48,9 @@ also requires offline SLH-DSA approval of this image and manifest. Collect
 three independent approvals after publication and before deployment,
 following the [release ceremony](../xian-deploy/roles/xian_malachite/README.md#offline-release-approval).
 Keep approval keys off CI. The release recipe must pin a node revision
-including `malachite-node/transport` and the matching Cargo lock digest.
+including `malachite-node/transport`, `malachite-node/patches` and the matching
+Cargo lock digest. Both local dependency directories ship in the build
+context from that pinned revision.
 
 ### Rehearse peer isolation and key rotation
 
