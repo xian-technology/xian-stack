@@ -50,6 +50,25 @@ following the [release ceremony](../xian-deploy/roles/xian_malachite/README.md#o
 Keep approval keys off CI. The release recipe must pin a node revision
 including `malachite-node/transport` and the matching Cargo lock digest.
 
+### Rehearse peer isolation and key rotation
+
+Use a locally built native image with the current transport and application.
+
+```bash
+make abci-build
+XIAN_REHEARSAL_IMAGE=xian-node-malachite:local \
+  uv run --locked pytest -q -s tests/test_malachite_isolation.py
+```
+
+The test launches four strict validators with independent stores and peer
+credentials on an internal Docker bridge. It publishes no ports. It checks
+certified block and application hash agreement before and after a validator
+outage. It then changes one transport key, checks that the unenrolled node
+cannot follow the other three, updates the trusted rosters, and confirms that
+all four converge again. Cleanup removes only the rehearsal containers,
+anonymous volumes and bridge. Use separate machines for independent clock,
+network, storage and host failure testing.
+
 For application BDS maintenance, pass the prepared application's home directly
 to the native tool, for example `xian-bds-snapshot --home /path/to/node/app export`.
 Use the certified recovery commands in the deployment guide for consensus
