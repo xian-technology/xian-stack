@@ -113,8 +113,8 @@ class Localnet:
 
     def node_config(self, node: Node, socket_path: Path) -> dict:
         home = self.node_home(node)
-        peers = [other for other in self.nodes if other != node]
-        return {
+        peers = [other for other in self.nodes if other.peer_id != node.peer_id]
+        settings = {
             "genesis_path": str(self.home / GENESIS),
             "data_dir": str(home / "consensus"),
             "abci_addr": str(socket_path),
@@ -127,6 +127,14 @@ class Localnet:
             "validator_key": str(home / VALIDATOR_KEY),
             "moniker": node.name,
         }
+
+        if self.genesis_profile.requires_hybrid_accounts:
+            roster = json.loads((self.home / "peer-roster.json").read_text())
+            settings["peer_tls"] = {
+                "key": str(home / "peer-tls.key"),
+                "peers": [peer for peer in roster if peer["peer_id"] != node.peer_id],
+            }
+        return settings
 
     def status(self, *, running: bool) -> dict:
         nodes = [node_status(node, self.chain_id, running) for node in self.nodes]

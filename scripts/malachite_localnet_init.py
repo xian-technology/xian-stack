@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import secrets
@@ -132,6 +133,26 @@ def genesis_profile_inputs(
     return settings, founder_account
 
 
+def record_peer_roster(network: Localnet) -> None:
+    from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    peers = []
+    for node in network.nodes:
+        seed = secrets.token_bytes(32)
+        write_private_seed(network.node_home(node) / "peer-tls.key", seed.hex())
+        public = MLDSA65PrivateKey.from_seed_bytes(seed).public_key()
+        spki = public.public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+        peers.append(
+            {
+                "peer_id": node.peer_id,
+                "relay": node.mempool_addr,
+                "pin": hashlib.sha256(spki).hexdigest(),
+            }
+        )
+    (network.home / "peer-roster.json").write_text(json.dumps(peers, indent=2) + "\n")
+
+
 def record_node_secrets(
     network: Localnet,
     validators: tuple[Validator, ...],
@@ -202,6 +223,8 @@ def initialize(
         else:
             write_json(home / FOUNDER_ACCOUNT, founder_account, private=True)
         record_node_secrets(network, validators, network_keys)
+        if network.genesis_profile.requires_hybrid_accounts:
+            record_peer_roster(network)
         network.record()
     except BaseException:
         shutil.rmtree(home)

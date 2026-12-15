@@ -87,7 +87,16 @@ def test_native_remote_signer_recovers_on_a_certified_fresh_store(tmp_path, monk
             (extra / "app/config/genesis.json").symlink_to(genesis)
         key = native_json(binary, "keygen", "--output", donor_home / "network.key")
         donor = Node(donor_index, donor_port, donor_port + 1, donor_port + 2, key["peer_id"])
-        shutil.copy2(original_home / "network.key", replacement_home / "network.key")
+        roster_file = home / "peer-roster.json"
+        roster = json.loads(roster_file.read_text())
+        assert len({peer["pin"] for peer in roster}) == len(network.nodes)
+        tls = native_json(binary, "peer-keygen", "--output", donor_home / "peer-tls.key")
+        roster.append(
+            {"peer_id": donor.peer_id, "relay": donor.mempool_addr, "pin": tls["peer_tls_pin"]}
+        )
+        roster_file.write_text(json.dumps(roster))
+        for filename in ("network.key", "peer-tls.key"):
+            shutil.copy2(original_home / filename, replacement_home / filename)
 
         class RecoverySupervisor(Supervisor):
             def node_settings(self, node):

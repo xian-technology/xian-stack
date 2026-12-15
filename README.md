@@ -35,9 +35,20 @@ for a separate one-validator development home under `.malachite-node/`.
 The deployed runtime instead starts from a prepared, reviewed genesis and
 signed image. Follow [xian-deploy’s runtime guide](../xian-deploy/roles/xian_malachite/README.md).
 
+Fresh strict and matrict localnets generate a private `peer-tls.key` per node
+and a public `peer-roster.json` under the network home. Recreate disposable
+strict localnets that predate this change or provision the new keys and
+roster before starting them. Standard loopback localnets use the development
+transport. Keep the roster and private seeds out of release assets.
+
 Build an unsigned development image with `make abci-build`. For a supported
 release, use the signed image from the tagged release and verify its digest
-against the exact `release-manifest.json` asset.
+against the exact `release-manifest.json` asset. The native deployment role
+also requires offline SLH-DSA approval of this image and manifest. Collect
+three independent approvals after publication and before deployment,
+following the [release ceremony](../xian-deploy/roles/xian_malachite/README.md#offline-release-approval).
+Keep approval keys off CI. The release recipe must pin a node revision
+including `malachite-node/transport` and the matching Cargo lock digest.
 
 For application BDS maintenance, pass the prepared application's home directly
 to the native tool, for example `xian-bds-snapshot --home /path/to/node/app export`.

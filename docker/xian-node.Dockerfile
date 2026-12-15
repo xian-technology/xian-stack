@@ -77,6 +77,7 @@ ARG MALACHITE_VERSION=
 ARG MALACHITE_CARGO_LOCK_SHA256=
 WORKDIR /src/malachite-node
 COPY --from=xian-abci malachite-node/Cargo.toml malachite-node/Cargo.lock malachite-node/build.rs ./
+COPY --from=xian-abci malachite-node/transport ./transport
 COPY --from=xian-abci malachite-node/src ./src
 COPY --from=xian-abci protos /src/protos
 
