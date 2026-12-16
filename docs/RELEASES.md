@@ -54,53 +54,62 @@ These harness defaults do not change ordinary node block-policy defaults.
 Use the local orchestrator in `xian-stack` to release changed components and
 promote prereleases. `<workspace>` is the directory that holds the sibling repos.
 
-```bash
-cd <workspace>/xian-stack
-python3 ./scripts/release_orchestrator.py plan
-python3 ./scripts/release_orchestrator.py apply
-```
+### Plan and prepare
 
-Use the default stable flow unless a prerelease was explicitly requested. Do not
-pass `--beta` for normal releases.
-A default patch release promotes a prerelease such as `0.5.0-rc.2` to `0.5.0`
-even when the component has no changes since the prerelease tag.
-
-For the beta channel, pass the channel option before the subcommand:
+Use clean sibling checkouts on `main`, synchronized with their origins.
+Include `xian-dex-automation` for the Stack qualification tests. Run each
+phase from `xian-stack`. Use the same selection and channel flags throughout.
+The default patch plan promotes prereleases. Use `--beta` before the
+subcommand only for a beta release. Use `plan --no-fetch` for a provisional
+offline inspection.
 
 ```bash
-python3 ./scripts/release_orchestrator.py --beta plan
-python3 ./scripts/release_orchestrator.py --beta apply
+python3 scripts/release_orchestrator.py plan
+python3 scripts/release_orchestrator.py prepare
 ```
 
-The orchestrator:
+Review the plan before running `prepare`. Preparation creates **local
+commits** in provider order without pushing branches or tags. It groups
+shared Python packages on a single contracting commit. It aligns the
+compiler and VM package versions, Cargo and npm locks, downstream Python
+locks, SDK manifests and workflow checkout revisions. Runtime preparation
+includes dependent lock and pin updates even in repositories without
+a planned tag. DEX automation remains a qualification input only.
+A failure can leave completed local commits and unfinished changes.
+Inspect each checkout before continuing.
 
-- fetches `origin` and tags for every relevant repo
-- detects changed paths from each unit's nearest tag to `origin/main`, including
-  both paths of files moved between release units
-- uses the stable tag when it shares a commit with the corresponding candidate
-- reuses a pre-bumped version if `main` already carries it
-- otherwise applies a conservative patch bump
-- checks the latest GitHub check runs for every `origin/main` ref it will use
-  before any release commit or tag is pushed
-- creates release-prep commits only where the source tree still needs version edits
-- updates the package's versions in local Python lockfiles and refreshes the
-  Stack lock's path dependency versions from the selected component commits
-- pushes tags in dependency order
-- updates `release-manifest.json` and tags `xian-stack` last
-- ignores docs-only `xian-stack` changes for image-release planning
+For Stack, review the final component SHAs, node lock digest and
+`release/rust-inputs/<contracting-ref>/`. The two Rust wheel locks come
+from that exact source revision. Verify their dependency changes and
+checksums before accepting them. An inconsistent existing set blocks
+preparation. Keep historical sets immutable. Validate each affected repo,
+then push the reviewed commits in the printed order. Wait for CI. A change
+to any provider commit requires fresh downstream pins.
 
-`apply` refuses to run if any repo it needs is dirty, off `main`, or ahead/behind
-`origin/main`. It also refuses to run when the latest GitHub check run for any
-required release input ref is missing, pending, cancelled, or failed. These
-checks run before version edits. The orchestrator pushes newly created
-release-prep commits and tags without waiting for another CI run.
+### Verify and publish
 
-For a release requiring validation of the exact tagged commits, prepare and
-validate the version changes first. Align each consumer's pinned sibling
-commits with its Python lock. Prepare the reviewed Stack wheel locks under
-`release/rust-inputs/<contracting-ref>/` for the final contracting revision,
-then verify the Stack manifest, `uv.lock` and qualification checkouts together.
-Check the plan again before publishing.
+Rerun the plan after pushing. Confirm the units, versions, channel and
+source commits against the approved release ledger. Use `--skip-unit`
+to exclude tags outside the approved set. Verify before publishing.
+
+```bash
+python3 scripts/release_orchestrator.py plan
+python3 scripts/release_orchestrator.py verify
+```
+
+Verification replays preparation on disposable snapshots. Pending edits,
+stale locks, missing wheel inputs, moved branches, tag conflicts and
+missing or failed checks stop the release. Each required repository
+needs a successful validation workflow for its exact main commit.
+Contracting also requires the determinism workflow.
+
+Only after publication approval, run
+`python3 scripts/release_orchestrator.py apply`. This repeats verification
+before creating the first tag, then pushes annotated tags for the verified
+SHAs in dependency order, with Stack last. It never writes version edits or
+pushes main. GitHub publication is asynchronous. Tag pushes across repos
+are separate operations. If one fails, reconcile tags and published
+artifacts before resuming. Never move a published tag.
 
 The `xian-js` release unit is intentionally repo-wide. Changes under
 `xian-js/packages/web-kit/` are released by the `xian-js` tag workflow, which

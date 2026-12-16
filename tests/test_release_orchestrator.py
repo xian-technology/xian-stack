@@ -535,3 +535,151 @@ def test_linter_release_updates_both_package_versions_and_locks(tmp_path: Path) 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_apply_never_prepares_or_tags_unverified_inputs():
+    plans = [release_plan()]
+    states = {name: repo_state("a" * 40) for name in ("xian-js", "xian-configs")}
+    with (
+        patch.object(orchestrator, "ensure_github_checks_green"),
+        patch.object(
+            orchestrator, "_sync_repo", side_effect=lambda root, *_: {root / "unprepared"}
+        ),
+        patch.object(orchestrator, "run_git", return_value="") as git,
+        pytest.raises(orchestrator.ReleaseError),
+    ):
+        orchestrator.apply_plan(plans, states)
+    assert not any(c.args[1] in ("commit", "tag", "push") for c in git.call_args_list)
+
+
+def test_skipped_checks_alone_do_not_qualify_a_release():
+    states = {name: repo_state("a" * 40) for name in ("xian-js", "xian-configs")}
+    with (
+        patch.object(
+            orchestrator,
+            "github_check_runs",
+            return_value=[check_run(name="validate", conclusion="skipped")],
+        ),
+        pytest.raises(orchestrator.ReleaseError, match="successful"),
+    ):
+        orchestrator.ensure_github_checks_green(states, [release_plan()])
+
+
+def test_lexer_patch_selects_vm(monkeypatch):
+    change = ["packages/xian-compiler-core/patches/unic-ucd-ident/src/lib.rs"]
+    monkeypatch.setattr(orchestrator, "list_changed_files", lambda *_: change)
+    assert orchestrator.relevant_changed_files(orchestrator.UNITS["xian-vm-core"], None) == change
+
+
+@pytest.fixture
+def wheel_stack(tmp_path):
+    stack = tmp_path / "xian-stack"
+    source = tmp_path / "xian-contracting/packages"
+    for name in orchestrator.inputs.RUST_WHEELS:
+        (source / name).mkdir(parents=True)
+        (source / name / "Cargo.lock").write_text(name)
+    return stack
+
+
+def test_wheel_inputs_follow_final_commit_and_never_overwrite_corruption(wheel_stack):
+    stack = wheel_stack
+    ref = "9" * 40
+    changed = orchestrator.inputs.wheel_inputs(stack, ref)
+    assert len(changed) == 3
+    assert orchestrator.inputs.wheel_inputs(stack, ref) == set()
+    lock = stack / "release/rust-inputs" / ref / "xian-vm-core.lock"
+    lock.write_text("changed")
+    with pytest.raises(ValueError, match="checksum"):
+        orchestrator.inputs.wheel_inputs(stack, ref)
+    assert lock.read_text() == "changed"
+
+
+def test_sync_consumer_locks_and_checkout_pins(tmp_path):
+    root = tmp_path / "xian-dex-automation"
+    ci = root / ".github/workflows/ci.yml"
+    ci.parent.mkdir(parents=True)
+    providers = {"xian-contracting": "c" * 40, "xian-py": "d" * 40}
+    ci.write_text(
+        "".join(
+            f"  repository: xian-technology/{k}\n  ref: {'1' * 40}\n  path: {k}\n"
+            for k in providers
+        )
+    )
+    lock = root / "uv.lock"
+    lock.write_text(
+        '[[package]]\nname = "xian-tech-py"\nversion = "0.7.0"\n'
+        'source = { editable = "../xian-py" }\n'
+    )
+    plan = orchestrator.ReleasePlan(
+        orchestrator.UNITS["xian-py"], None, None, None, "0.7.1", "bump", [], ""
+    )
+    plans = {"xian-py": plan}
+    assert orchestrator._sync_repo(root, providers, plans) == {ci, lock}
+    assert all(v in ci.read_text() for v in providers.values())
+    assert tomllib.loads(lock.read_text())["package"][0]["version"] == "0.7.1"
+    assert orchestrator._sync_repo(root, providers, plans) == set()
+    ci.write_text(ci.read_text().replace("d" * 40, "main"))
+    with pytest.raises(ValueError, match="literal checkout"):
+        orchestrator._sync_repo(root, providers, plans)
+
+
+def test_git_tag_uses_verified_commit_only():
+    states = {"xian-js": repo_state("a" * 40)}
+    plan = release_plan()
+    with (
+        patch.object(orchestrator, "verify_plan") as verify,
+        patch.object(orchestrator, "run_git") as git,
+    ):
+        orchestrator.apply_plan([plan], states)
+    verify.assert_called_once_with([plan], states)
+    tag, push = git.call_args_list
+    assert tag.args[1:5] == ("tag", "-a", plan.tag, "a" * 40)
+    assert push.args[1:] == ("push", "origin", f"refs/tags/{plan.tag}")
+
+
+@pytest.mark.parametrize(
+    "runs",
+    [
+        [],
+        [{"head_sha": "b" * 40, "conclusion": "success", "status": "completed"}],
+        [{"head_sha": "a" * 40, "status": "in_progress"}],
+    ],
+)
+def test_workflow_requires_completed_success_for_exact_sha(runs):
+    with patch.object(orchestrator, "run_gh", return_value=json.dumps({"workflow_runs": runs})):
+        with pytest.raises(orchestrator.ReleaseError, match="validate.yml"):
+            orchestrator.ensure_workflows_green("xian-abci", "a" * 40)
+
+
+def test_verify_rejects_moved_main_before_creating_tags():
+    states = {name: repo_state("a" * 40) for name in ("xian-js", "xian-configs")}
+    with (
+        patch.object(orchestrator, "_sync_all"),
+        patch.object(orchestrator, "ensure_github_checks_green"),
+        patch.object(orchestrator, "ensure_workflows_green"),
+        patch.object(orchestrator, "get_repo_state", return_value=repo_state("a" * 40)),
+        patch.object(orchestrator, "run_git", return_value="b" * 40 + " refs/heads/main") as git,
+        pytest.raises(orchestrator.ReleaseError, match="moved"),
+    ):
+        orchestrator.apply_plan([release_plan()], states)
+    assert not any(c.args[1] in ("tag", "commit", "push") for c in git.call_args_list)
+
+
+@pytest.mark.parametrize("field,value", [("schema_version", 1), ("contracting_ref", "a" * 40)])
+def test_wrong_wheel_metadata_is_rejected(wheel_stack, field, value):
+    stack = wheel_stack
+    ref = "b" * 40
+    orchestrator.inputs.wheel_inputs(stack, ref)
+    metadata = stack / "release/rust-inputs" / ref / "inputs.json"
+    data = json.loads(metadata.read_text())
+    data[field] = value
+    metadata.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="unexpected wheel inputs"):
+        orchestrator.inputs.wheel_inputs(stack, ref)
+
+
+def test_missing_consumer_lock_blocks_release(tmp_path):
+    root = tmp_path / "xian-abci"
+    root.mkdir()
+    with pytest.raises(orchestrator.ReleaseError, match="uv.lock"):
+        orchestrator._check_locks(root)

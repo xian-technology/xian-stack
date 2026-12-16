@@ -7,10 +7,12 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+import release_inputs as inputs
 from release_manifest import (
     active_manifest_path,
     consensus_engine,
@@ -87,6 +89,7 @@ REPOS = {
         "xian-abci",
         "xian-cli",
         "xian-linter",
+        "xian-dex-automation",
         "xian-js",
         "xian-wallet-browser",
         "xian-stack",
@@ -148,6 +151,7 @@ UNITS = {
                 "packages/xian-contract-abi/",
                 "packages/xian-compiler-core/Cargo.toml",
                 "packages/xian-compiler-core/src/",
+                "packages/xian-compiler-core/patches/",
                 "packages/xian-fastpath-core/",
                 "packages/xian-numeric/",
                 "packages/xian-matrict/",
@@ -1055,12 +1059,15 @@ def _sync_wallet(root: Path, version: str, sdk: ReleasePlan | None) -> set[Path]
     return changed
 
 
-def _sync_stack(repo_path: Path, plans_by_key: dict[str, ReleasePlan]) -> set[Path]:
+def _sync_stack(repo_path: Path, plans_by_key: dict[str, ReleasePlan], refs=None) -> set[Path]:
     changed_paths = set()
     manifest_path = active_manifest_path(repo_path)
     manifest = json.loads(read_text(manifest_path))
     validate_manifest(manifest)
-    manifest_updates = build_stack_manifest_updates(plans_by_key)
+    if refs is None:
+        manifest_updates = build_stack_manifest_updates(plans_by_key)
+    else:
+        manifest_updates = {name: refs[name] for name in manifest["components"]}
     for component, ref in manifest_updates.items():
         manifest["components"][component]["ref"] = ref
     if consensus_engine(manifest) == "malachite" and "xian-abci" in manifest_updates:
@@ -1100,16 +1107,15 @@ def _sync_python_package(root: Path, unit: ReleaseUnit, version: str) -> set[Pat
     metadata = project / "pyproject.toml"
     changed = set()
     record_change(changed, metadata, set_package_version(metadata, version))
-    if unit.key == "xian-compiler-core":
-        npm = project / "npm/package.json"
-        record_change(changed, npm, set_json_version(npm, version))
     changed.update(_package_locks(root, unit.display_name, version))
     return changed
 
 
-def sync_unit_files(plan: ReleasePlan, plans_by_key: dict[str, ReleasePlan]) -> list[Path]:
+def sync_unit_files(
+    plan: ReleasePlan, plans_by_key: dict[str, ReleasePlan], *, root: Path | None = None
+) -> list[Path]:
     unit = plan.unit
-    root = REPOS[unit.repo].path
+    root = root or REPOS[unit.repo].path
     version = plan.target_version
     if unit.key == "xian-js":
         return sorted(_sync_sdk(root, version))
@@ -1125,27 +1131,11 @@ def sync_unit_files(plan: ReleasePlan, plans_by_key: dict[str, ReleasePlan]) -> 
     return sorted(_sync_python_package(root, unit, version))
 
 
-def commit_message(plan: ReleasePlan) -> str:
-    subject = {
-        "xian-accounts": "accounts",
-        "xian-runtime-types": "runtime-types",
-        "xian-compiler-core": "compiler-core",
-        "xian-vm-core": "vm-core",
-        "xian-contracting": "contracting",
-        "xian-py": "xian-py",
-        "xian-abci": "xian-abci",
-        "xian-cli": "xian-cli",
-        "xian-linter": "xian-linter",
-        "xian-js": "xian-js",
-        "xian-wallet-browser": "xian-wallet-browser",
-        "xian-stack": "xian-stack",
-    }[plan.unit.key]
-    return f"release({subject}): prepare {plan.tag}"
-
-
 def required_repos_for_apply(plans: list[ReleasePlan]) -> set[str]:
     required_repos = {"xian-configs"}
-    required_repos.update(plan.unit.repo for plan in plans)
+    required_repos.update(_release_order(plans))
+    if "xian-abci" in required_repos:
+        required_repos.add("xian-js")
     if any(plan.unit.key == "xian-wallet-browser" for plan in plans):
         required_repos.add("xian-js")
     return required_repos
@@ -1159,7 +1149,7 @@ def ensure_apply_ready(repo_states: dict[str, RepoState], plans: list[ReleasePla
             problems.append(f"branch is {state.branch}")
         if not state.clean:
             problems.append("working tree is dirty")
-        if state.ahead != 0 or state.behind != 0:
+        if state.ahead != 0 or state.behind != 0 or state.head_sha != state.origin_sha:
             problems.append(f"ahead/behind is {state.ahead}/{state.behind}")
         if problems:
             raise ReleaseError(f"{repo_name}: " + ", ".join(problems))
@@ -1232,6 +1222,8 @@ def ensure_github_checks_green(
         if not check_runs:
             failures.append(f"{repo_name}@{state.origin_sha[:12]}: no GitHub check runs found")
             continue
+        if not any(c.status == "completed" and c.conclusion == "success" for c in check_runs):
+            failures.append(f"{repo_name}: no successful checks")
         for check_run in check_runs:
             if (
                 check_run.status != "completed"
@@ -1297,37 +1289,186 @@ def print_plan(plans: list[ReleasePlan]) -> None:
             print(f"   files: {preview}")
 
 
-def apply_plan(plans: list[ReleasePlan], repo_states: dict[str, RepoState]) -> None:
-    ensure_apply_ready(repo_states, plans)
-    ensure_github_checks_green(repo_states, plans)
-    plans_by_key = {plan.unit.key: plan for plan in plans}
+def _release_order(plans):
+    participating = {p.unit.repo for p in plans}
+    if participating.intersection((*inputs.RUNTIME, "xian-stack")):
+        participating.update(inputs.RUNTIME)
+    order = (
+        "xian-contracting",
+        "xian-py",
+        "xian-js",
+        "xian-abci",
+        "xian-cli",
+        "xian-dex-automation",
+        "xian-linter",
+        "xian-wallet-browser",
+        "xian-stack",
+    )
+    return [name for name in order if name in participating]
 
-    for plan in plans:
-        repo = REPOS[plan.unit.repo]
-        changed_paths = sync_unit_files(plan, plans_by_key)
 
-        if changed_paths:
+def _sync_native(root, plan):
+    name = plan.unit.key
+    project = root / "packages" / name
+    version = plan.target_version
+    changed = _sync_npm(project / "npm", version, {}, {})
+    cargo = project / "Cargo.toml"
+    record_change(changed, cargo, set_package_version(cargo, version))
+    for crate in inputs.RUST_WHEELS:
+        lock = root / "packages" / crate / "Cargo.lock"
+        if name == crate or name == "xian-compiler-core":
+            record_change(changed, lock, update_lock_version(lock, name, version))
+    return changed
+
+
+def _sync_runtime(root, refs, plans):
+    changed = inputs.checkout_pins(root, refs)
+    for plan in plans.values():
+        if plan.unit.repo in ("xian-contracting", "xian-py"):
+            changed.update(_package_locks(root, plan.unit.display_name, plan.target_version))
+    if root.name in ("xian-contracting", "xian-cli", "xian-abci") and "xian-vm-core" in plans:
+        version = plans["xian-vm-core"].target_version
+        changed.update(inputs.minimum(root, "xian-tech-vm-core", _python_version(version)))
+    if root.name == "xian-cli" and "xian-abci" in plans:
+        version = plans["xian-abci"].target_version
+        changed.update(inputs.minimum(root, "xian-tech-abci", _python_version(version)))
+    if root.name == "xian-stack":
+        changed.update(inputs.wheel_inputs(root, refs["xian-contracting"]))
+    return changed
+
+
+def _sync_repo(root, refs, plans):
+    changed = set()
+    for plan in plans.values():
+        if plan.unit.repo != root.name:
+            continue
+        if plan.unit.key == "xian-stack":
+            changed.update(_sync_stack(root, plans, refs))
+        else:
+            changed.update(sync_unit_files(plan, plans, root=root))
+        if plan.unit.key in inputs.RUST_WHEELS:
+            changed.update(_sync_native(root, plan))
+    if root.name in (*inputs.RUNTIME, "xian-stack"):
+        changed.update(_sync_runtime(root, refs, plans))
+    if root.name in ("xian-js", "xian-py", "xian-wallet-browser"):
+        changed.update(inputs.component_packages(root, refs))
+    if root.name in ("xian-js", "xian-wallet-browser") and "xian-contracting" in refs:
+        compiler = "../xian-contracting/packages/xian-compiler-core/npm"
+        version = read_json(root / compiler / "package.json")["version"]
+        lock = root / "package-lock.json"
+        record_change(
+            changed, lock, update_package_lock(lock, package_versions={compiler: version})
+        )
+    return changed
+
+
+def _check_locks(root):
+    if root.name in (*inputs.RUNTIME, "xian-stack") and not (root / "uv.lock").is_file():
+        raise ReleaseError(f"{root.name}: missing uv.lock")
+    for lock in (root / "uv.lock", *root.glob("packages/*/uv.lock")):
+        if lock.is_file():
+            run(["uv", "lock", "--check", "--python", "3.14"], cwd=lock.parent)
+    if root.name == "xian-contracting":
+        for crate in inputs.RUST_WHEELS:
+            run(
+                ["cargo", "metadata", "--locked", "--format-version", "1", "--all-features"],
+                cwd=root / "packages" / crate,
+            )
+
+
+def _sync_all(plans, states, *, scratch=None):
+    """Prepare providers first, or replay every edit on clean snapshots to verify."""
+    refs = {name: states[name].head_sha for name in required_repos_for_apply(plans)}
+    selected = {p.unit.key: p for p in plans}
+    for name in _release_order(plans):
+        repo = REPOS[name]
+        root = scratch / name if scratch else repo.path
+        changed = _sync_repo(root, refs, selected)
+        if changed and scratch:
+            paths = ", ".join(sorted(str(path.relative_to(root)) for path in changed))
+            raise ReleaseError(f"{name}: unprepared release inputs ({paths}). Run prepare first.")
+        _check_locks(root)
+        if changed:
+            files = sorted(str(path.relative_to(root)) for path in changed)
+            run_git(repo, "add", "--", *files)
             run_git(
                 repo,
-                "add",
-                *[str(path.relative_to(repo.path)) for path in changed_paths],
+                "commit",
+                "-m",
+                "Prepare coordinated release inputs",
+                "--",
+                *files,
                 capture=False,
             )
-            run_git(repo, "commit", "-m", commit_message(plan), capture=False)
-            run_git(repo, "push", "origin", "main", capture=False)
+            refs[name] = run_git(repo, "rev-parse", "HEAD")
+            print(f"Review {name}@{refs[name]} before pushing.")
 
-        if tag_exists(repo, plan.tag):
+
+def prepare_plan(plans, states):
+    ensure_apply_ready(states, plans)
+    _sync_all(plans, states)
+    print("Preparation complete. Review, validate and push the local commits before tagging.")
+
+
+def ensure_workflows_green(name, sha):
+    # A successful fast job alone cannot establish that the full workflow ran.
+    workflows = ["ci.yml" if name == "xian-dex-automation" else "validate.yml"]
+    if name == "xian-contracting":
+        workflows.append("determinism.yml")
+    for workflow in workflows:
+        endpoint = (
+            f"repos/{GITHUB_OWNER}/{name}/actions/workflows/{workflow}/runs"
+            f"?event=push&branch=main&head_sha={sha}&per_page=1"
+        )
+        runs = json.loads(run_gh("api", endpoint))["workflow_runs"]
+        if not runs or (runs[0]["head_sha"], runs[0]["status"], runs[0].get("conclusion")) != (
+            sha,
+            "completed",
+            "success",
+        ):
+            raise ReleaseError(f"{name}@{sha[:12]}: {workflow} needs a successful main run")
+
+
+def verify_plan(plans, states):
+    ensure_apply_ready(states, plans)
+    required = sorted(required_repos_for_apply(plans))
+    with tempfile.TemporaryDirectory(prefix="xian-release-") as directory:
+        for name in required:
+            target = Path(directory) / name
+            run_git(REPOS[name], "checkout-index", "--all", f"--prefix={target}/")
+        _sync_all(plans, states, scratch=Path(directory))
+    ensure_github_checks_green(states, plans)
+    for name in required:
+        ensure_workflows_green(name, states[name].head_sha)
+    for name in required:
+        repo = REPOS[name]
+        remote = run_git(repo, "ls-remote", "--exit-code", "origin", "refs/heads/main")
+        if get_repo_state(repo) != states[name] or remote.split()[:1] != [states[name].head_sha]:
+            raise ReleaseError(f"{name}: release input moved during validation")
+    for plan in plans:
+        repo = REPOS[plan.unit.repo]
+        if tag_exists(repo, plan.tag) or run_git(
+            repo, "ls-remote", "origin", f"refs/tags/{plan.tag}"
+        ):
             raise ReleaseError(f"{repo.name}: tag {plan.tag} already exists")
+
+
+def apply_plan(plans: list[ReleasePlan], repo_states: dict[str, RepoState]) -> None:
+    verify_plan(plans, repo_states)
+    for plan in plans:
+        repo = REPOS[plan.unit.repo]
+        sha = repo_states[repo.name].head_sha
         run_git(
             repo,
             "tag",
             "-a",
             plan.tag,
+            sha,
             "-m",
             f"{plan.unit.display_name} {plan.target_version}",
             capture=False,
         )
-        run_git(repo, "push", "origin", plan.tag, capture=False)
+        run_git(repo, "push", "origin", f"refs/tags/{plan.tag}", capture=False)
 
 
 def collect_repo_states(*, fetch: bool) -> dict[str, RepoState]:
@@ -1388,9 +1529,13 @@ def parse_args() -> argparse.Namespace:
         help="Inspect the current local refs without fetching origin first.",
     )
 
+    subparsers.add_parser("prepare", help="Create local preparation commits without pushing.")
+    subparsers.add_parser(
+        "verify", help="Check all final inputs and GitHub results without tagging."
+    )
     apply_parser = subparsers.add_parser(
         "apply",
-        help="Create version bumps, tags, and pushes for all planned releases.",
+        help="Tag only fully prepared and verified commits.",
     )
     apply_parser.add_argument(
         "--no-fetch",
@@ -1421,6 +1566,13 @@ def main() -> None:
         print("No releases needed.")
         return
 
+    if args.command == "prepare":
+        prepare_plan(plans, repo_states)
+        return
+    if args.command == "verify":
+        verify_plan(plans, repo_states)
+        print("Release inputs verified. No tags created.")
+        return
     apply_plan(plans, repo_states)
     print_plan(plans)
     print()
@@ -1430,6 +1582,6 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except ReleaseError as exc:
+    except (ReleaseError, ValueError, OSError, KeyError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc

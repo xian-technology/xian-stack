@@ -69,8 +69,9 @@ tooling behind `xian-stack`.
   is `xian snapshot export`, which also proves the managed runtime is stopped
 - `release_manifest.py` and `trusted_publishers.py`: release and publisher
   support helpers
-- `release_orchestrator.py`: local multi-repo release planner and tag pusher for
-  the full Xian workspace
+- `release_orchestrator.py`: [plan, prepare, verify and tag](../docs/RELEASES.md#release-orchestrator)
+  coordinated releases
+- `release_inputs.py`: align consumer pins and assemble Rust wheel inputs for review
 
 ## Notes
 

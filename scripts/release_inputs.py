@@ -1,0 +1,113 @@
+"""Synchronize downstream inputs after providers have their final local commits."""
+
+import hashlib
+import json
+import re
+import tomllib
+from pathlib import Path
+
+from release_rust_inputs import RUST_WHEELS, lock_plan
+
+# Provider order. DEX automation is a qualification input, never a tag target.
+RUNTIME = ("xian-contracting", "xian-py", "xian-abci", "xian-cli", "xian-dex-automation")
+CHECKOUTS = {
+    "xian-abci": {
+        "actions/checkout-node-inputs/action.yml": ("xian-contracting", "xian-configs"),
+        "workflows/validate.yml": ("xian-py", "xian-js"),
+    },
+    "xian-cli": {
+        "workflows/validate.yml": ("xian-abci", "xian-contracting", "xian-py", "xian-configs"),
+    },
+    "xian-dex-automation": {"workflows/ci.yml": ("xian-contracting", "xian-py")},
+    "xian-stack": {"actions/checkout-localnet/action.yml": ("xian-cli", "xian-dex-automation")},
+}
+
+
+def checkout_pins(root: Path, refs: dict[str, str]) -> set[Path]:
+    changed = set()
+    for file, providers in CHECKOUTS.get(root.name, {}).items():
+        path = root / ".github" / file
+        text = path.read_text()
+        for repo in providers:
+            # Only replace literal pins for the matching checkout and path.
+            pattern = (
+                r"(?m)^( +)repository: (xian-technology|\$\{\{ github.repository_owner \}\})/"
+                + re.escape(repo)
+                + r"\n(?:\1ref: [0-9a-f]{40}\n)?(?=\1path: "
+                + re.escape(repo)
+                + r"$)"
+            )
+            text, count = re.subn(
+                pattern, rf"\g<1>repository: \g<2>/{repo}\n\g<1>ref: {refs[repo]}\n", text
+            )
+            if count != 1:
+                raise ValueError(f"{path}: expected one literal checkout for {repo}")
+        if text != path.read_text():
+            path.write_text(text)
+            changed.add(path)
+    return changed
+
+
+def component_packages(root: Path, refs: dict[str, str]) -> set[Path]:
+    """The SDK and wallet workflows read sibling SHAs and versions from JSON."""
+    manifest = root / "release-manifest.json"
+    data = json.loads(manifest.read_text())
+    changed = set()
+    for repo, item in data["components"].items():
+        if repo not in refs:
+            continue
+        item["ref"] = refs[repo]
+        for name, metadata in item["packages"].items():
+            source = root.parent / repo / metadata["path"]
+            if source.suffix == ".json":
+                package = json.loads(source.read_text())
+            else:
+                package = tomllib.loads(source.read_text())["project"]
+            if package["name"] != name:
+                raise ValueError(f"{source} does not provide {name}")
+            metadata["version"] = package["version"]
+    if data != json.loads(manifest.read_text()):
+        manifest.write_text(json.dumps(data, indent=2) + "\n")
+        changed.add(manifest)
+    return changed
+
+
+def wheel_inputs(root: Path, ref: str) -> set[Path]:
+    """Create review inputs from tracked locks. Never overwrite an existing set."""
+    if not re.fullmatch("[a-f0-9]{40}", ref):
+        raise ValueError("invalid contracting revision")
+    source = root.parent / "xian-contracting"
+    selected = root / "release/rust-inputs" / ref
+    metadata = selected / "inputs.json"
+    locks = {k: (source / "packages" / k / "Cargo.lock").read_bytes() for k in RUST_WHEELS}
+    if selected.exists():
+        data = json.loads(metadata.read_text())
+        if data["contracting_ref"] != ref or data.get("schema_version") != 2:
+            raise ValueError(f"unexpected wheel inputs for {ref}")
+        lock_plan(source, selected, data)
+        return set()
+
+    selected.mkdir(parents=True)
+    data = {
+        "schema_version": 2,
+        "contracting_ref": ref,
+        "sha256": {k: hashlib.sha256(v).hexdigest() for k, v in locks.items()},
+        "provenance": {"source": "Compiler and VM Cargo.lock files from the pinned source commit."},
+    }
+    metadata.write_text(json.dumps(data, indent=2) + "\n")
+    for name, content in locks.items():
+        (selected / f"{name}.lock").write_bytes(content)
+    lock_plan(source, selected, data)
+    return {metadata, *(selected / f"{name}.lock" for name in locks)}
+
+
+def minimum(root: Path, project: str, version: str) -> set[Path]:
+    path = root / "pyproject.toml"
+    original = path.read_text()
+    text, count = re.subn(rf'("{re.escape(project)}>=)[^,"]+(?=,<)', rf"\g<1>{version}", original)
+    if count != 1:
+        raise ValueError(f"{path}: expected one lower bound for {project}")
+    if text == original:
+        return set()
+    path.write_text(text)
+    return {path}
