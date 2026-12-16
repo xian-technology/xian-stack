@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "contracting_ref": "0dc2489b8a7428a15a0161387291f973c4250f58",
+  "sha256": {
+    "xian-compiler-core": "ce771ca1b86921bb2268fc3d671c8ea23685188ff108cb00e248b8f112106b0e",
+    "xian-vm-core": "d600dece5c52dcff9ec1a366b78b8334cc2bfe3f9df6b2ebb85f20983ac61aa1"
+  },
+  "provenance": {
+    "source": "Checked-in compiler and VM locks for execution revision 20. The compiler lock is unchanged and the VM package version advances from 0.3.0 to 0.3.1."
+  }
+}
