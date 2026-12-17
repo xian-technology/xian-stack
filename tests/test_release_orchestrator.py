@@ -17,6 +17,32 @@ import trusted_publishers
 from release_manifest import malachite_candidate
 
 
+def test_sdk_follows_contracting_only_with_matching_npm_compiler(tmp_path):
+    sdk = tmp_path / "xian-js"
+    sdk.mkdir()
+    name = "@xian-tech/compiler"
+    path = "packages/xian-compiler-core/npm/package.json"
+    compiler = tmp_path / "xian-contracting" / path
+    compiler.parent.mkdir(parents=True)
+    compiler.write_text(json.dumps({"name": name, "version": "0.4.0"}))
+    spec = {"path": path, "version": "0.3.1"}
+    prior = {"ref": "a" * 40, "packages": {name: spec}}
+    manifest = sdk / "release-manifest.json"
+    manifest.write_text(json.dumps({"components": {"xian-contracting": prior}}))
+    refs = {"xian-contracting": "b" * 40}
+    lock = sdk / "package-lock.json"
+    lock.write_text(json.dumps({"packages": {"node_modules/" + name: {"version": "0.3.1"}}}))
+    assert orchestrator._sync_repo(sdk, refs, {}) == set()
+    assert json.loads(manifest.read_text())["components"]["xian-contracting"] == prior
+
+    lock.write_text(json.dumps({"packages": {"node_modules/" + name: {"version": "0.4.0"}}}))
+    assert orchestrator._sync_repo(sdk, refs, {}) == {manifest}
+    updated = json.loads(manifest.read_text())["components"]["xian-contracting"]
+    assert updated["ref"] == refs["xian-contracting"]
+    assert updated["packages"][name]["version"] == "0.4.0"
+    assert orchestrator._sync_repo(sdk, refs, {}) == set()
+
+
 def test_trusted_publishers_cover_all_python_release_units():
     projects = {
         unit.display_name

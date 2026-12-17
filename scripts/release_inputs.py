@@ -65,6 +65,12 @@ def component_packages(root: Path, refs: dict[str, str]) -> set[Path]:
                 package = tomllib.loads(source.read_text())["project"]
             if package["name"] != name:
                 raise ValueError(f"{source} does not provide {name}")
+            if name == "@xian-tech/compiler":
+                # A coordinated source bump can precede npm publication. Keep the
+                # SDK's matching fixture revision until npm has locked the new build.
+                lock = json.loads((root / "package-lock.json").read_text())
+                if lock["packages"][f"node_modules/{name}"]["version"] != package["version"]:
+                    return set()
             metadata["version"] = package["version"]
     if data != json.loads(manifest.read_text()):
         manifest.write_text(json.dumps(data, indent=2) + "\n")

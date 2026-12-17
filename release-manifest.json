@@ -22,7 +22,7 @@
     },
     "xian-js": {
       "repository": "xian-technology/xian-js",
-      "ref": "d88c1118c49a25f319f38ef02c0c58ba28aecf44"
+      "ref": "26a5deadc6f27120f2070d1e4006402f8148666e"
     }
   },
   "build": {

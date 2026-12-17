@@ -1352,13 +1352,6 @@ def _sync_repo(root, refs, plans):
         changed.update(_sync_runtime(root, refs, plans))
     if root.name in ("xian-js", "xian-py", "xian-wallet-browser"):
         changed.update(inputs.component_packages(root, refs))
-    if root.name in ("xian-js", "xian-wallet-browser") and "xian-contracting" in refs:
-        compiler = "../xian-contracting/packages/xian-compiler-core/npm"
-        version = read_json(root / compiler / "package.json")["version"]
-        lock = root / "package-lock.json"
-        record_change(
-            changed, lock, update_package_lock(lock, package_versions={compiler: version})
-        )
     return changed
 
 

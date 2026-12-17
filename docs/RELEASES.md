@@ -78,6 +78,14 @@ a planned tag. DEX automation remains a qualification input only.
 A failure can leave completed local commits and unfinished changes.
 Inspect each checkout before continuing.
 
+The SDK tests the published `@xian-tech/compiler` tarball. When a coordinated
+release prepares a new compiler version, the SDK keeps its matching
+`xian-contracting` fixture revision until npm has published that version.
+Then update the exact SDK dev dependency and lockfile using
+[the SDK release steps](https://github.com/xian-technology/xian-js/blob/main/docs/RELEASING.md)
+and align the fixture revision. Preparation never rewrites the registry
+tarball or integrity hash.
+
 For Stack, review the final component SHAs, node lock digest and
 `release/rust-inputs/<contracting-ref>/`. The two Rust wheel locks come
 from that exact source revision. Verify their dependency changes and
