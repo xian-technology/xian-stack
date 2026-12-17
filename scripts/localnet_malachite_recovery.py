@@ -376,6 +376,18 @@ async def check_pruning_guard(runner, observer, checkpoint):
         await asyncio.to_thread(stop_processes, [app])
 
 
+async def prepare_snapshot_donor(runner, session, target):
+    donor = await make_observer(runner, "native-snapshot-donor")
+    followed = await follow_observer(runner, session, donor, target)
+    # Stopping during catch-up can interrupt a commit. Restart the disposable
+    # donor without peers to finish recovery without starting another block.
+    settings = json.loads(donor.config.read_bytes())
+    settings.update(peers=[], mempool_peers=[])
+    donor.config.write_text(json.dumps(settings), encoding="utf-8")
+    await follow_observer(runner, session, donor, followed["height"])
+    return donor
+
+
 async def check_certified_snapshot(runner, session):
     source = runner.nodes[0]
     signer = wallet(runner, "snapshot-payer")
@@ -385,8 +397,7 @@ async def check_certified_snapshot(runner, session):
     await broadcast(session, source, payment)
     paid = await receipt(session, source, payment)
 
-    donor = await make_observer(runner, "native-snapshot-donor")
-    await follow_observer(runner, session, donor, int(paid["height"]) + 1)
+    donor = await prepare_snapshot_donor(runner, session, int(paid["height"]) + 1)
     archive = runner.output_dir / "native-state-snapshot.bin"
     checkpoint = await snapshot_with_successor(runner, session, donor, archive)
     restored = await make_observer(runner, "native-snapshot-observer")
