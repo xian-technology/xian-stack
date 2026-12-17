@@ -79,7 +79,7 @@ runs:
       uses: actions/checkout@v7
       with:
         repository: xian-technology/xian-dex
-        ref: d62aa8d49299a593bf7f341cfc9d99c8eb0ae7eb
+        ref: af836c7c6a28f02a3f24b6268ca3bfbf50fde699
         path: xian-dex
     - name: Check out xian-dex-automation
       if: inputs.products == 'true'
