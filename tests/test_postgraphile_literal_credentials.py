@@ -23,7 +23,7 @@ def launch_graphile(tmp_path):
     fake_node.write_text(
         f"#!{sys.executable}\n"
         "import os, sys\n"
-        "assert sys.argv[1] == '/usr/src/app/connection-string.mjs'\n"
+        "assert sys.argv[1] == '/usr/src/app/connection-string.mjs', sys.argv[1]\n"
         "command = [os.environ['REAL_NODE'], os.environ['CONNECTION_HELPER']]\n"
         "os.execv(command[0], command)\n"
     )
@@ -45,6 +45,7 @@ def launch_graphile(tmp_path):
             "REAL_NODE": real_node,
             "CONNECTION_HELPER": str(ROOT / "docker/postgraphile/connection-string.mjs"),
             "GRAPHILE_LOG": str(log),
+            "POSTGRAPHILE_REQUIRE_READY": "0",
             "POSTGRAPHILE_CONNECTION": "",
             "POSTGRAPHILE_SCHEMA_WAIT_TIMEOUT_SECONDS": "0",
             "PGUSER": "user/#?@name",
@@ -124,3 +125,22 @@ def test_connection_helper_has_literal_defaults():
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout == "postgres://xian_graphql:@postgres:5432/xian"
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"POSTGRAPHILE_REQUIRE_READY": "1"},
+        {"POSTGRAPHILE_REQUIRE_READY": "true"},
+        {"POSTGRAPHILE_REQUIRE_READY": "typo"},
+        {"POSTGRAPHILE_PUBLISHED_HOST": "0.0.0.0"},
+        {"POSTGRAPHILE_PUBLISHED_HOST": "::"},
+        {"POSTGRAPHILE_PUBLISHED_HOST": ""},
+    ],
+)
+def test_public_launcher_never_falls_back_to_unprotected_cli(launch_graphile, values):
+    result, arguments = launch_graphile(**values)
+    # The stub node only implements URI assembly. The gate must fail closed.
+    assert result.returncode != 0
+    assert arguments is None
+    assert "public-proxy.mjs" in result.stderr

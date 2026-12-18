@@ -54,10 +54,11 @@ For BDS GraphQL, the stack treats PostGraphile as a read-only public query
 surface. The generated mutation plugins are disabled by default, simple list
 fields are omitted in favor of connection-style pagination, request bodies are
 capped, and the dedicated `xian_graphql` database role has a statement timeout.
-PostGraphile also waits for the core BDS tables before starting, so a partial
-database schema is not exposed during node startup. Keep those controls enabled
-for public query endpoints; use the ABCI BDS helper routes or direct database
-access for internal maintenance jobs that need broader query latitude.
+The private CLI waits for required tables during startup. The
+[public proxy](../docker/README.md#public-graphql) checks reader access and
+index readiness on every request. Its 1.5 second probe deadline includes
+the optional retry during block publication. Use the ABCI BDS helper routes
+or direct database access for internal maintenance jobs.
 
 This gives you:
 

@@ -10,6 +10,20 @@ if [ -z "${POSTGRAPHILE_CONNECTION:-}" ]; then
   export POSTGRAPHILE_CONNECTION
 fi
 
+# Only an explicitly private publication may use the direct development CLI.
+case "${POSTGRAPHILE_PUBLISHED_HOST-127.0.0.1}" in
+  127.0.0.1|::1|localhost) require_ready="${POSTGRAPHILE_REQUIRE_READY:-1}" ;;
+  *) require_ready=1 ;;
+esac
+case "$require_ready" in
+  0|false|False|FALSE|no|off) ;;
+  *)
+    export POSTGRAPHILE_ENFORCE_QUERY_LIMITS=1
+    export POSTGRAPHILE_DISABLE_DEFAULT_MUTATIONS=1
+    exec node /usr/src/app/public-proxy.mjs
+    ;;
+esac
+
 if [ "${POSTGRAPHILE_SCHEMA_WAIT_TIMEOUT_SECONDS}" != "0" ] && [ -n "${POSTGRAPHILE_REQUIRED_TABLES}" ]; then
   node /usr/src/app/wait-for-bds-schema.mjs
 fi

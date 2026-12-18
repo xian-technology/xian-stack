@@ -105,6 +105,9 @@ The E2E guide describes the chain, BDS, fee accounting, private payments,
 contract behavior, eviction and restart recovery, and certified snapshot and
 checkpoint checks. [Five-validator E2E guide](../xian-docs-web/node/localnet-e2e.md)
 
+To qualify public indexed reads, run the [GraphQL proxy rehearsal](docker/README.md#public-graphql)
+separately from other five-validator runs.
+
 ## Principles
 
 - Use a fresh genesis for current Malachite networks. Keep validator keys,

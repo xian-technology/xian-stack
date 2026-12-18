@@ -114,6 +114,7 @@ jobs:
         env:
           XIAN_POSTGRAPHILE_TEST_IMAGE: xian-postgraphile:ci
         run: |
+          node --test tests/postgraphile/*.mjs
           docker build -f docker/postgraphile.Dockerfile -t "$XIAN_POSTGRAPHILE_TEST_IMAGE" .
           uv run --locked pytest -q tests/test_postgraphile_native.py
 

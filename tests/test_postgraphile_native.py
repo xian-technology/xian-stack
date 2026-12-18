@@ -136,6 +136,7 @@ def native_graphql(tmp_path_factory):
         env_file.write_text(
             f"PGUSER=xian_graphql\nPGPASSWORD={password}\nPGDATABASE=xian\n"
             "GRAPHILE_ENV=production\nPOSTGRAPHILE_ENFORCE_QUERY_LIMITS=1\n"
+            "POSTGRAPHILE_REQUIRE_READY=0\n"  # Isolated fixture with no node.
         )
         command(
             "docker",
@@ -154,7 +155,13 @@ def native_graphql(tmp_path_factory):
         )
         url = f"http://127.0.0.1:{port(server, '5000/tcp')}/graphql"
         wait_until(lambda: graphql(url, "{ __typename }"))
-        yield {"url": url, "database": database, "server": server}
+        yield {
+            "url": url,
+            "database": database,
+            "server": server,
+            "network": prefix,
+            "env_file": env_file,
+        }
     finally:
         for container in (server, database):
             subprocess.run(["docker", "rm", "-f", "-v", container], capture_output=True)
@@ -466,3 +473,39 @@ def test_workspace_query_documents_validate(native_graphql):
     )
     assert result["documents"] >= 3
     assert result["failures"] == []
+
+
+def test_public_image_fails_closed_before_node_startup(native_graphql):
+    """Existing tables must never cause the public launcher to use the private CLI."""
+    network = native_graphql["network"]
+    container = command(
+        "docker",
+        "run",
+        "-d",
+        "--network",
+        network,
+        "--env-file",
+        native_graphql["env_file"],
+        "-e",
+        "POSTGRAPHILE_REQUIRE_READY=1",
+        "-e",
+        "POSTGRAPHILE_RPC_URL=http://127.0.0.1:1",
+        "-p",
+        "127.0.0.1::5000",
+        IMAGE,
+    )
+    try:
+        url = f"http://127.0.0.1:{port(container, '5000/tcp')}"
+
+        def unavailable(path):
+            with pytest.raises(HTTPError) as error:
+                urlopen(url + path, timeout=5)
+            assert error.value.code == 503
+            assert error.value.headers["Cache-Control"] == "no-store"
+            assert json.load(error.value) == {"errors": [{"message": "Index unavailable"}]}
+
+        wait_until(lambda: unavailable("/readyz"))
+        unavailable("/graphql")
+        unavailable("/graphiql")
+    finally:
+        command("docker", "rm", "-f", container)

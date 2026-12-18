@@ -50,6 +50,14 @@ class StackBdsWiringTests(unittest.TestCase):
 
         self.assertIn('PGPASSWORD="$(cat "${XIAN_BDS_PASSWORD_FILE:?', role_init)
 
+    def test_public_query_enables_the_proxy_on_the_only_published_port(self) -> None:
+        compose = (STACK_ROOT / "docker-compose-abci-bds.yml").read_text()
+        service = service_block(compose, "postgraphile")
+        self.assertIn("POSTGRAPHILE_REQUIRE_READY: ${XIAN_PUBLIC_QUERY_ENABLED:-0}", service)
+        self.assertIn("POSTGRAPHILE_PUBLISHED_HOST: ${XIAN_POSTGRAPHILE_HOST}", service)
+        self.assertEqual(service.count("published:"), 1)
+        self.assertIn("http://abci:26657", service)
+
     def test_postgraphile_hardening_defaults_are_wired(self) -> None:
         makefile = (STACK_ROOT / "Makefile").read_text(encoding="utf-8")
         stack_env = (STACK_ROOT / "scripts" / "stack-env.sh").read_text(encoding="utf-8")
