@@ -1369,6 +1369,35 @@ def backend_endpoints(
     }
 
 
+def _bds_is_ready(status: dict, rpc: dict) -> bool:
+    # The catch-up worker runs even when idle. Only catching_up denotes lag.
+    match status:
+        case {
+            "db_status": "ok",
+            "db_error": None,
+            "worker_running": True,
+            "index_ready": True,
+            "catching_up": False,
+            "last_enqueue_error": None,
+            "alerts": [],
+            "current_block_height": current,
+            "indexed": {"indexed_height": indexed},
+            "index_height_delta": delta,
+            "height_lag": lag,
+        }:
+            # JSON booleans compare equal to integers in Python. Require real heights.
+            return (
+                all(type(value) is int for value in (current, indexed, delta, lag))
+                and current >= 0
+                and current == indexed
+                and delta == lag == 0
+                and rpc.get("catching_up") is False
+                and str(rpc.get("height")) == str(current)
+            )
+        case _:
+            return False
+
+
 def backend_health(
     *,
     node_image_mode: str,
@@ -1442,6 +1471,7 @@ def backend_health(
             },
         }
     except (
+        AttributeError,
         OSError,
         URLError,
         TimeoutError,
@@ -1491,32 +1521,24 @@ def backend_health(
                     path="/bds_status",
                     timeout=2.0,
                 )
-                alerts = bds_status.get("alerts", [])
-                error_alerts = [
-                    alert
-                    for alert in alerts
-                    if isinstance(alert, dict) and str(alert.get("level", "")).lower() == "error"
-                ]
                 indexed = (
                     bds_status.get("indexed", {})
                     if isinstance(bds_status.get("indexed"), dict)
                     else {}
                 )
                 checks["bds"] = {
-                    "ok": (
-                        str(bds_status.get("db_status")) == "ok"
-                        and bool(bds_status.get("worker_running"))
-                        and not bds_status.get("last_enqueue_error")
-                        and not error_alerts
-                    ),
+                    "ok": _bds_is_ready(bds_status, checks["rpc"]["detail"]),
                     "detail": {
                         **bds_detail,
                         "db_status": bds_status.get("db_status"),
+                        "db_error": bds_status.get("db_error"),
+                        "index_ready": bds_status.get("index_ready"),
                         "worker_running": bds_status.get("worker_running"),
                         "catchup_running": bds_status.get("catchup_running"),
                         "catching_up": bds_status.get("catching_up"),
                         "current_block_height": bds_status.get("current_block_height"),
                         "indexed_height": indexed.get("indexed_height"),
+                        "index_height_delta": bds_status.get("index_height_delta"),
                         "height_lag": bds_status.get("height_lag"),
                         "queue_depth": bds_status.get("queue_depth"),
                         "queue_capacity": bds_status.get("queue_capacity"),
@@ -1525,10 +1547,12 @@ def backend_health(
                         "spool_total_bytes": bds_status.get("spool_total_bytes"),
                         "storage": bds_status.get("storage"),
                         "last_enqueue_error": bds_status.get("last_enqueue_error"),
-                        "alerts": alerts,
+                        "alerts": bds_status.get("alerts"),
                     },
                 }
             except (
+                AttributeError,
+                TypeError,
                 OSError,
                 URLError,
                 TimeoutError,

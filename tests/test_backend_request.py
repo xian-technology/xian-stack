@@ -92,7 +92,14 @@ class BackendRequestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "dashboard_port must be int"):
             self._run_json_request(request)
 
-    def test_backend_health_checks_grafana_only_when_monitoring_is_enabled(self) -> None:
+    def _backend_health(
+        self,
+        *,
+        bds_status: dict | None = None,
+        sync_info: dict | None = None,
+        monitoring_enabled: bool = False,
+        intentkit_enabled: bool = False,
+    ) -> dict:
         def fake_backend_status(**_: object) -> dict:
             return {
                 "backend_running": True,
@@ -118,7 +125,7 @@ class BackendRequestTests(unittest.TestCase):
         base_kwargs = {
             "node_image_mode": "local_build",
             "node_integrated_image": None,
-            "bds_enabled": False,
+            "bds_enabled": bds_status is not None,
             "dashboard_enabled": False,
             "dashboard_host": "127.0.0.1",
             "dashboard_port": 8080,
@@ -141,41 +148,102 @@ class BackendRequestTests(unittest.TestCase):
             patch.object(
                 backend,
                 "fetch_json",
-                return_value={"result": {"sync_info": {}, "node_info": {}}},
+                return_value={"result": {"sync_info": sync_info, "node_info": {}}},
             ),
-            patch.object(
-                backend,
-                "fetch_abci_query_value",
-                return_value={
-                    "db_status": "ok",
-                    "worker_running": True,
-                    "alerts": [],
-                    "indexed": {},
-                },
-            ),
+            patch.object(backend, "fetch_abci_query_value", return_value=bds_status),
             patch.object(backend, "probe_http_endpoint", return_value={"ok": True}),
         ):
-            monitoring_result = backend.backend_health(
+            return backend.backend_health(
                 **base_kwargs,
-                monitoring_enabled=True,
-                intentkit_enabled=False,
-            )
-            intentkit_result = backend.backend_health(
-                **base_kwargs,
-                monitoring_enabled=False,
-                intentkit_enabled=True,
-            )
-            bds_result = backend.backend_health(
-                **{**base_kwargs, "bds_enabled": True},
-                monitoring_enabled=False,
-                intentkit_enabled=False,
+                monitoring_enabled=monitoring_enabled,
+                intentkit_enabled=intentkit_enabled,
             )
 
+    def test_backend_health_checks_grafana_only_when_monitoring_is_enabled(self) -> None:
+        monitoring_result = self._backend_health(monitoring_enabled=True, sync_info={})
+        intentkit_result = self._backend_health(intentkit_enabled=True, sync_info={})
         self.assertIn("grafana", monitoring_result["checks"])
         self.assertNotIn("grafana", intentkit_result["checks"])
         self.assertEqual(intentkit_result["state"], "healthy")
-        self.assertTrue(bds_result["checks"]["bds"]["ok"])
-        self.assertTrue(bds_result["checks"]["graphiql"]["ok"])
+
+    def _ready_bds(self, height: int = 80) -> dict:
+        return {
+            "db_status": "ok",
+            "db_error": None,
+            "worker_running": True,
+            "catchup_running": True,
+            "index_ready": True,
+            "catching_up": False,
+            "last_enqueue_error": None,
+            "current_block_height": height,
+            "indexed": {"indexed_height": height},
+            "height_lag": 0,
+            "index_height_delta": 0,
+            "alerts": [],
+        }
+
+    def test_bds_health_reports_verified_index_at_tip(self) -> None:
+        for height in ("80", 80, "0"):
+            with self.subTest(height=height):
+                result = self._backend_health(
+                    bds_status=self._ready_bds(int(height)),
+                    sync_info={"latest_block_height": height, "catching_up": False},
+                )
+                self.assertEqual(result["state"], "healthy")
+                self.assertTrue(result["checks"]["graphiql"]["ok"])
+                check = result["checks"]["bds"]
+                self.assertTrue(check["ok"])
+                self.assertIs(check["detail"]["index_ready"], True)
+                self.assertEqual(check["detail"]["index_height_delta"], 0)
+
+    def test_bds_health_rejects_unverified_stale_or_unhealthy_index(self) -> None:
+        sync_info = {"latest_block_height": "80", "catching_up": False}
+        for field, values in {
+            "index_ready": [False, "true"],
+            "worker_running": [False, "true"],
+            "catching_up": [True, "false"],
+            "db_status": ["error"],
+            "db_error": ["connection failed"],
+            "last_enqueue_error": ["queue full"],
+            "alerts": [None, [{"level": "warning"}], [{"level": "error"}]],
+            "indexed": [None, {}, {"indexed_height": 79}, {"indexed_height": 81}],
+            "current_block_height": [79, 81, "80"],
+            "index_height_delta": [-1, 1, False],
+            "height_lag": [1, False],
+        }.items():
+            for value in [*values, ...]:
+                with self.subTest(field=field, value=value):
+                    status = self._ready_bds()
+                    if value is ...:
+                        del status[field]
+                    else:
+                        status[field] = value
+                    result = self._backend_health(bds_status=status, sync_info=sync_info)
+                    self.assertFalse(result["checks"]["bds"]["ok"])
+                    self.assertEqual(result["state"], "degraded")
+
+    def test_bds_health_rejects_negative_heights_even_if_they_match(self) -> None:
+        result = self._backend_health(
+            bds_status=self._ready_bds(-1),
+            sync_info={"latest_block_height": "-1", "catching_up": False},
+        )
+        self.assertEqual(result["state"], "degraded")
+        self.assertFalse(result["checks"]["bds"]["ok"])
+
+    def test_bds_health_requires_synchronized_rpc_tip(self) -> None:
+        for sync_info in (
+            {},
+            {"latest_block_height": "80"},
+            {"catching_up": False},
+            {"latest_block_height": "80", "catching_up": True},
+            {"latest_block_height": "81", "catching_up": False},
+            {"latest_block_height": "bad", "catching_up": False},
+            None,
+        ):
+            with self.subTest(sync_info=sync_info):
+                result = self._backend_health(bds_status=self._ready_bds(), sync_info=sync_info)
+                self.assertFalse(result["checks"]["bds"]["ok"])
+                self.assertNotEqual(result["state"], "healthy")
 
     def test_localnet_init_passes_chain_id_to_script(self) -> None:
         completed = subprocess.CompletedProcess(
