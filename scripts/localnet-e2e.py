@@ -6484,6 +6484,13 @@ class E2ERunner:
                 flush=True,
             )
             node4_stop = await self.stop_node_runtime(node4)
+            await self.approve_members_vote(
+                node0,
+                [("node1", node1), ("node2", node2), ("node3", node3)],
+                type_of_vote="update_policy",
+                arg={"power_mode": "requested"},
+                label_prefix="manual-requested-power",
+            )
             power_vote = await self.approve_members_vote(
                 node0,
                 [

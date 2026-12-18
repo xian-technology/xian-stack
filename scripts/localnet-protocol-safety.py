@@ -1907,6 +1907,13 @@ def get_status():
             self.client(node3_wallet, 3, session) as node3,
             self.client(node4_wallet, 4, session) as node4,
         ):
+            await self.approve_members_vote(
+                node0,
+                [("node1", node1), ("node2", node2), ("node3", node3)],
+                type_of_vote="update_policy",
+                arg={"power_mode": "requested"},
+                label_prefix="manual-requested-power",
+            )
             set_power = await self.approve_members_vote(
                 node0,
                 [
