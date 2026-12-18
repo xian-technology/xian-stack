@@ -594,7 +594,11 @@ def test_supervisor_stops_intentkit_on_app_failure(network, monkeypatch, fake_in
         deadline = time.monotonic() + 5
         while payload("status", home)["running"] and time.monotonic() < deadline:
             time.sleep(0.05)
-        assert not payload("status", home).get("intentkit_running")
-        assert "down" in json.loads(fake_intentkit.read_text().splitlines()[-1])["args"]
+        status = payload("status", home)
+        assert not status["running"]
+        assert "intentkit_running" not in status
+        # A concurrent status probe may log compose ps after down.
+        calls = [json.loads(line)["args"] for line in fake_intentkit.read_text().splitlines()]
+        assert [arg for call in calls for arg in call if arg in {"up", "down"}] == ["up", "down"]
     finally:
         payload("stop", home)
