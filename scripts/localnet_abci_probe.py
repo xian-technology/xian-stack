@@ -75,7 +75,7 @@ async def proposal_cases(chain_id, driver):
             },
             "nonce": nonce,
             "sender": sender,
-            "chi_supplied": 100,
+            "chi_supplied": 1000,
         }
         if memo is not None:
             payload["kwargs"]["memo"] = memo

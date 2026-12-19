@@ -378,7 +378,12 @@ def test_fixture_uses_only_canonical_three_equal_power_genesis_and_private_homes
         return {
             "chain_id": kwargs["chain_id"],
             "genesis_time": kwargs["genesis_time"],
-            "abci_genesis": {"genesis": [{"key": "__fee_policy", "value": kwargs["fee_policy"]}]},
+            "abci_genesis": {
+                "genesis": [
+                    {"key": "__fee_policy", "value": kwargs["fee_policy"]},
+                    {"key": "__chi_minimums", "value": {"min_tx_chi": 250, "bytes_per_chi": 16}},
+                ]
+            },
         }
 
     monkeypatch.setattr(builder, "build_local_network_genesis", canonical)

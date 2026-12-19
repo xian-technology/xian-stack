@@ -63,7 +63,7 @@ def test_migration_benchmark_roots_records_in_a_version_one_genesis(tmp_path, mo
     def capture(**kwargs):
         assert kwargs["account_policy"] == {
             "version": 1,
-            "transition_chi": 1000,
+            "transition_chi": 4096,
             "enrollment_open": True,
         }
         sender = wallets[0].public_key

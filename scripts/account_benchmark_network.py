@@ -73,7 +73,7 @@ def fixture_genesis(
     if enroll or records:
         registry = records.copy()
         profile = dict(
-            account_policy={"version": 1, "transition_chi": 1000, "enrollment_open": True},
+            account_policy={"version": 1, "transition_chi": 4096, "enrollment_open": True},
             account_records=registry,
         )
     if records and suite == "ml_dsa_65":
@@ -82,7 +82,7 @@ def fixture_genesis(
         for address in [founder.public_key, *(v["account_public_key"] for v in validators)]:
             registry[address] = MasterAccountTransitionDraft(chain_id, address, 0).active["record"]
         profile = dict(
-            account_policy={"version": 2, "transition_chi": 1000}, account_records=registry
+            account_policy={"version": 2, "transition_chi": 4096}, account_records=registry
         )
     genesis = build_local_network_genesis(
         chain_id=chain_id,

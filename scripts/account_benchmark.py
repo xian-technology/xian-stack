@@ -220,7 +220,7 @@ async def rehearse_migration(rpc, directory, legacy):
         sender=sender,
         chain_id=CHAIN_ID,
         nonce=0,
-        chi_supplied=2000,
+        chi_supplied=4096,
         contract="_accounts",
         function="enroll",
         kwargs={"record": draft.active["record"]},

@@ -14,6 +14,9 @@ probe = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(probe)
 
 
+MINIMUMS = {"key": "__chi_minimums", "value": {"min_tx_chi": 250, "bytes_per_chi": 16}}
+
+
 def test_probe_reads_the_fee_policy_from_genesis(tmp_path):
     (tmp_path / "config").mkdir()
     (tmp_path / "config/genesis.json").write_text(
@@ -21,6 +24,7 @@ def test_probe_reads_the_fee_policy_from_genesis(tmp_path):
             {
                 "abci_genesis": {
                     "genesis": [
+                        MINIMUMS,
                         {
                             "key": "__fee_policy",
                             "value": {
@@ -28,7 +32,7 @@ def test_probe_reads_the_fee_policy_from_genesis(tmp_path):
                                 "max_tx_chi": 150000,
                                 "max_block_chi": 400000,
                             },
-                        }
+                        },
                     ]
                 }
             }
@@ -46,10 +50,11 @@ def test_probe_reads_the_fee_policy_from_genesis(tmp_path):
 
 
 PAID_POLICY = [
+    MINIMUMS,
     {
         "key": "__fee_policy",
         "value": {"tx_fee_mode": "paid_metered", "max_tx_chi": 200000, "max_block_chi": 500000},
-    }
+    },
 ]
 
 

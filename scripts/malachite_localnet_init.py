@@ -31,7 +31,7 @@ from xian_accounts import Ed25519Account
 BASE_PORT = 37000
 MAX_VALIDATORS = 256  # Matches the Malachite node's genesis limit.
 BASE58BTC = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-STRICT_ACCOUNT_POLICY = {"version": 2, "transition_chi": 1000}
+STRICT_ACCOUNT_POLICY = {"version": 2, "transition_chi": 4096}
 
 
 @dataclass(frozen=True)
