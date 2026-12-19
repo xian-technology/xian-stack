@@ -599,6 +599,14 @@ def test_supervisor_stops_intentkit_on_app_failure(network, monkeypatch, fake_in
         assert "intentkit_running" not in status
         # A concurrent status probe may log compose ps after down.
         calls = [json.loads(line)["args"] for line in fake_intentkit.read_text().splitlines()]
-        assert [arg for call in calls for arg in call if arg in {"up", "down"}] == ["up", "down"]
+        lifecycle = [call for call in calls if "up" in call or "down" in call]
+        if sys.platform == "linux":
+            # Linux starts dependencies first to discover their private IPs.
+            dependencies = lifecycle.pop(0)
+            assert "up" in dependencies
+            assert dependencies[-3:] == ["db", "redis", "rustfs"]
+        start, stop = lifecycle
+        assert "up" in start and "api" in start
+        assert "down" in stop
     finally:
         payload("stop", home)
