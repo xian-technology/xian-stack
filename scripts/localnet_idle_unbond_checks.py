@@ -396,7 +396,7 @@ def rebase_test_evidence_window(genesis, founder_private_key, private_dir):
 
 
 def prepare_fixture(output, image):
-    from xian.fee_policy import resolve_chain_fee_policy
+    from xian.fee_policy import fee_policy_state, resolve_chain_fee_policy
     from xian.genesis_builder import build_local_network_genesis
     from xian.node_setup import (
         NodeConfigOptions,
@@ -442,7 +442,7 @@ def prepare_fixture(output, image):
         network="local",
         genesis_time=old_time,
         runtime_features={"zk": False},
-        fee_policy={"tx_fee_mode": "paid_metered", "max_tx_chi": 200000, "max_block_chi": 500000},
+        fee_policy=fee_policy_state(),
         validator_constructor_overrides={"unbonding_period_days": 14},
     )
     genesis = rebase_test_evidence_window(genesis, founder.private_key, output / "private")
