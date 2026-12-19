@@ -48,7 +48,7 @@ def test_chi_caps_apply_to_paid_localnets_and_defaults_fill_the_rest():
     )
 
     assert fee_policy_entry(genesis) == [
-        {"tx_fee_mode": "paid_metered", "max_tx_chi": 100000, "max_block_chi": 1500000}
+        {"tx_fee_mode": "paid_metered", "max_tx_chi": 100000, "max_block_chi": 3000000}
     ]
 
 

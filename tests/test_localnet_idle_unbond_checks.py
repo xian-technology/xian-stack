@@ -392,7 +392,7 @@ def test_fixture_uses_only_canonical_three_equal_power_genesis_and_private_homes
     fixture = checks.prepare_fixture(tmp_path / "owned", "image-id")
     assert [v["power"] for v in captured["validators"]] == [10, 10, 10]
     assert captured["validator_constructor_overrides"] == {"unbonding_period_days": 14}
-    assert fixture.fee_policy["max_block_chi"] == 1_500_000
+    assert fixture.fee_policy["max_block_chi"] == 3_000_000
     assert fixture.low["address"] != min(node["address"] for node in fixture.nodes)
     assert len(homes) == 3 and all(
         item["config"]["consensus"]["timeout_commit"] == "8s" for item in homes

@@ -331,7 +331,7 @@ def test_strict_genesis_profiles_use_hybrid_custody_and_ml_dsa(tmp_path, monkeyp
         assert "__matrict_pool_id" not in entries
         assert "con_native_shielded_pool.__source__" not in entries
     assert entries["__fee_policy"]["tx_fee_mode"] == "paid_metered"
-    assert entries["__fee_policy"]["max_block_chi"] == 1_500_000
+    assert entries["__fee_policy"]["max_block_chi"] == 3_000_000
     assert entries["_accounts.policy"]["version"] == 2
     assert genesis["consensus_params"]["validator"]["pub_key_types"] == ["ml_dsa_65"]
 
