@@ -6,7 +6,7 @@
   "components": {
     "xian-abci": {
       "repository": "xian-technology/xian-abci",
-      "ref": "8588da9582aa40c0f08c7deb2bc0dfd100e3995d"
+      "ref": "32894888e3eb1e16d05ae4bd0d93ddff9281b553"
     },
     "xian-configs": {
       "repository": "xian-technology/xian-configs",
@@ -14,7 +14,7 @@
     },
     "xian-contracting": {
       "repository": "xian-technology/xian-contracting",
-      "ref": "cad92a7f131c9dd5265843e68453851bfeb6a0d1"
+      "ref": "5a9316998840be5cea0761612bf08dd454e8cb2f"
     },
     "xian-py": {
       "repository": "xian-technology/xian-py",
