@@ -43,12 +43,6 @@ jobs:
           repository: xian-technology/xian-docs-web
           path: xian-docs-web
 
-      - name: Check out xian-technology-web
-        uses: actions/checkout@v7
-        with:
-          repository: xian-technology/xian-technology-web
-          path: xian-technology-web
-
       - name: Check out pinned workspace reporting tools
         uses: actions/checkout@v7
         with:

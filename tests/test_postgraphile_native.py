@@ -428,15 +428,6 @@ def workspace_documents():
             {"source": str(docs), "query": query}
             for query in re.findall(r"```graphql\n(.*?)```", docs.read_text(), re.DOTALL)
         )
-    for path in sorted((ROOT.parent / "xian-technology-web/xian_tech/pages").glob("*.py")):
-        documents.extend(
-            {"source": str(path), "query": query}
-            for query in re.findall(
-                r'(?:TRANSFER_EVENTS_QUERY|BALANCE_QUERY|SDK_BDS_\w+_QUERY) = """(.*?)"""',
-                path.read_text(),
-                re.DOTALL,
-            )
-        )
     return documents
 
 
