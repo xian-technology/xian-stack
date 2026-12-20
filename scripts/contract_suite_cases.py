@@ -4,8 +4,10 @@ import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from xian.fee_policy import ChiMinimums
 from xian_runtime_types.decimal import ContractingDecimal as Decimal
 
+EXHAUSTION_CHI = ChiMinimums().min_tx_chi
 SOURCE_DIR = Path(__file__).resolve().parents[1] / "workloads/e2e/contract_suite"
 ROLES = (
     "counter",
@@ -119,7 +121,7 @@ def simple_cases(n, a):
             state={f"{col}.result": containers},
         ),
         Case("flow-callables-iterators", col, "flow", result=flow, state={f"{col}.result": flow}),
-        Case("out-of-chi-rollback", col, "flow", error="out of chi", chi=1),
+        Case("out-of-chi-rollback", col, "flow", error="out of chi", chi=EXHAUSTION_CHI),
         Case(
             "numeric-after-out-of-chi",
             col,
@@ -873,7 +875,11 @@ def followup_cases(names):
         )
     scenarios.append(
         Case(
-            "followup-hash-budget-rollback", contract, "hash_callbacks", error="out of chi", chi=80
+            "followup-hash-budget-rollback",
+            contract,
+            "hash_callbacks",
+            error="out of chi",
+            chi=EXHAUSTION_CHI,
         )
     )
     answer = [hashlib.sha3_256(("é" * 8192).encode()).hexdigest()] * 2

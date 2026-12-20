@@ -31,7 +31,12 @@ async def query(session, node, path):
 
 def check_execution(case, submission, contracts):
     if case.error is not None:
-        execution = failed_execution(submission, case.label, fragment=case.error)
+        execution = failed_execution(
+            submission,
+            case.label,
+            fragment=case.error,
+            budget=case.chi if case.error == "out of chi" else None,
+        )
         require(not execution["events"], f"{case.label}: failed call retained events")
         prefixes = tuple(name + "." for name in contracts)
         require(

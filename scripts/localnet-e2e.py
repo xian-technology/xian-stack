@@ -3086,7 +3086,6 @@ class E2ERunner:
                     "submission",
                     "submit_contract",
                     {"name": invalid, "code": "@export\ndef value():\n    return 1"},
-                    chi=100,
                 ).submitted_bytes.hex(),
             }
             for invalid in invalid_names
@@ -5297,8 +5296,7 @@ class E2ERunner:
         pool = await bootstrap_recovery_pool(ROOT_DIR, self.network_path, short_hash(self.run_id))
         wallet = derive_wallet(f"{self.seed}:{self.run_id}", "automation-recovery")
         unrelated = derive_wallet(f"{self.seed}:{self.run_id}", "automation-unrelated")
-        # Eight swaps (including reverts) and approval need fee headroom: a
-        # 4,096-chi budget per call costs 1,843.2 at the local chi price of 20.
+        # Allow fee headroom for approvals, successful swaps and reverts.
         await self.fund_wallets(session, [wallet, unrelated], amount=2000)
         submission = await self.send_tx_with_broadcast_failover(
             session,

@@ -255,3 +255,25 @@ def test_live_state_query_accepts_text_and_json_values(info, wire_value, expecte
         ),
     ):
         assert asyncio.run(checks.query(object(), object(), "/get/con_child.__owner__")) == expected
+
+
+def test_sized_probe_respects_the_fee_policy_and_transport_limit():
+    import json
+
+    from localnet_execution_checks import admitted_size, sized_probe
+    from xian.fee_policy import TxFeePolicy
+
+    policy = TxFeePolicy.from_chain_state(
+        {"tx_fee_mode": "paid_metered", "max_tx_chi": 200000, "max_block_chi": 3000000},
+        {"min_tx_chi": 250, "bytes_per_chi": 16},
+    )
+    runner = SimpleNamespace(network={"chain_id": "test"}, seed="limits", run_id="test")
+    signer = checks.wallet(runner, "boundary")
+    for limit, expected in ((4096, 4096), (4 * 1024 * 1024, 3_200_000)):
+        size = admitted_size(limit, policy)
+        assert size == expected
+        tx = sized_probe(runner, signer, "con_test", size, policy.max_tx_chi)
+        assert len(tx.submitted_bytes) == size
+        payload = json.loads(tx.json_bytes)["payload"]
+        assert payload["nonce"] == 0 and payload["chi_supplied"] == policy.max_tx_chi
+        assert policy.minimum_chi(size) <= policy.max_tx_chi

@@ -26,6 +26,7 @@ from localnet_chain_checks import (
 )
 from localnet_recovery_checks import peer_partition
 from localnet_sync_checks import set_config
+from xian.fee_policy import TxFeePolicy
 
 
 async def nonce_phase(runner, session):
@@ -135,10 +136,33 @@ async def limits_phase(runner, session):
         await agreement(session, runner.nodes, window=1)
 
 
+def admitted_size(max_tx, policy):
+    return min(max_tx, policy.max_tx_chi * policy.minimums.bytes_per_chi)
+
+
+def sized_probe(runner, signer, name, size, chi):
+    def signed(blob):
+        return prepared(runner, signer, 0, name, "sized", {"blob": blob}, chi=chi)
+
+    # The ordinary signed envelope uses two hex bytes per ASCII character.
+    length = (size - len(signed("").submitted_bytes)) // 2
+    return signed("x" * length)
+
+
+async def check_size_rejections(session, node, sized, signer, max_tx, boundary):
+    rejected = await broadcast(session, node, sized(signer, max_tx + 2), accepted=False)
+    if boundary < max_tx:
+        require("size limit" in rejected.get("log", ""), "Expected a node size rejection")
+        over = sized(signer, boundary + 2)
+        refused = await broadcast(session, node, over, accepted=False)
+        require("below the minimum" in refused.get("log", ""), "Expected a wire fee rejection")
+    return rejected
+
+
 async def limits_workload(runner, session, *, max_block=None, max_tx=None):
     name = await deploy(runner, session, "block-limits", PROBE_SOURCE)
     native_limits = max_block is not None and max_tx is not None
-    if max_block is None or max_tx is None:
+    if not native_limits:
         params = await rpc(session, runner.nodes[0], "consensus_params")
         max_block = int(params["consensus_params"]["block"]["max_bytes"])
         import tomllib
@@ -149,20 +173,23 @@ async def limits_workload(runner, session, *, max_block=None, max_tx=None):
         4096 <= max_tx <= 4 * 1024 * 1024 and max_block <= 32 * 1024 * 1024,
         "Boundary workload requires bounded localnet limits",
     )
-    count = math.ceil(max_block / (max_tx * 0.75)) + 2
+    policy = TxFeePolicy.from_chain_state(
+        await query(session, runner.nodes[0], "/get/__fee_policy"),
+        await query(session, runner.nodes[0], "/get/__chi_minimums"),
+    )
+    boundary = admitted_size(max_tx, policy)
+    count = math.ceil(max_block / (boundary * 0.75)) + 2
     signers = [wallet(runner, f"limits-{i}") for i in range(count + 2)]
     await runner.fund_wallets(session, signers, amount=1000)
 
-    def sized(w, size):
-        empty = prepared(runner, w, 0, name, "sized", {"blob": ""})
-        length = (size - len(empty.submitted_bytes)) // 2
-        return prepared(runner, w, 0, name, "sized", {"blob": "x" * length})
+    def sized(signer, size):
+        return sized_probe(runner, signer, name, size, policy.max_tx_chi)
 
-    exact = sized(signers[0], max_tx)
-    require(len(exact.submitted_bytes) == max_tx, "Could not construct exact-size transaction")
-    oversized = sized(signers[-1], max_tx + 2)
-    rejection = await broadcast(session, runner.nodes[0], oversized, accepted=False)
-    txs = [exact] + [sized(w, int(max_tx * 0.75)) for w in signers[1:count]]
+    exact = sized(signers[0], boundary)
+    require(len(exact.submitted_bytes) == boundary, "Could not construct exact-size transaction")
+    node = runner.nodes[0]
+    rejection = await check_size_rejections(session, node, sized, signers[-1], max_tx, boundary)
+    txs = [exact] + [sized(w, int(boundary * 0.75)) for w in signers[1:count]]
     total = sum(len(tx.submitted_bytes) for tx in txs)
     require(total > max_block, "Boundary workload does not exceed one block")
     async with peer_partition(runner, runner.nodes[3:]):
@@ -185,11 +212,12 @@ async def limits_workload(runner, session, *, max_block=None, max_tx=None):
             report["block_bytes"] = block_size
         blocks.append(report)
     # Meter exhaustion must fail the call while preserving later progress.
-    exhausted = prepared(runner, signers[-2], 0, name, "work", {"rounds": 100000}, chi=100)
+    budget = policy.minimums.min_tx_chi
+    exhausted = prepared(runner, signers[-2], 0, name, "work", {"rounds": 100000}, chi=budget)
     await broadcast(session, runner.nodes[0], exhausted)
     failed = await receipt(session, runner.nodes[0], exhausted, success=False)
     exhausted_execution = execution(failed)
-    require(exhausted_execution["chi_used"] == 100, "Compute test did not exhaust its budget")
+    require(exhausted_execution["chi_used"] == budget, "Compute test did not exhaust its budget")
     failure_text = str(exhausted_execution.get("result", "")).lower()
     require(
         "out of chi" in failure_text,
@@ -207,6 +235,7 @@ async def limits_workload(runner, session, *, max_block=None, max_tx=None):
     return {
         "contract": name,
         "max_tx_bytes": max_tx,
+        "admitted_tx_bytes": boundary,
         "max_block_bytes": max_block,
         "aggregate_bytes": total,
         "blocks": blocks,

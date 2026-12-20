@@ -178,3 +178,9 @@ def test_query_preserves_scalar_types(monkeypatch, info, raw, expected):
     monkeypatch.setattr(checks, "rpc", rpc)
     actual = asyncio.run(checks.query(None, None, "/get/con_a.value"))
     assert type(actual) is type(expected) and actual == expected
+
+
+def test_out_of_chi_rollback_must_charge_the_supplied_budget():
+    case = Case("exhausted", "con_a", "call", error="out of chi", chi=250)
+    with pytest.raises(E2EError, match="exhausted budget"):
+        check_execution(case, submission(False, result="out of chi", chi_used=249), ["con_a"])

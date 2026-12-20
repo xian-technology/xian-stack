@@ -13,6 +13,7 @@ from localnet_e2e_support import normalize_value
 def test_native_contract_suite(tmp_path):
     from contracting.local import ContractingClient
     from vm_call_support import execute_contract
+    from xian.fee_policy import ChiMinimums
     from xian.utils.encoding import encode_abci_json
     from xian_py.wallet import Wallet
     from xian_runtime_types.time import Datetime
@@ -81,9 +82,11 @@ def test_native_contract_suite(tmp_path):
             )
 
     check_state("constructors")
+    minimum = ChiMinimums().min_tx_chi
     for case in scenarios:
         # A case without a budget supplies the simulated chi on the localnet.
         budget = 500_000 if case.chi is None else case.chi
+        assert budget >= minimum, case.label
         result = execute(case.contract, case.function, case.kwargs, case.actor, budget)
         assert result.chi_used > 0, case.label
         if case.error is not None:
@@ -153,6 +156,6 @@ def test_followup_budget_failure_retries_the_same_work_successfully():
     failure, recovery = scenarios[-2:]
     assert failure.function == recovery.function == "hash_callbacks"
     assert failure.error == "out of chi" and recovery.error is None
-    assert failure.chi == 80 and recovery.chi is None  # the retry supplies the simulated chi
+    assert failure.chi is not None and recovery.chi is None  # the retry supplies the simulated chi
     assert recovery.state == {"con_test.result": recovery.result}
     assert recovery.events[0]["data"] == {"mode": "hash budget"}

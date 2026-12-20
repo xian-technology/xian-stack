@@ -386,6 +386,7 @@
       "rounds"
     ],
     "25-block-limits": [
+      "admitted_tx_bytes",
       "aggregate_bytes",
       "blocks",
       "consensus",
