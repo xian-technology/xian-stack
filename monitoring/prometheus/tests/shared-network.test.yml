@@ -181,3 +181,35 @@ tests:
             exp_annotations:
               summary: Disk is filling up
               description: At the rate of the last six hours the filesystem at / runs out of space within a day.
+
+  - name: one healthy application cannot mask incomplete sibling scrapes
+    interval: 1m
+    input_series:
+      - series: 'up{job="xian_abci",instance="healthy"}'
+        values: '1x5'
+      - series: 'xian_node_info{job="xian_abci",instance="healthy",chain_id="local"}'
+        values: '1x5'
+      - series: 'xian_current_block_height{job="xian_abci",instance="healthy"}'
+        values: '0x5'
+      - series: 'up{job="xian_abci",instance="no_height"}'
+        values: '1x5'
+      - series: 'xian_node_info{job="xian_abci",instance="no_height",chain_id="local"}'
+        values: '1x5'
+      - series: 'up{job="xian_abci",instance="no_info"}'
+        values: '1x5'
+      - series: 'xian_current_block_height{job="xian_abci",instance="no_info"}'
+        values: '1x5'
+      - series: 'up{job="xian_abci",instance="offline"}'
+        values: '0x5'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: XianNodeInfoMissing
+      - eval_time: 3m
+        alertname: XianNodeInfoMissing
+        exp_alerts:
+          - exp_labels: {job: xian_abci, instance: no_height, severity: critical, profile: shared_network}
+            exp_annotations: &incomplete
+              summary: Application metrics are incomplete
+              description: The application is reachable but has omitted node information or committed height for two minutes.
+          - exp_labels: {job: xian_abci, instance: no_info, severity: critical, profile: shared_network}
+            exp_annotations: *incomplete

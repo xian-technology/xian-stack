@@ -17,14 +17,16 @@ groups:
           summary: Xian ABCI metrics target is down
           description: The Xian ABCI metrics endpoint has been unreachable for more than two minutes.
       - alert: XianNodeInfoMissing
-        expr: absent(xian_node_info)
+        expr: |
+          (up{job="xian_abci"} == 1) unless on (job, instance)
+          (xian_node_info and on (job, instance) xian_current_block_height)
         for: 2m
         labels:
           severity: critical
           profile: shared_network
         annotations:
-          summary: Xian node info metric is missing
-          description: The Xian app metrics exporter is reachable, but xian_node_info has not been observed for more than two minutes.
+          summary: Application metrics are incomplete
+          description: The application is reachable but has omitted node information or committed height for two minutes.
       - alert: XianMalachiteTargetDown
         expr: up{job="xian_malachite"} == 0
         for: 2m
