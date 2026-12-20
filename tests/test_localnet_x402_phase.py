@@ -10,7 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
-MODULE_PATH = Path(__file__).resolve().parents[1] / "scripts" / "localnet-e2e.py"
+MODULE_PATH = Path(__file__).absolute().parents[1] / "scripts" / "localnet-e2e.py"
 sys.path.insert(0, str(MODULE_PATH.parent))
 SPEC = importlib.util.spec_from_file_location("localnet_e2e", MODULE_PATH)
 if SPEC is None or SPEC.loader is None:
@@ -19,9 +19,7 @@ localnet_e2e = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = localnet_e2e
 SPEC.loader.exec_module(localnet_e2e)
 
-SMOKE_MODULE_PATH = (
-    Path(__file__).resolve().parents[1] / "scripts" / "intentkit-x402-localnet-smoke.py"
-)
+SMOKE_MODULE_PATH = MODULE_PATH.with_name("intentkit-x402-localnet-smoke.py")
 SMOKE_SPEC = importlib.util.spec_from_file_location(
     "intentkit_x402_localnet_smoke",
     SMOKE_MODULE_PATH,
@@ -34,6 +32,23 @@ SMOKE_SPEC.loader.exec_module(intentkit_x402_smoke)
 
 
 class LocalnetX402PhaseTests(unittest.TestCase):
+    def test_smoke_command_reads_the_current_config_on_every_run(self) -> None:
+        command = [
+            sys.executable,
+            "-c",
+            "import os, pathlib; print(pathlib.Path(os.environ['CONFIG']).read_text())",
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config"
+            env = {"CONFIG": path.name}
+            for value in ("first", "second"):
+                path.write_text(value)
+                result = localnet_e2e.run_cmd(command, cwd=path.parent, env=env)
+                self.assertEqual(value, result.stdout.strip())
+            path.unlink()
+            with self.assertRaisesRegex(localnet_e2e.E2EError, "FileNotFoundError"):
+                localnet_e2e.run_cmd(command, cwd=path.parent, env=env)
+
     def test_x402_phase_is_part_of_five_node_e2e_sequence(self) -> None:
         phase_names = localnet_e2e.E2ERunner.phase_names()
         x402_index = phase_names.index("03-x402-exact")

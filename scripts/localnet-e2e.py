@@ -199,7 +199,6 @@ def signed_admission_fixture(payload: dict[str, Any], wallet: Wallet) -> str:
     return tr.canonical_json({"payload": payload, "metadata": {"signature": signature}})
 
 
-@functools.lru_cache(maxsize=1)
 def run_cmd(
     cmd: list[str],
     *,
