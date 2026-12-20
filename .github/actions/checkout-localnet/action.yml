@@ -57,7 +57,7 @@ runs:
       uses: actions/checkout@v7
       with:
         repository: xian-technology/xian-cli
-        ref: 75e712a8aa1801b591721da25575ae99f21a7689
+        ref: a395d3bf5aefccb1a9786d1da2064c85c5d3aa9e
         path: xian-cli
     - name: Check out the native XIAN wallet
       if: inputs.wallet == 'true' || inputs.products == 'true'
@@ -90,5 +90,5 @@ runs:
       uses: actions/checkout@v7
       with:
         repository: xian-technology/xian-dex-automation
-        ref: 4963852104edf7f9846022651cf702849c3f2b39
+        ref: 54c41f1005d4f2bfe781dab8b0732dce1b5f3086
         path: xian-dex-automation
