@@ -148,7 +148,7 @@ repos whose workflows are tag-driven from `origin/main`.
 
 ## Independent App Releases
 
-`xian-wallet-mobile` and `xian-contracting-hub-web` also have tag-driven GitHub
+`xian-wallet-mobile` and `xian-hub-web` also have tag-driven GitHub
 Release workflows, but they are not part of the coordinated stack image release
 order. Release them only when their own repo has release-relevant changes, after
 their `main` validation is green:
@@ -156,7 +156,7 @@ their `main` validation is green:
 - `xian-wallet-mobile`: push `vX.Y.Z`; the workflow validates version metadata,
   builds sibling `xian-js`, runs typecheck/tests, exports the Android bundle,
   and attaches checksummed artifacts to the GitHub Release.
-- `xian-contracting-hub-web`: push `vX.Y.Z`; the workflow validates
+- `xian-hub-web`: push `vX.Y.Z`; the workflow validates
   `pyproject.toml`, runs Ruff/unit/Reflex export checks, builds Python
   distributions, and attaches them to the GitHub Release.
 
