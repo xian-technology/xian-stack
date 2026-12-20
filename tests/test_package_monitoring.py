@@ -41,3 +41,26 @@ def test_monitoring_release_bundle_is_reproducible_and_contains_canonical_assets
                 bundle.extractfile(member).read()
                 == (ROOT / "monitoring" / member.name).read_bytes()
             )
+
+
+def test_shared_dashboard_distinguishes_validators_and_reports_signer_health():
+    import json
+
+    dashboard = ROOT / "monitoring/grafana/dashboards/xian-shared-network.json"
+    panels = json.loads(dashboard.read_text())["panels"]
+    targets = [target for panel in panels for target in panel["targets"]]
+    for metric in (
+        "xian:validator_precommit_lag:blocks",
+        "xian_validator_head_height",
+        "xian_validator_last_prevote_height",
+        "xian_validator_last_precommit_height",
+        "xian_validator_expected",
+        "xian_validator_session_up",
+        "xian_validator_remote",
+        "xian_validator_catching_up",
+        "xian_validator_signing_failures_total",
+    ):
+        assert any(
+            metric in target["expr"] and "{{instance}}" in target.get("legendFormat", "")
+            for target in targets
+        ), metric

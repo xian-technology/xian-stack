@@ -132,3 +132,90 @@ groups:
         annotations:
           summary: BDS catch-up appears stalled
           description: BDS is still reporting catch-up activity, but indexed height has not advanced over the last fifteen minutes.
+  - name: xian_validator_signing
+    rules:
+      # Compare gauges on the same target. Zero precommits on a new process or
+      # a stale precommit after reactivation must have a fresh grace period.
+      # lag = max(0, head - max(last_precommit, expected_since))
+      - record: xian:validator_precommit_lag:blocks
+        expr: |
+          clamp_min(
+            xian_validator_head_height - xian_validator_expected_since_height
+            - clamp_min(xian_validator_last_precommit_height - xian_validator_expected_since_height, 0),
+            0
+          ) and (xian_validator_expected{job="xian_malachite"} == 1)
+      - alert: XianValidatorNotSigning
+        expr: |
+          (xian:validator_precommit_lag:blocks > 10)
+          and (xian_validator_head_height > min_over_time(xian_validator_head_height[2m]))
+        for: 1m
+        labels:
+          severity: critical
+          profile: shared_network
+        annotations:
+          summary: Validator precommits have fallen behind
+          description: The local head is advancing more than ten heights beyond the last local precommit. Check signer health and connectivity.
+      - alert: XianValidatorSignerUnavailable
+        expr: |
+          (xian_validator_expected{job="xian_malachite"} == 1)
+          and (xian_validator_session_up == 0)
+        for: 1m
+        labels:
+          severity: critical
+          profile: shared_network
+        annotations:
+          summary: Active validator has no signer session
+          description: Check the local signing service and any remote signer connection before attempting recovery.
+      - alert: XianValidatorSigningFailures
+        expr: |
+          (xian_validator_expected{job="xian_malachite"} == 1)
+          and (increase(xian_validator_signing_failures_total[5m]) > 0)
+        labels:
+          severity: warning
+          profile: shared_network
+        annotations:
+          summary: Validator signing requests failed
+          description: The node recorded a signing failure in the last five minutes. Review signer logs and the signing journal.
+      - alert: XianMalachiteSyncProlonged
+        expr: xian_validator_catching_up{job="xian_malachite"} == 1
+        for: 15m
+        labels:
+          severity: warning
+          profile: shared_network
+        annotations:
+          summary: Malachite is still catching up
+          description: Check peer availability and retained history. Signing alerts are suspended during catch-up.
+      # Frequent catch-up can constantly reset the precommit alert timer.
+      - alert: XianValidatorSyncFlapping
+        expr: |
+          (changes(xian_validator_catching_up{job="xian_malachite"}[15m]) >= 6)
+          and (max_over_time(xian_validator_expected[15m]) == 1)
+          and (changes(xian_validator_head_height[15m]) > 0)
+        labels:
+          severity: warning
+          profile: shared_network
+        annotations:
+          summary: Validator repeatedly enters and leaves catch-up
+          description: Repeated sync transitions can interrupt signing checks. Compare local vote heights and peer connectivity.
+      # A missing series must be detected separately on every live target.
+      # The target-down rule covers failed scrapes, including failed exports.
+      - alert: XianValidatorMetricsMissing
+        expr: |
+          (up{job="xian_malachite"} == 1) unless (
+            xian_validator_expected
+            and xian_validator_expected_since_height
+            and xian_validator_session_up
+            and xian_validator_remote
+            and xian_validator_catching_up
+            and xian_validator_last_prevote_height
+            and xian_validator_last_precommit_height
+            and xian_validator_signing_failures_total
+            and xian_validator_head_height
+          )
+        for: 2m
+        labels:
+          severity: warning
+          profile: shared_network
+        annotations:
+          summary: Signing telemetry is incomplete
+          description: Check the Malachite node version, scrape configuration and complete validator metric set.

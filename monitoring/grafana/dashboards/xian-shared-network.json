@@ -120,12 +120,13 @@
           "fields": "",
           "values": false
         },
-        "textMode": "value"
+        "textMode": "value_and_name"
       },
       "targets": [
         {
-          "expr": "max(up{job=\"xian_abci\"})",
-          "refId": "A"
+          "expr": "up{job=\"xian_abci\"}",
+          "refId": "A",
+          "legendFormat": "{{instance}}"
         }
       ],
       "title": "ABCI Target Up",
@@ -161,12 +162,13 @@
           "fields": "",
           "values": false
         },
-        "textMode": "value"
+        "textMode": "value_and_name"
       },
       "targets": [
         {
-          "expr": "max(up{job=\"xian_malachite\"})",
-          "refId": "A"
+          "expr": "up{job=\"xian_malachite\"}",
+          "refId": "A",
+          "legendFormat": "{{instance}}"
         }
       ],
       "title": "Malachite Target Up",
@@ -232,6 +234,147 @@
       ],
       "title": "Consensus-Side Execution Averages",
       "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "xian-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 18
+      },
+      "id": 7,
+      "targets": [
+        {
+          "expr": "xian:validator_precommit_lag:blocks",
+          "legendFormat": "{{instance}} lag",
+          "refId": "A"
+        }
+      ],
+      "title": "Local precommit lag (blocks)",
+      "description": "Committed heights beyond the last local precommit or activation, whichever is later. Only active validators appear. This is a local signal, not evidence of missed votes.",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "xian-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 18
+      },
+      "id": 8,
+      "targets": [
+        {
+          "expr": "xian_validator_expected{job=\"xian_malachite\"}",
+          "legendFormat": "{{instance}} expected",
+          "refId": "A"
+        },
+        {
+          "expr": "xian_validator_catching_up{job=\"xian_malachite\"}",
+          "legendFormat": "{{instance}} syncing",
+          "refId": "B"
+        },
+        {
+          "expr": "xian_validator_session_up{job=\"xian_malachite\"}",
+          "legendFormat": "{{instance}} session up",
+          "refId": "C"
+        },
+        {
+          "expr": "xian_validator_remote{job=\"xian_malachite\"}",
+          "legendFormat": "{{instance}} remote",
+          "refId": "D"
+        }
+      ],
+      "title": "Validator and signer state",
+      "description": "1 means true. Replicas have no signer. The node expects votes from active validators after catch-up.",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "xian-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 26
+      },
+      "id": 9,
+      "targets": [
+        {
+          "expr": "xian_validator_head_height{job=\"xian_malachite\"}",
+          "legendFormat": "{{instance}} committed",
+          "refId": "A"
+        },
+        {
+          "expr": "xian_validator_last_prevote_height{job=\"xian_malachite\"}",
+          "legendFormat": "{{instance}} prevote",
+          "refId": "B"
+        },
+        {
+          "expr": "xian_validator_last_precommit_height{job=\"xian_malachite\"}",
+          "legendFormat": "{{instance}} precommit",
+          "refId": "C"
+        }
+      ],
+      "title": "Local votes and committed height",
+      "description": "Zero means no local vote has been signed since the process started. Signed heights can lead the committed height.",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "xian-prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 26
+      },
+      "id": 10,
+      "targets": [
+        {
+          "expr": "increase(xian_validator_signing_failures_total{job=\"xian_malachite\"}[5m])",
+          "legendFormat": "{{instance}} failures",
+          "refId": "A"
+        }
+      ],
+      "title": "Signing failures over five minutes",
+      "description": "Estimated increase in the signing error counter. Check the node and signer logs for details.",
+      "type": "timeseries"
     }
   ],
   "refresh": "10s",
@@ -250,5 +393,5 @@
   },
   "timezone": "browser",
   "title": "Xian Shared Network",
-  "version": 1
+  "version": 2
 }

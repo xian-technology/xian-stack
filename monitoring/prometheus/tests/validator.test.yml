@@ -1,0 +1,249 @@
+rule_files:
+  - ../rules/shared-network.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: one active validator stops precommitting while its peers advance
+    interval: 1m
+    input_series:
+      - series: 'xian_validator_expected{job="xian_malachite",instance="a"}'
+        values: '1x5 0x2'
+      - series: 'xian_validator_head_height{job="xian_malachite",instance="a"}'
+        values: '200+5x7'
+      - series: 'xian_validator_expected_since_height{job="xian_malachite",instance="a"}'
+        values: '100x7'
+      - series: 'xian_validator_last_precommit_height{job="xian_malachite",instance="a"}'
+        values: '200x7'
+      - series: 'xian_validator_expected{job="xian_malachite",instance="b"}'
+        values: '1x7'
+      - series: 'xian_validator_head_height{job="xian_malachite",instance="b"}'
+        values: '200+5x7'
+      - series: 'xian_validator_expected_since_height{job="xian_malachite",instance="b"}'
+        values: '100x7'
+      - series: 'xian_validator_last_precommit_height{job="xian_malachite",instance="b"}'
+        values: '200+5x7'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: XianValidatorNotSigning
+      - eval_time: 4m
+        alertname: XianValidatorNotSigning
+        exp_alerts: &stalled
+          - exp_labels: &critical
+              severity: critical
+              profile: shared_network
+              job: xian_malachite
+              instance: a
+            exp_annotations:
+              summary: Validator precommits have fallen behind
+              description: The local head is advancing more than ten heights beyond the last local precommit. Check signer health and connectivity.
+      - eval_time: 6m
+        alertname: XianValidatorNotSigning
+
+  - name: a restarted validator that never signs gets ten new heights of grace
+    interval: 1m
+    input_series:
+      - series: 'xian_validator_expected{job="xian_malachite",instance="a"}'
+        values: '1x8'
+      - series: 'xian_validator_head_height{job="xian_malachite",instance="a"}'
+        values: '1000+5x8'
+      - series: 'xian_validator_expected_since_height{job="xian_malachite",instance="a"}'
+        values: '800x1 1010x6'
+      - series: 'xian_validator_last_precommit_height{job="xian_malachite",instance="a"}'
+        values: '1000 1005 0x4 1035 1040'
+    promql_expr_test:
+      - expr: xian:validator_precommit_lag:blocks
+        eval_time: 4m
+        exp_samples:
+          - labels: 'xian:validator_precommit_lag:blocks{job="xian_malachite",instance="a"}'
+            value: 10
+      - expr: xian:validator_precommit_lag:blocks
+        eval_time: 7m
+        exp_samples:
+          - labels: 'xian:validator_precommit_lag:blocks{job="xian_malachite",instance="a"}'
+            value: 0
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: XianValidatorNotSigning
+      - eval_time: 6m
+        alertname: XianValidatorNotSigning
+        exp_alerts: *stalled
+      - eval_time: 7m
+        alertname: XianValidatorNotSigning
+
+  - name: idle chain and unsigned replica do not count as signing failures
+    interval: 1m
+    input_series:
+      - series: 'xian_validator_expected{job="xian_malachite",instance="idle"}'
+        values: '1x8'
+      - series: 'xian_validator_head_height{job="xian_malachite",instance="idle"}'
+        values: '900x8'
+      - series: 'xian_validator_expected_since_height{job="xian_malachite",instance="idle"}'
+        values: '500x8'
+      - series: 'xian_validator_last_precommit_height{job="xian_malachite",instance="idle"}'
+        values: '850x8'
+      - series: 'xian_validator_expected{job="xian_malachite",instance="replica"}'
+        values: '0x8'
+      - series: 'xian_validator_session_up{job="xian_malachite",instance="replica"}'
+        values: '0x8'
+      - series: 'xian_validator_head_height{job="xian_malachite",instance="replica"}'
+        values: '900+4x8'
+      - series: 'xian_validator_expected_since_height{job="xian_malachite",instance="replica"}'
+        values: '0x8'
+      - series: 'xian_validator_last_precommit_height{job="xian_malachite",instance="replica"}'
+        values: '0x8'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: XianValidatorNotSigning
+      - eval_time: 8m
+        alertname: XianValidatorSignerUnavailable
+
+  - name: remote signer outage and failures clear on recovery
+    interval: 1m
+    input_series:
+      - series: 'xian_validator_expected{job="xian_malachite",instance="a"}'
+        values: '1x10'
+      - series: 'xian_validator_remote{job="xian_malachite",instance="a"}'
+        values: '1x10'
+      - series: 'xian_validator_session_up{job="xian_malachite",instance="a"}'
+        values: '1 0x3 1x5'
+      - series: 'xian_validator_signing_failures_total{job="xian_malachite",instance="a"}'
+        values: '8 9x4 0x4'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: XianValidatorSignerUnavailable
+        exp_alerts:
+          - exp_labels: *critical
+            exp_annotations:
+              summary: Active validator has no signer session
+              description: Check the local signing service and any remote signer connection before attempting recovery.
+      - eval_time: 3m
+        alertname: XianValidatorSigningFailures
+        exp_alerts:
+          - exp_labels: &warning
+              severity: warning
+              profile: shared_network
+              job: xian_malachite
+              instance: a
+            exp_annotations:
+              summary: Validator signing requests failed
+              description: The node recorded a signing failure in the last five minutes. Review signer logs and the signing journal.
+      - eval_time: 5m
+        alertname: XianValidatorSignerUnavailable
+      - eval_time: 8m
+        alertname: XianValidatorSigningFailures
+
+  - name: one live target with partial signing metrics, another down
+    interval: 1m
+    input_series:
+      - series: 'up{job="xian_malachite",instance="a"}'
+        values: '1x6'
+      - series: 'up{job="xian_malachite",instance="b"}'
+        values: '0x6'
+      - series: 'xian_validator_expected{job="xian_malachite",instance="a"}'
+        values: '0x6'
+      - series: 'xian_validator_session_up{job="xian_malachite",instance="a"}'
+        values: '0x6'
+      - series: 'xian_validator_remote{job="xian_malachite",instance="a"}'
+        values: '0x6'
+      - series: 'xian_validator_head_height{job="xian_malachite",instance="a"}'
+        values: '1000+1x6'
+      - series: 'xian_validator_expected_since_height{job="xian_malachite",instance="a"}'
+        values: '0x6'
+      - series: 'xian_validator_last_prevote_height{job="xian_malachite",instance="a"}'
+        values: '0x6'
+      - series: 'xian_validator_last_precommit_height{job="xian_malachite",instance="a"}'
+        values: '_ _ _ _ 0x2'
+      - series: 'xian_validator_signing_failures_total{job="xian_malachite",instance="a"}'
+        values: '0x6'
+      - series: 'xian_validator_catching_up{job="xian_malachite",instance="a"}'
+        values: '0x6'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: XianValidatorMetricsMissing
+        exp_alerts:
+          - exp_labels: *warning
+            exp_annotations:
+              summary: Signing telemetry is incomplete
+              description: Check the Malachite node version, scrape configuration and complete validator metric set.
+      - eval_time: 5m
+        alertname: XianValidatorMetricsMissing
+
+  - name: prolonged sync is visible even though signing alerts are suspended
+    interval: 1m
+    input_series:
+      - series: 'xian_validator_catching_up{job="xian_malachite",instance="a"}'
+        values: '1x16 0x3'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: XianMalachiteSyncProlonged
+        exp_alerts:
+          - exp_labels: *warning
+            exp_annotations:
+              summary: Malachite is still catching up
+              description: Check peer availability and retained history. Signing alerts are suspended during catch-up.
+      - eval_time: 18m
+        alertname: XianMalachiteSyncProlonged
+
+  - name: slow chain still detects a new height after ten other advances
+    interval: 15s
+    input_series:
+      - series: 'xian_validator_expected{job="xian_malachite",instance="a"}'
+        values: '1x48'
+      - series: 'xian_validator_head_height{job="xian_malachite",instance="a"}'
+        values: '1010x19 1011x28'
+      - series: 'xian_validator_expected_since_height{job="xian_malachite",instance="a"}'
+        values: '1000x48'
+      - series: 'xian_validator_last_precommit_height{job="xian_malachite",instance="a"}'
+        values: '0x48'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: XianValidatorNotSigning
+      - eval_time: 6m
+        alertname: XianValidatorNotSigning
+        exp_alerts: *stalled
+      - eval_time: 10m
+        alertname: XianValidatorNotSigning
+
+  - name: repeated brief syncs interrupt signing checks on a validator but a replica never signs
+    interval: 1m
+    input_series:
+      - series: 'xian_validator_catching_up{job="xian_malachite",instance="a"}'
+        values: '0 1 0 1 0 1 0x20'
+      - series: 'xian_validator_expected{job="xian_malachite",instance="a"}'
+        values: '1 0 1 0 1 0 1x20'
+      - series: 'xian_validator_head_height{job="xian_malachite",instance="a"}'
+        values: '100+10x26'
+      - series: 'xian_validator_catching_up{job="xian_malachite",instance="replica"}'
+        values: '0 1 0 1 0 1 0x20'
+      - series: 'xian_validator_expected{job="xian_malachite",instance="replica"}'
+        values: '0x26'
+      - series: 'xian_validator_head_height{job="xian_malachite",instance="replica"}'
+        values: '100+10x26'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: XianValidatorSyncFlapping
+      - eval_time: 6m
+        alertname: XianValidatorSyncFlapping
+        exp_alerts:
+          - exp_labels: *warning
+            exp_annotations:
+              summary: Validator repeatedly enters and leaves catch-up
+              description: Repeated sync transitions can interrupt signing checks. Compare local vote heights and peer connectivity.
+      - eval_time: 22m
+        alertname: XianValidatorSyncFlapping
+
+  - name: a decreasing reported head alone is not forward progress
+    interval: 1m
+    input_series:
+      - series: 'xian_validator_expected{job="xian_malachite",instance="a"}'
+        values: '1x5'
+      - series: 'xian_validator_head_height{job="xian_malachite",instance="a"}'
+        values: '1100-1x5'
+      - series: 'xian_validator_expected_since_height{job="xian_malachite",instance="a"}'
+        values: '1000x5'
+      - series: 'xian_validator_last_precommit_height{job="xian_malachite",instance="a"}'
+        values: '1050x5'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: XianValidatorNotSigning
