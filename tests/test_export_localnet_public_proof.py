@@ -294,3 +294,23 @@ def test_bds_proof_includes_retention_heights(tmp_path, name):
     write(root / path, phase(name, {"retention_watermarks": heights, "raw_policy": {}}))
     exporter.export_proof(root, out, kind="e2e", network=None)
     assert exporter.read_json(out / path)["details"] == {"retention_watermarks": heights}
+
+
+def test_pruning_proof_limits_output_to_heights_and_consensus(tmp_path):
+    root, out = tmp_path / "raw", tmp_path / "public"
+    name = "27-live-pruning"
+    path = Path("20261116T000000Z") / f"{name}.json"
+    details = {
+        "keep_blocks": 12,
+        "pruned_height": 3,
+        "retained_height": 18,
+        "floor_before_restart": 5,
+        "floor_after_restart": 6,
+        "floor_after_progress": 8,
+        "post_restart_height": 20,
+        "archive_through": 20,
+        "consensus": {"ok": True},
+    }
+    write(root / path, phase(name, {**details, "raw_genesis": "local"}))
+    exporter.export_proof(root, out, kind="e2e", network=None)
+    assert exporter.read_json(out / path)["details"] == details

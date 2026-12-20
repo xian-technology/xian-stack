@@ -371,6 +371,17 @@
       "followed",
       "bad_digest_rejected",
       "certified_snapshot"
+    ],
+    "27-live-pruning": [
+      "keep_blocks",
+      "pruned_height",
+      "retained_height",
+      "floor_before_restart",
+      "floor_after_restart",
+      "floor_after_progress",
+      "post_restart_height",
+      "archive_through",
+      "consensus"
     ]
   }
 }

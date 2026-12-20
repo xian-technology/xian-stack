@@ -238,6 +238,13 @@ class MalachiteE2EMixin:
         await self._resume_validators(session, previous + int(require_additional_block))
         return [{"result": await rpc(session, node, "status")} for node in self.nodes]
 
+    def auxiliary_port_offset(self):
+        # Reserve one adjacent port triplet for the main chain's observer.
+        block = VALIDATORS * 3
+        main_end = self.native.network.nodes[-1].mempool_port
+        delta = block + 3 if main_end + block + 3 <= 65535 else -block
+        return self.args.port_offset + delta
+
     async def matrict_phase(self, session):
         from localnet_malachite_matrict import qualify
         from localnet_matrict import POOL
@@ -251,13 +258,9 @@ class MalachiteE2EMixin:
 
         await asyncio.gather(*(verify_disabled(node) for node in self.nodes))
 
-        # Reserve one adjacent port triplet for the main chain's observer.
-        block = VALIDATORS * 3
-        main_end = self.native.network.nodes[-1].mempool_port
-        delta = block + 3 if main_end + block + 3 <= 65535 else -block
         args = argparse.Namespace(
             home=self.output_dir / "private-malachite",
-            port_offset=self.args.port_offset + delta,
+            port_offset=self.auxiliary_port_offset(),
             node_bin=self.native.node_bin,
             xian_js_dir=self.args.xian_js_dir,
             wallet_cli_python=None,
@@ -380,3 +383,8 @@ class MalachiteE2EMixin:
 
         replay = await replay_checkpoint(self, session)
         return {**replay, "certified_snapshot": await check_certified_snapshot(self, session)}
+
+    async def live_pruning_phase(self, session):
+        from localnet_pruning import live_pruning
+
+        return await live_pruning(self, session, self.auxiliary_port_offset())

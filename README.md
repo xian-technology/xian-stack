@@ -95,6 +95,14 @@ The harness owns a fresh five-validator network and disposable PostgreSQL,
 builds the Rust binary, and leaves evidence under `.artifacts/localnet-e2e`.
 The core and full suites require Node.js and the sibling wallet build. The
 full suite also uses the sibling contract catalog, DEX, and automation service.
+The full suite also runs a transfer-only chain with short evidence windows
+to test live pruning, archival reads and restart. It reuses the private
+payment network's port range after that network stops.
+
+The Validate workflow runs smoke checks on branch pushes and pull requests.
+Core is the local default. Localnet Safety runs full daily at 02:17 UTC and
+on manual dispatch. Release tags matching `v*` also require full qualification.
+
 Set `LOCALNET_E2E_PORT_OFFSET` for concurrent isolated runs. Use an existing
 locally built executable with `LOCALNET_E2E_NODE_BIN=/absolute/path/to/xian-malachite`
 and `LOCALNET_E2E_BUILD=0`. Both Cargo and the harness honor `CARGO_TARGET_DIR`

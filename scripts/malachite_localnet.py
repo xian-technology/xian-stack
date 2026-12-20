@@ -57,6 +57,10 @@ class Node:
         return f"node-{self.index}"
 
     @property
+    def moniker(self) -> str:
+        return self.name
+
+    @property
     def rpc_url(self) -> str:
         return f"http://{LOOPBACK}:{self.rpc_port}"
 

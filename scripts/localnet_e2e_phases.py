@@ -53,6 +53,7 @@ PHASE_SPECS: tuple[PhaseSpec, ...] = (
     PhaseSpec("24-accounting-invariants", "accounting_invariants_phase"),
     PhaseSpec("25-block-limits", "block_limits_phase"),
     PhaseSpec("26-replay-determinism", "replay_checkpoint_phase"),
+    PhaseSpec("27-live-pruning", "live_pruning_phase"),
 )
 
 
