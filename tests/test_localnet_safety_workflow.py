@@ -66,8 +66,25 @@ def test_network_workflows_never_upload_raw_runtime_or_stage_directories():
 
 def test_manual_and_scheduled_safety_runs_share_one_network_slot():
     text = (ROOT / ".github/workflows/localnet-safety.yml").read_text()
-    assert re.search(
-        r"^concurrency:\n  group: xian-stack-network-safety\n  cancel-in-progress: false\n",
-        text,
-        re.MULTILINE,
-    )
+    assert "(github.event_name == 'push' || github.event_name == 'pull_request')" in text
+    assert "&& github.run_id || 'shared'" in text
+    assert "cancel-in-progress: false" in text
+
+
+def test_localnet_dispatch_covers_main_and_allows_manual_suite_selection():
+    text = (ROOT / ".github/workflows/localnet-safety.yml").read_text()
+    assert "  push:\n    branches: [main]" in text
+    assert "  pull_request:\n    branches: [main]" in text
+    assert 'cron: "17 2 * * *"' in text
+    assert "default: full" in text and "options: [core, full]" in text
+    assert "github.event_name == 'pull_request' && 'core' || inputs.suite || 'full'" in text
+    assert "run: make localnet-e2e LOCALNET_E2E_SUITE=core" in text
+    assert "if: env.SUITE == 'core'" in text and "if: env.SUITE == 'full'" in text
+    assert "wallet: 'true'" in text
+    assert "products: ${{ env.SUITE == 'full' && 'true' || 'false' }}" in text
+
+
+def test_validate_smoke_includes_nested_branch_names():
+    text = (ROOT / ".github/workflows/validate.yml").read_text()
+    assert '  push:\n    branches: ["**"]' in text
+    assert "run: make smoke" in job(text, "smoke")

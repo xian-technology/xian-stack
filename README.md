@@ -99,9 +99,15 @@ The full suite also runs a transfer-only chain with short evidence windows
 to test live pruning, archival reads and restart. It reuses the private
 payment network's port range after that network stops.
 
-The Validate workflow runs smoke checks on branch pushes and pull requests.
-Core is the local default. Localnet Safety runs full daily at 02:17 UTC and
-on manual dispatch. Release tags matching `v*` also require full qualification.
+Validate runs smoke checks on branch pushes, pull requests and manual runs.
+Localnet Safety runs core on pull requests targeting `main`, and full on
+every push to `main` and daily at 02:17 UTC. Select either suite manually
+in Actions. Local runs default to core and manual CI runs default to full.
+Release tags matching `v*` require full qualification before publication.
+
+Full runs each of the 12 core phases once in the same relative order, with
+additional checks between them. Register new core phases in
+`scripts/localnet_e2e_phases.py` and select them from the full registry.
 
 Set `LOCALNET_E2E_PORT_OFFSET` for concurrent isolated runs. Use an existing
 locally built executable with `LOCALNET_E2E_NODE_BIN=/absolute/path/to/xian-malachite`

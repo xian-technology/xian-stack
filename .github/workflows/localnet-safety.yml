@@ -1,16 +1,34 @@
 name: Localnet Safety
 
 on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Five-validator suite
+        type: choice
+        options: [core, full]
+        default: full
+        required: true
   schedule:
     - cron: "17 2 * * *"
 
+permissions:
+  contents: read
+
+# Keep scheduled/manual runs serialized. Each push and PR gets its own runner
+# so a later commit cannot displace a pending check.
 concurrency:
-  group: xian-stack-network-safety
+  group: xian-stack-network-safety-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.run_id || 'shared' }}
   cancel-in-progress: false
 
 jobs:
   release-safety-localnet:
+    env:
+      SUITE: ${{ github.event_name == 'pull_request' && 'core' || inputs.suite || 'full' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
@@ -23,7 +41,8 @@ jobs:
       - name: Check out pinned localnet dependencies
         uses: ./xian-stack/.github/actions/checkout-localnet
         with:
-          products: 'true'
+          wallet: 'true'
+          products: ${{ env.SUITE == 'full' && 'true' || 'false' }}
 
       - name: Set up Python 3.14
         uses: actions/setup-python@v6
@@ -33,7 +52,13 @@ jobs:
       - name: Install uv
         run: python -m pip install uv
 
+      - name: Run the five-validator Malachite core suite
+        if: env.SUITE == 'core'
+        working-directory: xian-stack
+        run: make localnet-e2e LOCALNET_E2E_SUITE=core
+
       - name: Run the five-validator Malachite release suite
+        if: env.SUITE == 'full'
         working-directory: xian-stack
         run: ./scripts/release-safety.sh --skip-repo-validation
 

@@ -5,6 +5,10 @@ inputs:
     description: Stack release recipe relative to the Stack checkout
     required: false
     default: release-manifest.json
+  wallet:
+    description: Include the private wallet and build runtime for core
+    required: false
+    default: 'false'
   products:
     description: Include the contract catalog, DEX and recovery worker for the full suite
     required: false
@@ -56,14 +60,14 @@ runs:
         ref: 75e712a8aa1801b591721da25575ae99f21a7689
         path: xian-cli
     - name: Check out the native XIAN wallet
-      if: inputs.products == 'true'
+      if: inputs.wallet == 'true' || inputs.products == 'true'
       uses: actions/checkout@v7
       with:
         repository: ${{ steps.manifest.outputs.xian_js_repository }}
         ref: ${{ steps.manifest.outputs.xian_js_ref }}
         path: xian-js
     - name: Set up the wallet build runtime
-      if: inputs.products == 'true'
+      if: inputs.wallet == 'true' || inputs.products == 'true'
       uses: actions/setup-node@v6
       with:
         node-version: '24'
