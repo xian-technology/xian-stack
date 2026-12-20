@@ -30,10 +30,16 @@ uv run --locked python scripts/localnet_malachite_matrict.py \
   --wallet-cli-python ../xian-wallet-cli/.venv/bin/python
 ```
 
-The runner stops the five validators on exit. It prints a JSON report with the
-genesis commitment, quorum-backed checkpoints, transfer and withdrawal receipts,
-and the restart check. The temporary chain home retains the node logs and wallet
-backups for local inspection.
+After restarting the five validators, the sponsor signs the first payment
+record with its next nonce. This passes admission and tests the pool's
+persisted spent serials. All five receipts must report `Note already spent.`
+The sponsor pays the failed call's fee. Private history, escrow and the
+beneficiary balance must remain unchanged.
+
+The report includes the genesis commitment, the withdrawal's
+`restart_checkpoint`, all receipts and the `final_state` after the rejected
+spend. The runner stops the validators on exit and keeps logs and wallet
+backups in the private chain home.
 
 ## CometBFT
 

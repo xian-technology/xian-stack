@@ -22,6 +22,7 @@ from localnet_matrict import (
     enabled,
     require,
     require_balance,
+    verify_final_state,
     verify_genesis_pool_commitment,
 )
 from xian_py.account_master import account_backup_from_master, create_account_master
@@ -203,7 +204,7 @@ async def qualify(args):
             rpc = MalachiteRPC(session, urls)
             await verify_validator_suite(rpc, genesis)
             ledger = Ledger(rpc, founder, chain_id, checkpoint_at=malachite_checkpoint_at)
-            final = await enabled(ledger, owners, destination, wallet_rpc_url=urls[0])
+            funded = await enabled(ledger, owners, destination, wallet_rpc_url=urls[0])
 
         stopped = backend(home, "stop")
         require(not stopped["running"], "failed to stop the funded private localnet")
@@ -213,8 +214,23 @@ async def qualify(args):
             rpc = MalachiteRPC(session, urls)
             ledger.rpc = rpc
             await rpc.all_reach(max(node["height"] for node in restarted["nodes"]) + 1)
-            checkpoint = await ledger.checkpoint(final["height"])
-            require(checkpoint["app_hash"] == final["app_hash"], "private state changed on restart")
+            checkpoint = await ledger.checkpoint(funded.final["height"])
+            require(
+                checkpoint["app_hash"] == funded.final["app_hash"]
+                and checkpoint["block_id"] == funded.final["block_id"],
+                "private checkpoint changed on restart",
+            )
+            # Re-sign the original record at the next nonce so it reaches the pool.
+            height = await ledger.send(
+                funded.payment, ok=False, expected_error="AssertionError('Note already spent.')"
+            )
+            final, _ = await verify_final_state(
+                ledger, height, pool_id, destination, funded.start_balance, funded.payout_before
+            )
+            require(
+                final["ledger_sha256"] == funded.final["ledger_sha256"],
+                "rejected spend changed private history",
+            )
             report = {
                 "engine": "malachite",
                 "validators": len(urls),

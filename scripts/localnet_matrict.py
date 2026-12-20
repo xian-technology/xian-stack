@@ -12,6 +12,7 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 import aiohttp
@@ -100,6 +101,20 @@ async def comet_checkpoint_at(rpc, height, node):
     return block["header"]["app_hash"], commit["block_id"]["hash"]
 
 
+def receipt_matches(receipt, result):
+    execution = result["tx_result"]
+    data = json.loads(base64.b64decode(execution["data"]))
+    return (
+        int(result["height"]) == receipt["height"]
+        and int(execution["code"]) == receipt["code"]
+        and result["hash"] == receipt["hash"]
+        and hashlib.sha256(base64.b64decode(result["tx"], validate=True)).hexdigest()
+        == receipt["hash"].lower()
+        and data["chi_used"] == receipt["chi"]
+        and ("expected_error" not in receipt or data["result"] == receipt["expected_error"])
+    )
+
+
 class Ledger:
     def __init__(self, rpc, sponsor, chain_id, *, checkpoint_at=comet_checkpoint_at):
         self.rpc = rpc
@@ -119,7 +134,7 @@ class Ledger:
 
         return int(Decimal(str(value or 0)) * ATOMS)
 
-    async def send(self, tx, *, ok=True):
+    async def send(self, tx, *, ok=True, expected_error=None):
         payload = dict(
             sender=self.sponsor.public_key,
             chain_id=self.chain_id,
@@ -161,6 +176,8 @@ class Ledger:
                 chi=chi,
             )
         )
+        if expected_error is not None:
+            self.receipts[-1]["expected_error"] = expected_error
         return height
 
     async def history(self, node=0):
@@ -219,16 +236,7 @@ class Ledger:
                 )
             )
             require(
-                all(
-                    int(r["height"]) == receipt["height"]
-                    and int(r["tx_result"]["code"]) == receipt["code"]
-                    and r["hash"] == receipt["hash"]
-                    and hashlib.sha256(base64.b64decode(r["tx"], validate=True)).hexdigest()
-                    == receipt["hash"].lower()
-                    and json.loads(base64.b64decode(r["tx_result"]["data"]))["chi_used"]
-                    == receipt["chi"]
-                    for r in results
-                ),
+                all(receipt_matches(receipt, result) for result in results),
                 "validator receipt mismatch",
             )
         return {"height": height, "app_hash": roots.pop(), "block_id": ids.pop()}
@@ -240,6 +248,14 @@ async def require_balance(owner, history, atoms):
         int(result["balance"]) == atoms,
         f"restored {owner.path.stem} balance differs from {atoms} atoms",
     )
+
+
+@dataclass(frozen=True)
+class FundedPool:
+    final: dict
+    payment: dict
+    start_balance: int
+    payout_before: int
 
 
 async def enabled(ledger, owners, destination, *, wallet_rpc_url):
@@ -271,9 +287,8 @@ async def enabled(ledger, owners, destination, *, wallet_rpc_url):
 
     history = await fund_ring(ledger, alice, committed_history)
     invoice = (await bob.act("invoice"))["invoice"]
-    await ledger.send(
-        await alice.prepare("transfer", 6 * ATOMS, recipient=invoice, history=history)
-    )
+    payment = await alice.prepare("transfer", 6 * ATOMS, recipient=invoice, history=history)
+    await ledger.send(payment)
     # Destroy working wallet state and use the authenticated pre-invoice backup in a new process.
     bob.path.unlink()
     bob.path.write_bytes(recovery)
@@ -303,7 +318,7 @@ async def enabled(ledger, owners, destination, *, wallet_rpc_url):
     )
     await require_balance(bob, history, ATOMS)
     await require_balance(carol, history, 2 * ATOMS)
-    return final
+    return FundedPool(final, payment, start_balance, payout_before)
 
 
 async def fund_ring(ledger, alice, committed_history):
@@ -537,12 +552,13 @@ async def run_matrict_networks(output_dir, port_offset=0):
                             destination = MasterAccountTransitionDraft.create(
                                 chain_id, policy_version=2
                             ).active["sender"]
-                            report["final_state"] = await enabled(
+                            funded = await enabled(
                                 ledger,
                                 owners,
                                 destination,
                                 wallet_rpc_url=f"http://127.0.0.1:{base_port + 1}",
                             )
+                            report["final_state"] = funded.final
                             report["receipts"] = ledger.receipts
                             report["funded_snapshot"] = await restore_funded_snapshot(
                                 ledger, private, pool_id, genesis

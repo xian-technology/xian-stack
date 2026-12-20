@@ -155,3 +155,42 @@ def test_malachite_private_phase_runs_one_network_at_a_time(tmp_path, monkeypatc
     assert asyncio.run(runner.matrict_phase(session)) == {"default_off": True, "validators": 5}
     assert running == set(range(5))
     runner.await_validator_heights.assert_awaited_once_with(session, 10)
+
+
+def test_private_checkpoint_rejects_a_different_failure_on_one_validator():
+    import asyncio
+    import base64
+    import binascii
+    import hashlib
+    import json
+    from unittest.mock import AsyncMock
+
+    from localnet_e2e_support import E2EError
+    from localnet_matrict import Ledger
+
+    digest = hashlib.sha256(b"payment").hexdigest()
+    spent = "AssertionError('Note already spent.')"
+
+    def receipt(reason):
+        data = json.dumps({"chi_used": 123, "result": reason}).encode()
+        return {
+            "height": "7",
+            "hash": digest,
+            "tx": base64.b64encode(b"payment"),
+            "tx_result": {"code": 1, "data": base64.b64encode(data)},
+        }
+
+    rpc = AsyncMock(node_count=5)
+    ledger = Ledger(rpc, None, "test", checkpoint_at=AsyncMock(return_value=("root", "block")))
+    ledger.receipts.append(dict(height=7, hash=digest, code=1, chi=123, expected_error=spent))
+    rpc.request.return_value = receipt(spent)
+    assert asyncio.run(ledger.checkpoint(7))["app_hash"] == "root"
+    rpc.request.side_effect = [receipt(spent)] * 4 + [receipt("Out of chi")]
+    with pytest.raises(E2EError, match="validator receipt mismatch"):
+        asyncio.run(ledger.checkpoint(7))
+
+    malformed = receipt(spent)
+    malformed["tx"] += b"!"
+    rpc.request.side_effect = [malformed] * 5
+    with pytest.raises(binascii.Error):
+        asyncio.run(ledger.checkpoint(7))
