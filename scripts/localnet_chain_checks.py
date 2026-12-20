@@ -94,11 +94,13 @@ def require_observer(status):
     )
 
 
-async def wait_height(session, node, target, timeout=180):
+async def wait_height(session, node, target, timeout=180, *, check_running=None):
     end = time.monotonic() + timeout
     current = None
     last_error = None
     while time.monotonic() < end:
+        if check_running is not None:
+            check_running()
         try:
             current = await asyncio.wait_for(
                 height(session, node), timeout=min(5, max(0.01, end - time.monotonic()))

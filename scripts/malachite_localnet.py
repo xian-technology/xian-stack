@@ -12,7 +12,7 @@ import socket
 import subprocess
 import sys
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -112,6 +112,12 @@ class Localnet:
         temporary.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
         temporary.replace(manifest_path)
 
+    def observer_ports(self) -> range:
+        start = self.nodes[-1].mempool_port + 1
+        if start + 2 > 65535:
+            raise ValueError("five-node E2E needs three additional ports for the replica")
+        return range(start, start + 3)
+
     def node_home(self, node: Node) -> Path:
         return self.home / node.name
 
@@ -193,19 +199,19 @@ def node_status(node: Node, chain_id: str, running: bool) -> dict:
     return status
 
 
-def require_available_ports(network: Localnet) -> None:
+@contextmanager
+def reserve_ports(network: Localnet, *, extra_ports=()):
+    """Keep local listeners out of the OS allocator until the caller is ready."""
+    ports = [p for node in network.nodes for p in (node.rpc_port, node.p2p_port, node.mempool_port)]
     with ExitStack() as stack:
-        for node in network.nodes:
-            for port in (node.rpc_port, node.p2p_port, node.mempool_port):
-                listener = stack.enter_context(socket.socket())
-                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                try:
-                    listener.bind((LOOPBACK, port))
-                    listener.listen(1)
-                except OSError as exc:
-                    raise ValueError(
-                        f"cannot bind Malachite localnet port {port}: {exc.strerror}"
-                    ) from exc
+        for port in [*ports, *extra_ports]:
+            try:
+                stack.enter_context(socket.create_server((LOOPBACK, port)))
+            except OSError as exc:
+                raise ValueError(
+                    f"cannot bind Malachite localnet port {port}: {exc.strerror}"
+                ) from exc
+        yield
 
 
 def acquire_lock(lock: IO[bytes]) -> bool:
@@ -248,7 +254,9 @@ def start(network: Localnet, *, app_bin: Path, node_bin: Path, timeout_seconds: 
     with (network.home / SUPERVISOR_LOCK).open("a+b") as lock:
         if not acquire_lock(lock):
             raise ValueError(f"Malachite localnet is already running in {network.home}")
-        require_available_ports(network)
+        # Preflight only. The supervisor needs these ports as soon as it starts.
+        with reserve_ports(network):
+            pass
         fd = lock.fileno()
         with (network.home / SUPERVISOR_LOG).open("ab") as log:
             supervisor = subprocess.Popen(

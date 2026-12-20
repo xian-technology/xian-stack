@@ -9,7 +9,7 @@ from pathlib import Path
 from localnet_chain_checks import STACK, agreement, command, require, rpc, wait_height
 from localnet_common import E2EClient, fetch_json
 from localnet_malachite_runtime import NativeRuntime
-from malachite_localnet import FOUNDER_KEY, GENESIS, Localnet, require_available_ports
+from malachite_localnet import FOUNDER_KEY, GENESIS, Localnet, reserve_ports
 from xian.evidence_policy import EVIDENCE_POLICY_KEY, UNBONDING_PERIOD_KEY, EvidencePolicy
 from xian.genesis_builder import hash_state_changes, update_network_genesis
 from xian.state_root import compute_exported_state_root
@@ -180,7 +180,6 @@ async def live_pruning(runner, session, offset):
         timeout=240,
     )
     network = Localnet.load(home)
-    require_available_ports(network)
     short_window(home)
     wallet = Wallet((home / FOUNDER_KEY).read_text().strip())
     with tempfile.TemporaryDirectory(prefix="xian-prune-", dir="/tmp") as sockets:
@@ -188,7 +187,8 @@ async def live_pruning(runner, session, offset):
             network, runner.native.app_bin, runner.native.node_bin, Path(sockets)
         )
         try:
-            await runtime.links.start(network)
+            with reserve_ports(network):
+                await runtime.links.start(network)
             await runtime.start_nodes(network.nodes)
             async with E2EClient(
                 network.nodes[0].rpc_url, CHAIN_ID, wallet, session=session

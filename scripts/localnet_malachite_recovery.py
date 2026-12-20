@@ -135,8 +135,7 @@ async def start_application(runner, observer):
 
 
 async def make_observer(runner, label):
-    port = runner.native.network.nodes[-1].rpc_port + 3
-    require(port + 2 <= 65535, "five-node E2E needs three additional ports for the replica")
+    port, p2p, mempool = runner.native.network.observer_ports()
     observer = Observer(
         runner.output_dir / label, runner.socket_home / f"{label}.sock", port, label
     )
@@ -154,8 +153,8 @@ async def make_observer(runner, label):
         "data_dir": str(observer.home / "consensus"),
         "abci_addr": str(observer.socket),
         "rpc_addr": f"{LOOPBACK}:{port}",
-        "p2p_addr": f"/ip4/{LOOPBACK}/tcp/{port + 1}",
-        "mempool_addr": f"{LOOPBACK}:{port + 2}",
+        "p2p_addr": f"/ip4/{LOOPBACK}/tcp/{p2p}",
+        "mempool_addr": f"{LOOPBACK}:{mempool}",
         "peers": [node.peer_addr for node in runner.native.network.nodes],
         "mempool_peers": [node.mempool_addr for node in runner.native.network.nodes],
         "network_key": str(key),

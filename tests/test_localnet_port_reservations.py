@@ -1,0 +1,110 @@
+"""Dynamic E2E services must leave the native listeners free for startup."""
+
+import asyncio
+import socket
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from test_malachite_localnet import free_port_offset
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
+import localnet_malachite_e2e as e2e
+from malachite_localnet import LOOPBACK, Localnet, Node
+
+
+def can_listen(port):
+    try:
+        with socket.create_server((LOOPBACK, port)):
+            return True
+    except OSError:
+        return False
+
+
+def test_bootstrap_protects_native_ports_during_dynamic_allocation(tmp_path, monkeypatch):
+    offset = free_port_offset(11)
+    first = 37000 + offset
+    nodes = tuple(
+        Node(i, p, p + 1, p + 2, str(i)) for i, p in enumerate(range(first, first + 15, 3))
+    )
+    network = Localnet(tmp_path, "test", nodes)
+    runner = e2e.MalachiteE2EMixin()
+    runner.args = SimpleNamespace(
+        build=False,
+        malachite_node_bin=None,
+        malachite_app_bin=None,
+        port_offset=offset,
+        bds_node_index=0,
+        log_level="INFO",
+        suite="full",
+    )
+    runner.output_dir = runner.socket_home = tmp_path
+    monkeypatch.setattr(e2e, "command", AsyncMock())
+    monkeypatch.setattr(e2e, "find_binary", lambda *_: None)
+    monkeypatch.setattr(e2e.Localnet, "load", lambda home: network)
+    monkeypatch.setattr(e2e, "configure_apps", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        runner, "use_native_network", lambda network: setattr(runner, "nodes", nodes)
+    )
+    ports = range(first, first + 33)
+    observations = []
+
+    async def allocate(*args):
+        observations.append([port for port in ports if can_listen(port)])
+
+    async def launch(runtime, validators):
+        assert all(can_listen(port) for port in ports)
+
+    monkeypatch.setattr(e2e.NativePostgres, "start", allocate)
+    monkeypatch.setattr("localnet_malachite_runtime.PeerLinks.start", allocate)
+    monkeypatch.setattr(e2e.NativeRuntime, "start_nodes", launch)
+    asyncio.run(runner.bootstrap(None))
+    assert observations == [[], []]
+
+
+def test_shutdown_releases_partial_reservations(tmp_path):
+    from malachite_localnet import reserve_ports
+
+    first = 37000 + free_port_offset(1)
+    network = Localnet(tmp_path, "test", (Node(0, first, first + 1, first + 2, "peer"),))
+    with socket.create_server((LOOPBACK, first + 2)):
+        with pytest.raises(ValueError, match=str(first + 2)), reserve_ports(network):
+            pytest.fail("overlapping network started")
+        assert can_listen(first) and can_listen(first + 1)
+
+
+@pytest.mark.parametrize(
+    "first, auxiliary", [(38000, 38018), (65503, 65521), (65504, 65489), (65518, 65503)]
+)
+def test_reservations_match_auxiliary_and_observer_addresses(first, auxiliary):
+    runner = e2e.MalachiteE2EMixin()
+    runner.args = SimpleNamespace(suite="core", port_offset=first - 37000)
+    nodes = tuple(
+        Node(i, p, p + 1, p + 2, str(i)) for i, p in enumerate(range(first, first + 15, 3))
+    )
+    runner.native = SimpleNamespace(network=Localnet(Path("."), "test", nodes))
+    assert 37000 + runner.auxiliary_port_offset() == auxiliary
+    assert set(runner.extra_ports()) == set(range(first + 15, first + 18)) | set(
+        range(auxiliary, auxiliary + 15)
+    )
+    runner.args.suite = "load"
+    assert not runner.extra_ports()
+
+
+def test_health_reports_an_exited_validator_without_waiting_for_rpc(tmp_path):
+    runner = e2e.MalachiteE2EMixin()
+    runner.args = SimpleNamespace(rpc_timeout_seconds=0.1)
+    node = Node(3, 38009, 38010, 38011, "peer")
+    runner.nodes = [node]
+    runner.native = e2e.NativeRuntime(Localnet(tmp_path, "test", (node,)), None, None, tmp_path)
+    runner.native.nodes[node] = SimpleNamespace(poll=lambda: 1)
+    with pytest.raises(RuntimeError, match="node-3 consensus exited with status 1"):
+        asyncio.run(runner.health_phase(None))
+
+
+def test_rejects_an_observer_triplet_that_overflows_tcp_ports(tmp_path):
+    node = Node(4, 65531, 65532, 65533, "peer")
+    with pytest.raises(ValueError, match="replica"):
+        Localnet(tmp_path, "test", (node,)).observer_ports()

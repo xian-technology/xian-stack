@@ -32,7 +32,7 @@ from malachite_localnet import (
     Localnet,
     find_binary,
     release_binary,
-    require_available_ports,
+    reserve_ports,
 )
 from xian.node_setup import write_json
 from xian_py.wallet import Wallet
@@ -114,7 +114,6 @@ class MalachiteE2EMixin:
             timeout=240,
         )
         network = Localnet.load(home)
-        require_available_ports(network)
         password_file = self.socket_home / "database-password"
         with open(
             password_file,
@@ -126,15 +125,18 @@ class MalachiteE2EMixin:
         self.database = NativePostgres(
             password_file, os.environ.get("XIAN_POSTGRES_IMAGE", "postgres:18.7")
         )
-        await self.database.start()
+        self.native = NativeRuntime(network, app_bin, node_bin, self.socket_home)
+        # Both PostgreSQL and peer proxies ask the OS for ephemeral ports.
+        # Hold the planned listeners until all those assignments are final.
+        with reserve_ports(network, extra_ports=self.extra_ports()):
+            await self.database.start()
+            await self.native.links.start(network)
         configure_apps(
             network,
             database=self.database,
             bds_index=self.args.bds_node_index,
             log_level=self.args.log_level,
         )
-        self.native = NativeRuntime(network, app_bin, node_bin, self.socket_home)
-        await self.native.links.start(network)
         await self.native.start_nodes(network.nodes)
         self.use_native_network(network)
         return {"engine": "malachite", "chain_id": network.chain_id, "validators": len(self.nodes)}
@@ -193,7 +195,13 @@ class MalachiteE2EMixin:
     async def await_validator_heights(self, session, target):
         return await asyncio.gather(
             *(
-                wait_height(session, node, target, timeout=self.args.rpc_timeout_seconds)
+                wait_height(
+                    session,
+                    node,
+                    target,
+                    timeout=self.args.rpc_timeout_seconds,
+                    check_running=self.native.check_children,
+                )
                 for node in self.nodes
             )
         )
@@ -238,12 +246,21 @@ class MalachiteE2EMixin:
         await self._resume_validators(session, previous + int(require_additional_block))
         return [{"result": await rpc(session, node, "status")} for node in self.nodes]
 
-    def auxiliary_port_offset(self):
-        # Reserve one adjacent port triplet for the main chain's observer.
+    def auxiliary_shift(self):
+        # The observer takes the three ports immediately after the main validators.
         block = VALIDATORS * 3
         main_end = self.native.network.nodes[-1].mempool_port
-        delta = block + 3 if main_end + block + 3 <= 65535 else -block
-        return self.args.port_offset + delta
+        return block + 3 if main_end + block + 3 <= 65535 else -block
+
+    def auxiliary_port_offset(self):
+        return self.args.port_offset + self.auxiliary_shift()
+
+    def extra_ports(self):
+        if self.args.suite not in {"core", "full"}:
+            return ()
+        network = self.native.network
+        start = network.nodes[0].rpc_port + self.auxiliary_shift()
+        return (*network.observer_ports(), *range(start, start + VALIDATORS * 3))
 
     async def matrict_phase(self, session):
         from localnet_malachite_matrict import qualify
