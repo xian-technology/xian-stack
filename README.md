@@ -56,14 +56,14 @@ context from that pinned revision.
 
 `make validator-build` builds the unsigned `xian-validator:local` image
 directly from the current ABCI and contracting checkouts. It runs the
-Rust application and consensus node together. `make validator-e2e` builds
+Rust application and consensus node together. `make validator-operator` tests
+the CLI, deployment checks and image with fresh homes. `make validator-e2e` builds
 the image and runs two fresh five-validator networks in sequence, standard
 then MatRiCT. Wallets and Python test tools run on the host.
 
 See [packaging and recovery](docs/VALIDATOR_IMAGE.md) for image transfer,
 home layout, startup and checkpoint recovery. Use separate fresh homes
-for this rehearsal. The signed release and deployment workflows still use
-the integrated image.
+for this rehearsal. The integrated image remains the signed default.
 
 ### Rehearse peer isolation and key rotation
 

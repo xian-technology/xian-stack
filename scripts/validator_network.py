@@ -47,6 +47,10 @@ def _bundle(network: Localnet, index: int, config: dict) -> bytes:
         files[VALIDATOR_KEY] = (source / VALIDATOR_KEY).read_bytes()
     files[GENESIS] = (network.home / GENESIS).read_bytes()
     files["node.json"] = json.dumps(config).encode()
+    return pack(files)
+
+
+def pack(files: dict[str, bytes]) -> bytes:
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w") as archive:
         for name, content in files.items():

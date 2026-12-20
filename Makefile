@@ -77,6 +77,7 @@ help:
 		'  localnet-e2e        Run the disposable five-validator suite' \
 		'  abci-build          Build the local, unsigned Malachite node image' \
 		'  validator-build     Package Rust consensus and application without Python' \
+		'  validator-operator  Verify CLI, deployment and image handoff on both profiles' \
 		'  validator-e2e       Build and rehearse both packaged validator profiles' \
 		'  validate            Validate the release recipe and repository wiring' \
 		'  smoke               Exercise native transaction relay and restart' \
@@ -127,7 +128,7 @@ MALACHITE_BACKEND = python3 ./scripts/backend.py
 MALACHITE_REPO_ARGS = --abci-dir "$(XIAN_ABCI_DIR)" --configs-dir "$(XIAN_CONFIGS_DIR)"
 MALACHITE_NODE_BIN = $(abspath $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),$(XIAN_ABCI_DIR)/malachite-node/target))/release/xian-malachite
 
-.PHONY: abci-build validator-build validator-e2e node-init node-start node-status node-stop \
+.PHONY: abci-build validator-build validator-operator validator-e2e node-init node-start node-status node-stop \
         localnet-init localnet-build localnet-up localnet-down localnet-status localnet-logs
 
 localnet-build:
@@ -175,6 +176,11 @@ validator-build:
 		--xian-abci="$(XIAN_ABCI_DIR)" --xian-contracting="$(XIAN_CONTRACTING_DIR)" \
 		--dockerfile docker/xian-validator.Dockerfile \
 		$(if $(filter 1,$(VALIDATOR_STRICT)),--strict) $(if $(VALIDATOR_MANIFEST),--manifest "$(VALIDATOR_MANIFEST)")
+
+validator-operator: validator-build localnet-build
+	uv sync --locked --project "$(XIAN_CLI_DIR)" --python "$(XIAN_STACK_PYTHON)"
+	uv run --locked python ./scripts/validator_operator.py --image "$(VALIDATOR_IMAGE)" \
+		--cli "$(XIAN_CLI_DIR)/.venv/bin/xian" --node-bin "$(MALACHITE_NODE_BIN)"
 
 validator-e2e: validator-build matrict-localnet-inputs
 	uv run --locked python ./scripts/validator_rehearsal.py \
