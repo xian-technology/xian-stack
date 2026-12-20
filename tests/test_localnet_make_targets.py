@@ -26,3 +26,13 @@ def test_localnet_defaults_use_the_native_backend():
     assert "malachite-localnet-start" in dry_run("localnet-up")
     assert "malachite-localnet-stop" in dry_run("localnet-down")
     assert "malachite-localnet-status" in dry_run("localnet-status")
+
+
+def test_validator_image_uses_sibling_sources_and_a_separate_tag():
+    build = dry_run("validator-build")
+    assert "xian-abci=" in build and "xian-contracting=" in build
+    assert "docker/xian-validator.Dockerfile" in build
+    assert "xian-validator:local" in build and "xian-node-malachite" not in build
+    assert "integrated-malachite" in dry_run("abci-build")
+    gate = dry_run("validator-e2e")
+    assert "validator_rehearsal.py" in gate and "prepare-matrict-localnet" in gate

@@ -5,6 +5,8 @@
 command-line arguments or a structured `--request-json -` request from `xian-cli`.
 
 - `malachite_localnet_init.py` creates a fresh genesis and private node homes.
+- `validator_rehearsal.py` and `validator_network.py` qualify the Python-free
+  image on disposable Docker networks. See [validator packaging](../docs/VALIDATOR_IMAGE.md).
 - `malachite_localnet.py` and `malachite_localnet_supervisor.py` manage local
   processes. `native_intentkit.py` manages the optional sidecar.
 - `localnet-e2e.py` runs the five-validator suites. Export only sanitized

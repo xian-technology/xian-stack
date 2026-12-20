@@ -5,6 +5,8 @@
 
 ## Contents
 - node image definitions
+- `xian-validator.Dockerfile` and `malachite/run-validator.sh` package the
+  [Python-free validator](../docs/VALIDATOR_IMAGE.md) for local qualification.
 - PostGraphile image support
 
 ## Notes

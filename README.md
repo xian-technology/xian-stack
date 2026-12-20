@@ -52,6 +52,19 @@ including `malachite-node/transport`, `malachite-node/patches` and the matching
 Cargo lock digest. Both local dependency directories ship in the build
 context from that pinned revision.
 
+### Run the Python-free validator image
+
+`make validator-build` builds the unsigned `xian-validator:local` image
+directly from the current ABCI and contracting checkouts. It runs the
+Rust application and consensus node together. `make validator-e2e` builds
+the image and runs two fresh five-validator networks in sequence, standard
+then MatRiCT. Wallets and Python test tools run on the host.
+
+See [packaging and recovery](docs/VALIDATOR_IMAGE.md) for image transfer,
+home layout, startup and checkpoint recovery. Use separate fresh homes
+for this rehearsal. The signed release and deployment workflows still use
+the integrated image.
+
 ### Rehearse peer isolation and key rotation
 
 Use a locally built native image with the current transport and application.
