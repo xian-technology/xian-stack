@@ -48,6 +48,11 @@ async def nonce_phase(runner, session):
             chi=CURRENCY_TRANSFER_CHI,
         )
 
+    async def reject_jump(nonce):
+        result = await broadcast(session, ingress, transfer(nonce, 1), accepted=False)
+        require("nonce" in result.get("log", "").lower(), f"Unexpected rejection: {result}")
+        return result
+
     higher = transfer(7, 1)
     lower = transfer(0, 70)
     duplicate_nonce = transfer(7, 71)
@@ -57,6 +62,7 @@ async def nonce_phase(runner, session):
         # pending transactions can be admitted without advancing chain state.
         await asyncio.sleep(3)
         checks["gap_admitted"] = await broadcast(session, ingress, higher)
+        checks["excessive_first_nonce_rejected"] = await reject_jump(1024)
         checks["lower_after_higher_admitted"] = await broadcast(session, ingress, lower)
         checks["same_pending_nonce_admitted"] = await broadcast(session, ingress, duplicate_nonce)
         require(
@@ -80,13 +86,15 @@ async def nonce_phase(runner, session):
         "con_missing_nonce_probe" in json.dumps(execution(checks["failed_execution_receipt"])),
         "Higher nonce did not reach contract execution",
     )
-    after = transfer(2**53 - 1, 1)
+    checks["excessive_jump_rejected"] = await reject_jump(1037)
+    checks["wire_maximum_rejected"] = await reject_jump(2**53 - 1)
+    after = transfer(1036, 1)
     await broadcast(session, ingress, after)
     await receipt(session, ingress, after)
     consensus = await agreement(session, runner.nodes)
     for node in runner.nodes:
         require(
-            await query(session, node, next_nonce_path) == 2**53, "Committed nonce did not converge"
+            await query(session, node, next_nonce_path) == 1037, "Committed nonce did not converge"
         )
         balance = await query(session, node, f"/get/currency.balances:{recipient.public_key}")
         require(balance == 2, "Superseded transactions changed the recipient balance")
