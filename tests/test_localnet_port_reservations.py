@@ -108,3 +108,29 @@ def test_rejects_an_observer_triplet_that_overflows_tcp_ports(tmp_path):
     node = Node(4, 65531, 65532, 65533, "peer")
     with pytest.raises(ValueError, match="replica"):
         Localnet(tmp_path, "test", (node,)).observer_ports()
+
+
+@pytest.mark.parametrize("override", [None, "0", "1000", "-12000"])
+def test_make_and_direct_e2e_share_restart_safe_defaults(override, monkeypatch):
+    import shlex
+    import subprocess
+
+    from malachite_localnet_init import rpc_ports
+    from test_localnet_block_ordering_phase import localnet_e2e
+
+    monkeypatch.delenv("LOCALNET_E2E_PORT_OFFSET", raising=False)
+    args = ["make", "-n", "localnet-e2e"]
+    if override is not None:
+        args.append(f"LOCALNET_E2E_PORT_OFFSET={override}")
+    recipe = subprocess.check_output(args, cwd=Path(__file__).parents[1], text=True)
+    argv = shlex.split(recipe.split("./scripts/localnet-e2e.py", 1)[1].replace("\\\n", " "))
+    parser = localnet_e2e.build_parser()
+    offset = parser.parse_args(argv).port_offset
+    if override is not None:
+        assert offset == int(override)
+        return
+    assert offset == parser.parse_args([]).port_offset
+    first = rpc_ports(5, offset).start
+    # Outbound connections can claim a stopped validator's port and keep it
+    # in TIME_WAIT. All 33 listeners must sit below Linux's dynamic range.
+    assert 1024 <= first and first + 32 < 32768

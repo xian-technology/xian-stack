@@ -109,7 +109,9 @@ Full runs each of the 12 core phases once in the same relative order, with
 additional checks between them. Register new core phases in
 `scripts/localnet_e2e_phases.py` and select them from the full registry.
 
-Set `LOCALNET_E2E_PORT_OFFSET` for concurrent isolated runs. Use an existing
+E2E defaults to ports 27000–27032 (offset `-10000` from 37000). For
+concurrent runs, set `LOCALNET_E2E_PORT_OFFSET` to give each network its
+own range outside the host's dynamic TCP ports. Use an existing
 locally built executable with `LOCALNET_E2E_NODE_BIN=/absolute/path/to/xian-malachite`
 and `LOCALNET_E2E_BUILD=0`. Both Cargo and the harness honor `CARGO_TARGET_DIR`
 relative to this checkout. Only the sanitized public proof is suitable for CI

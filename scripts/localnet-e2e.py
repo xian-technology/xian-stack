@@ -6592,7 +6592,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--nodes", type=int, default=DEFAULT_LOCALNET_NODES)
     parser.add_argument("--genesis-network", default=DEFAULT_GENESIS_NETWORK)
     parser.add_argument("--bds-node-index", type=int, default=0)
-    parser.add_argument("--port-offset", type=int, default=1000)
+    # Keep 27000–27032 below Linux's dynamic ports even when a validator
+    # stops and outbound connections can take its temporarily free listener.
+    parser.add_argument("--port-offset", type=int, default=-10_000)
     parser.add_argument("--seed", default="xian-localnet-testnet-e2e-v1")
     parser.add_argument("--log-level", default="INFO")
     parser.add_argument(
