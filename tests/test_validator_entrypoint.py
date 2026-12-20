@@ -119,8 +119,10 @@ def test_snapshot_checks_home_before_running_node(home, monkeypatch, operation, 
 
 @pytest.fixture
 def services(home):
-    if subprocess.run(["bash", "-c", "(( BASH_VERSINFO[0] >= 5 ))"]).returncode:
-        pytest.skip("Container service lifecycle tests require Bash 5")
+    if subprocess.run(
+        ["bash", "-c", "(( BASH_VERSINFO[0]*100 + BASH_VERSINFO[1] >= 501 ))"]
+    ).returncode:
+        pytest.skip("Container service lifecycle tests require Bash 5.1 or later for wait -p")
     executable(
         home / "xian-replay",
         """
@@ -149,7 +151,7 @@ def services(home):
     executable(
         home / "xian-malachite",
         """
-        import json, os, signal, socket, sys
+        import json, os, signal, socket, sys, time
         from pathlib import Path
         _, flag, config, *args = sys.argv
         assert flag == "--config"
@@ -167,6 +169,12 @@ def services(home):
             sys.exit(int(os.getenv("ADMIN_STATUS", "0")))
         if os.getenv("STOP_NODE"):
             sys.exit(0)
+        if os.getenv("DISCONNECT"):
+            sock.close()
+            if os.environ["DISCONNECT"] == "error":
+                time.sleep(0.2)
+                print("signing history rejected", file=sys.stderr)
+                sys.exit(23)
         signal.pause()
     """,
     )
@@ -208,6 +216,16 @@ def test_failed_service_stops_both(services, failure, code, monkeypatch):
         assert not (services / "app/pid").exists()
     if failure in ("FAIL_CONFIG", "FAIL_OPEN"):
         assert not (services / "pid").exists()
+    check_stopped(services)
+
+
+@pytest.mark.parametrize(("outcome", "code"), [("error", 23), ("stalled", 1)])
+def test_disconnect_preserves_consensus_failure(services, monkeypatch, outcome, code):
+    monkeypatch.setenv("DISCONNECT", outcome)
+    result = run()
+    assert result.returncode == code, result.stderr
+    if outcome == "error":
+        assert "signing history rejected" in result.stderr
     check_stopped(services)
 
 

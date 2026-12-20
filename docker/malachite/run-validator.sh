@@ -90,6 +90,17 @@ if (( $# )); then
 fi
 
 status=0
-wait -n || status=$?
+wait -n -p exited || status=$?
+if (( status == 0 )) && [[ "$exited" == "$app_pid" ]]; then
+    # Consensus can close its socket before reporting a startup failure.
+    # Give it up to one second to finish before the EXIT trap stops it.
+    for ((attempt = 0; attempt < 10; attempt++)); do
+        kill -0 "$node_pid" 2>/dev/null || break
+        sleep 0.1
+    done
+    if ! kill -0 "$node_pid" 2>/dev/null; then
+        wait "$node_pid" || status=$?
+    fi
+fi
 echo "Unexpected validator process exit (status $status)" >&2
 exit "$((status == 0 ? 1 : status))"
