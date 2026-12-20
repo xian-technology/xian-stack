@@ -121,18 +121,7 @@ print(json.dumps({'total':str(sum(values,Decimal(0))), 'balance_count':len(value
  'height':get_committed_latest_block(d)['height']}))
 """
     node = runner.nodes[0]
-    if runner.network.get("engine") == "malachite":
-        args = [*runner.workload_interpreter(), "-", runner.app_home / node.moniker / "app/xian"]
-    else:
-        args = [
-            "docker",
-            "exec",
-            "-i",
-            node.abci_container,
-            "python",
-            "-",
-            "/root/.cometbft/xian",
-        ]
+    args = [*runner.workload_interpreter(), "-", runner.app_home / node.moniker / "app/xian"]
     return json.loads(await command(*args, json.dumps(actors), input=script))
 
 

@@ -24,8 +24,6 @@ from localnet_chain_checks import (
     rpc,
     wait_height,
 )
-from localnet_e2e_phases import phase_names
-from localnet_e2e_support import E2EError
 from localnet_malachite_runtime import NativePostgres, NativeRuntime, configure_apps
 from malachite_localnet import (
     FOUNDER_KEY,
@@ -40,57 +38,12 @@ from xian.node_setup import write_json
 from xian_py.wallet import Wallet
 
 VALIDATORS = 5
-NATIVE_PHASES = {
-    "00-bootstrap",
-    "01-health",
-    "02-ed25519-genesis",
-    "02-block-cadence",
-    "09-bds-chain-continuity",
-    "09-bds-catchup",
-    "10-retrieval-surfaces",
-    "14-logging",
-    "15-native-xian-matrict",
-    "17-chaos-convergence",
-    "19-crash-recovery",
-    "20-quorum-recovery",
-    "21-observer-catchup",
-    "21-fresh-node-sync",
-    "23-committed-nonce",
-    "25-block-limits",
-    "26-replay-determinism",
-}
-COMETBFT_SCENARIOS = {
-    "02-block-cadence": "stale/positive unbond and CometBFT-specific block policies",
-    "09-bds-catchup": "secondary PostgreSQL rebuild and CometBFT history reindex",
-    "21-fresh-node-sync": "CometBFT signed full-store archive and evidence-retention rehearsals",
-    "26-replay-determinism": "CometBFT block corpus replay on ARM64 and x86-64",
-}
-
-
-def native_phase_inventory(suite, *, intentkit_enabled):
-    coverage = {
-        name: {"kind": "native" if name in NATIVE_PHASES else "shared"}
-        for name in phase_names(suite)
-    }
-    for name in coverage.keys() & COMETBFT_SCENARIOS.keys():
-        coverage[name]["cometbft_scenario"] = COMETBFT_SCENARIOS[name]
-    if "03-intentkit-x402" in coverage and not intentkit_enabled:
-        coverage["03-intentkit-x402"] = {
-            "kind": "optional",
-            "reason": "the external IntentKit scenario requires --intentkit-x402",
-        }
-    return coverage
 
 
 class MalachiteE2EMixin:
     """Use isolated native runtimes while retaining shared application assertions."""
 
     async def run(self):
-        require(
-            self.args.bootstrap, "Malachite E2E owns a disposable network and requires bootstrap"
-        )
-        require(self.args.resume_dir is None, "Malachite E2E does not accept --resume-dir")
-        require(self.args.start_phase == "00-bootstrap", "Malachite E2E starts from fresh genesis")
         require(self.args.nodes == VALIDATORS, "Malachite E2E requires exactly five validators")
         require(
             0 <= self.args.bds_node_index < VALIDATORS, "BDS node index is outside the topology"
@@ -99,12 +52,8 @@ class MalachiteE2EMixin:
             self.args.genesis_network == "local",
             "Malachite E2E starts with the local genesis bundle",
         )
-        self.phase_inventory = native_phase_inventory(
-            self.args.suite, intentkit_enabled=self.args.intentkit_x402
-        )
         self.native = None
         self.database = None
-        self.network_path = self.output_dir / "network.json"
         try:
             with tempfile.TemporaryDirectory(prefix="xian-mal-e2e-", dir="/tmp") as directory:
                 self.socket_home = Path(directory)
@@ -125,24 +74,6 @@ class MalachiteE2EMixin:
         finally:
             if self.database is not None:
                 await self.database.close()
-
-    async def finalize_summary(self):
-        return {
-            **await super().finalize_summary(),
-            "engine": "malachite",
-            "phase_inventory": self.phase_inventory,
-        }
-
-    async def run_phase(self, name, fn):
-        async def run_required():
-            details = await fn()
-            if details.get("skipped") and self.phase_inventory[name]["kind"] != "optional":
-                raise E2EError(
-                    f"required Malachite phase {name} did not run: {details.get('reason')}"
-                )
-            return details
-
-        return await super().run_phase(name, run_required)
 
     def workload_interpreter(self):
         return [sys.executable]
@@ -222,9 +153,6 @@ class MalachiteE2EMixin:
                     "node_id": node.peer_id,
                     "host_rpc_port": node.rpc_port,
                     "host_p2p_port": node.p2p_port,
-                    "host_metrics_port": 0,
-                    "abci_container": "",
-                    "cometbft_container": "",
                     "account_public_key": signer.public_key,
                     "account_private_key": signer.private_key,
                     "bds_enabled": self.args.bds_node_index == node.index,
@@ -447,7 +375,7 @@ class MalachiteE2EMixin:
         max_block = min(raw_max, 8 * 1024 * 1024) if raw_max > 0 else 8 * 1024 * 1024
         return await limits_workload(self, session, max_block=max_block, max_tx=4 * 1024 * 1024)
 
-    async def replay_corpus_phase(self, session):
+    async def replay_checkpoint_phase(self, session):
         from localnet_malachite_recovery import check_certified_snapshot, replay_checkpoint
 
         replay = await replay_checkpoint(self, session)

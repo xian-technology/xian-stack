@@ -52,7 +52,7 @@ PHASE_SPECS: tuple[PhaseSpec, ...] = (
     PhaseSpec("23-committed-nonce", "committed_nonce_phase"),
     PhaseSpec("24-accounting-invariants", "accounting_invariants_phase"),
     PhaseSpec("25-block-limits", "block_limits_phase"),
-    PhaseSpec("26-replay-determinism", "replay_corpus_phase"),
+    PhaseSpec("26-replay-determinism", "replay_checkpoint_phase"),
 )
 
 
@@ -109,10 +109,6 @@ def suite_phases(suite: str = "full") -> tuple[PhaseSpec, ...]:
         raise ValueError(f"unknown E2E suite: {suite}") from None
 
 
-def all_phase_names() -> list[str]:
-    return sorted({phase.name for phases in SUITES.values() for phase in phases})
-
-
 def phase_names(suite: str = "full") -> list[str]:
     return [phase.name for phase in suite_phases(suite)]
 
@@ -125,18 +121,7 @@ def validate_suite(suite: str, *, intentkit_enabled: bool) -> None:
 
 
 def required_phase(name: str, *, suite: str) -> bool:
-    return suite != "full" or name == "15-native-xian-matrict"
-
-
-def validate_resumed_phases(results: list[Any], *, suite: str, start_phase: str) -> None:
-    names = phase_names(suite)
-    prior_results = {result.name: result for result in results}
-    for name in names[: names.index(start_phase)]:
-        if not required_phase(name, suite=suite):
-            continue
-        result = prior_results.get(name)
-        if result is None or not result.ok or result.details.get("skipped"):
-            raise E2EError(f"resume requires successful, non-skipped required phase {name}")
+    return suite != "full" or name != "03-intentkit-x402"
 
 
 def bind_phase(runner: Any, phase: PhaseSpec, session: Any) -> PhaseCallable:

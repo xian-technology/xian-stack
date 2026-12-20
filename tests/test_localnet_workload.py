@@ -32,9 +32,6 @@ def _network() -> dict:
                 "moniker": f"node-{index}",
                 "host_rpc_port": 27657 + index * 100,
                 "host_p2p_port": 27656 + index * 100,
-                "host_metrics_port": 27660 + index * 100,
-                "abci_container": f"xian-node-{index}",
-                "cometbft_container": f"xian-node-{index}",
                 "bds_enabled": index == 0,
             }
         )

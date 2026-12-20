@@ -15,14 +15,7 @@ from localnet_chain_checks import command, require
 from localnet_e2e_support import E2EError
 from malachite_localnet import LOOPBACK, Localnet, Node
 from malachite_localnet_supervisor import Supervisor, stop_processes
-from xian.node_setup import (
-    AppLoggingOptions,
-    BdsOptions,
-    MetricsOptions,
-    NodeConfigOptions,
-    render_node_configs,
-    write_toml,
-)
+from xian.node_setup import write_toml
 
 
 async def copy_stream(source, target):
@@ -253,24 +246,20 @@ def configure_apps(
     network: Localnet, *, database: NativePostgres, bds_index: int, log_level: str
 ) -> None:
     for node in network.nodes:
-        bds = BdsOptions(
-            host=LOOPBACK,
-            port=database.port,
-            database="xian",
-            user="xian",
-            password_file=str(database.password_file),
-            rpc_url=node.rpc_url,
-        )
-        options = NodeConfigOptions(
-            moniker=node.name,
-            bds_enabled=node.index == bds_index,
-            enable_pruning=False,
-            app_logging=AppLoggingOptions(level=log_level),
-            metrics=MetricsOptions(enabled=False),
-            bds=bds,
-        )
-        write_toml(
-            network.node_home(node) / "app/config/xian.toml",
-            render_node_configs(options=options)["xian"],
-            private=True,
-        )
+        config = {
+            "bds_enabled": node.index == bds_index,
+            "metrics_enabled": False,
+            "app_log_level": log_level,
+            "app_log_json": False,
+            "transaction_trace_logging": False,
+        }
+        if config["bds_enabled"]:
+            config["bds"] = {
+                "host": LOOPBACK,
+                "port": database.port,
+                "database": "xian",
+                "user": "xian",
+                "password_file": str(database.password_file),
+                "rpc_url": node.rpc_url,
+            }
+        write_toml(network.node_home(node) / "app/config/xian.toml", config, private=True)

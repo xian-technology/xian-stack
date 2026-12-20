@@ -2,30 +2,17 @@
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import base64
 import hashlib
 import json
 import os
 import secrets
-import shutil
-import subprocess
-import tempfile
 from dataclasses import dataclass
-from pathlib import Path
 
-import aiohttp
-from account_benchmark import LocalnetRPC, commit_vote_size
-from account_benchmark_network import fixture_genesis, genesis_network, stop_process
 from localnet_e2e_support import E2EError, decode_state_response
-from release_manifest import cometbft_build_id, load_manifest
-from xian_py.account_master import MasterAccountTransitionDraft
-from xian_py.hybrid import HybridWallet
 from xian_py.transaction import create_tx, prepare_transaction
 
-ROOT = Path(__file__).resolve().parents[1]
-WORKSPACE = ROOT.parent
 POOL = "con_native_shielded_pool"
 NODES = 5
 ATOMS = 100_000_000
@@ -93,14 +80,6 @@ class Owner:
         return tx
 
 
-async def comet_checkpoint_at(rpc, height, node):
-    # Header H+1 carries the state root and last commit for execution through H.
-    block = (await rpc.request("block", {"height": str(height + 1)}, node))["block"]
-    commit = block["last_commit"]
-    commit_vote_size(commit["signatures"], SUITE, rpc.node_count)
-    return block["header"]["app_hash"], commit["block_id"]["hash"]
-
-
 def receipt_matches(receipt, result):
     execution = result["tx_result"]
     data = json.loads(base64.b64decode(execution["data"]))
@@ -116,7 +95,7 @@ def receipt_matches(receipt, result):
 
 
 class Ledger:
-    def __init__(self, rpc, sponsor, chain_id, *, checkpoint_at=comet_checkpoint_at):
+    def __init__(self, rpc, sponsor, chain_id, *, checkpoint_at):
         self.rpc = rpc
         self.sponsor = sponsor
         self.chain_id = chain_id
@@ -395,41 +374,6 @@ async def verify_final_state(ledger, height, pool_id, destination, start_balance
     }, history
 
 
-async def disabled(ledger, owner):
-    await owner.act("create")
-    height = await ledger.rpc.height(0)
-    block = await ledger.rpc.request("block", {"height": str(height)})
-    history = {
-        "height": height,
-        "block_hash": block["block_id"]["hash"].lower(),
-        "notes": [],
-        "spent": [],
-    }
-    tx = await owner.prepare("deposit", ATOMS, history=history)
-    await ledger.send(tx, ok=False)
-    height = await ledger.send(
-        dict(contract="con_shielded_note_token", function="deposit", kwargs=tx["kwargs"]), ok=False
-    )
-    checkpoint = await ledger.checkpoint(height)
-    for node in range(NODES):
-        require(
-            not await ledger.state("__runtime_features.matrict", node),
-            "default profile enabled MatRiCT",
-        )
-        for contract in (POOL, "con_shielded_note_token"):
-            for key in ("__source__", "__xian_ir_v1__"):
-                require(
-                    await ledger.state(f"{contract}.{key}", node) is None,
-                    f"default genesis deployed {contract}",
-                )
-        require(
-            await ledger.state(POOL + ".note_count", node) is None
-            and await ledger.atoms(POOL, node) == 0,
-            "disabled pool mutated state",
-        )
-    return checkpoint | {"receipts": ledger.receipts}
-
-
 def verify_genesis_pool_commitment(genesis, pool_id):
     from xian.state_root import StateRootCache
 
@@ -442,141 +386,3 @@ def verify_genesis_pool_commitment(genesis, pool_id):
     other_root = StateRootCache(state.items()).root_hash.hex()
     require(other_root != root, "pool identity is missing from the app hash")
     return {"app_hash": root, "different_pool_app_hash": other_root}
-
-
-async def restore_funded_snapshot(ledger, directory, pool_id, genesis):
-    from contracting.storage.driver import Driver
-    from xian.services.state_snapshot import StateSnapshotManager
-    from xian.state_root import compute_driver_state_root
-
-    # Stop only the fifth validator, keeping four live peers to authenticate its checkpoint.
-    rpc = ledger.rpc
-    app, comet = rpc.processes[-2:]
-    stop_process(comet)
-    stop_process(app)
-    peers = LocalnetRPC(rpc.client, rpc.base_port, rpc.processes[:-2], node_count=NODES - 1)
-    source = StateSnapshotManager(storage_home=directory / "node-4/xian", chain_id=ledger.chain_id)
-    archive = source.export_snapshot()
-    height = archive["height"]
-    await peers.all_reach(height + 1)
-    headers = await asyncio.gather(
-        *(peers.request("block", {"height": str(height + 1)}, i) for i in range(NODES - 1))
-    )
-    roots = {h["block"]["header"]["app_hash"].lower() for h in headers}
-    require(len(roots) == 1, "live peers disagree on snapshot checkpoint")
-    for block in headers:
-        commit_vote_size(block["block"]["last_commit"]["signatures"], SUITE, NODES)
-    root = roots.pop()
-    require(archive["app_hash"].lower() == root, "exported store differs from live checkpoint")
-    restored = directory / "restored-xian"
-    target = StateSnapshotManager(
-        storage_home=restored, chain_id=ledger.chain_id, reference_genesis=genesis
-    )
-    target.import_snapshot_archive(
-        Path(archive["output_path"]), expected_height=height, expected_app_hash_hex=root
-    )
-    with Driver(storage_home=restored, vm_profile="xian_vm_v2") as driver:
-        require(
-            compute_driver_state_root(driver).hex() == root
-            and driver.get("__matrict_pool_id") == pool_id
-            and driver.get(POOL + ".note_count") == 107
-            and driver.get(POOL + ".serial_count") == 6
-            and driver.get(POOL + ".escrow_atoms") == 52 * ATOMS,
-            "restored private ledger differs from the authenticated funded store",
-        )
-    return {"height": height, "app_hash": root, "confirming_peers": len(headers)}
-
-
-async def run_matrict_networks(output_dir, port_offset=0):
-    """Run off and on genesis through the same verified Comet release and paid node."""
-    node = shutil.which("node")
-    wallet = WORKSPACE / "xian-js/packages/client/bin/xian-matrict-wallet.mjs"
-    require(node and wallet.is_file(), f"the native XIAN wallet requires Node.js and {wallet}")
-    wasm = Path(
-        os.environ.get("XIAN_MATRICT_WASM", wallet.parent.parent / "assets/xian_matrict_n50.wasm")
-    )
-    require(wasm.is_file(), f"build the wallet WASM at {wasm}")
-    directory = Path(os.environ.get("XIAN_COMET_TOOLS_DIR", ROOT / ".artifacts/comet-bin"))
-    binary = directory / "cometbft"
-    require(
-        binary.is_file() and (directory / "xian-validator-key").is_file(),
-        "build the host tools using python scripts/build_comet_tools.py",
-    )
-    build = load_manifest(ROOT / "release-manifest.cometbft.json")["build"]
-    version = subprocess.check_output([binary, "version"], text=True).strip()
-    require(
-        version.partition("+")[2] == cometbft_build_id(build),
-        "local Comet version differs from the stack release",
-    )
-    base_port = 42180 + port_offset
-    require(1024 <= base_port <= 65525, "MatRiCT localnet port range out of bounds")
-    report = {"validators": NODES, "funded_pairs": 50}
-    # Keep key material and node homes separate from the exportable result tree.
-    previous_path = os.environ.get("PATH", "")
-    os.environ["PATH"] = str(directory) + os.pathsep + previous_path
-    try:
-        for active in (False, True):
-            chain_id = "xian-matrict-local-" + secrets.token_hex(8)
-            draft = MasterAccountTransitionDraft.create(chain_id, policy_version=2)
-            sponsor = HybridWallet(draft.active)
-            pool_id = secrets.token_hex(32)
-            genesis, validators = fixture_genesis(
-                WORKSPACE,
-                SUITE,
-                [sponsor],
-                {sponsor.public_key: sponsor.public_record},
-                node_count=NODES,
-                wallet_funding=1_000_000,
-                chain_id=chain_id,
-                network_name="local-matrict" if active else "local",
-                pool_id=pool_id if active else None,
-            )
-            with tempfile.TemporaryDirectory(prefix="xian-matrict-") as tmp:
-                private = Path(tmp)
-                scope = dict(chain_id=chain_id, pool=POOL, pool_id=pool_id)
-                owners = [
-                    Owner([node, str(wallet)], scope, private, name)
-                    for name in ("sender", "recipient", "next")
-                ]
-                with genesis_network(
-                    binary, genesis, validators, base_port, private, simulation_enabled=True
-                ) as processes:
-                    async with aiohttp.ClientSession() as session:
-                        rpc = LocalnetRPC(session, base_port, processes, node_count=NODES)
-                        await rpc.all_reach(2)
-                        ledger = Ledger(rpc, sponsor, chain_id)
-                        if active:
-                            report["genesis_commitment"] = verify_genesis_pool_commitment(
-                                genesis, pool_id
-                            )
-                            destination = MasterAccountTransitionDraft.create(
-                                chain_id, policy_version=2
-                            ).active["sender"]
-                            funded = await enabled(
-                                ledger,
-                                owners,
-                                destination,
-                                wallet_rpc_url=f"http://127.0.0.1:{base_port + 1}",
-                            )
-                            report["final_state"] = funded.final
-                            report["receipts"] = ledger.receipts
-                            report["funded_snapshot"] = await restore_funded_snapshot(
-                                ledger, private, pool_id, genesis
-                            )
-                        else:
-                            report["default_off"] = await disabled(ledger, owners[0])
-    finally:
-        os.environ["PATH"] = previous_path
-    Path(output_dir).mkdir(parents=True, exist_ok=True)
-    (Path(output_dir) / "matrict-receipts.json").write_text(
-        json.dumps(report, sort_keys=True, indent=2) + "\n"
-    )
-    return report
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--port-offset", type=int, default=0)
-    args = parser.parse_args()
-    asyncio.run(run_matrict_networks(args.output_dir, args.port_offset))

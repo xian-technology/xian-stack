@@ -12,7 +12,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -47,11 +46,9 @@ from localnet_diagnostics import collect_failure_diagnostics
 from localnet_e2e_phases import (
     DEFAULT_SUITE,
     SUITES,
-    all_phase_names,
     bind_phase_sequence,
     phase_names,
     required_phase,
-    validate_resumed_phases,
     validate_suite,
 )
 from localnet_e2e_support import (
@@ -69,21 +66,17 @@ from localnet_e2e_support import (
 )
 from localnet_json_logging import execution_hash, trace_record
 from localnet_malachite_e2e import MalachiteE2EMixin
-from localnet_network import pin_localnet_addresses
-from localnet_node_report import collect_localnet_node_report
 from localnet_set_storage_checks import (
     BDS_SET_LABEL,
     check_typed_set_storage,
     deploy_bds_set_fixture,
     typed_set_storage_query,
 )
-from stack_credentials import write_bds_password_file
 from state_convergence_helpers import wait_for_uniform_state
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 STACK_DIR = SCRIPT_DIR.parent
 ROOT_DIR = STACK_DIR.parent
-NETWORK_PATH = STACK_DIR / ".localnet" / "network.json"
 WORKLOADS_DIR = STACK_DIR / "workloads"
 OUTPUT_ROOT = STACK_DIR / ".artifacts" / "localnet-e2e"
 CONTRACTS_DIR = ROOT_DIR / "xian-contracts" / "contracts"
@@ -114,20 +107,11 @@ SIMULATOR_BURST_REQUESTS = 128
 DEFAULT_SIMULATOR_BURST_CONCURRENCY = 32
 SIMULATOR_MAX_TRANSPORT_FAILURE_RATIO = 0.25
 WEBSOCKET_TIMEOUT_SECONDS = 20.0
-NODE_REPORT_SETTLE_TIMEOUT_SECONDS = 30.0
-NODE_REPORT_SETTLE_POLL_SECONDS = 1.0
 DEFAULT_E2E_TRANSFER_FANOUT_OPS = 160
 DEFAULT_E2E_CONTRACT_HEAVY_OPS = 96
 DEFAULT_E2E_THROUGHPUT_WALLET_COUNT = 16
 DEFAULT_E2E_THROUGHPUT_SUBMIT_WORKERS = 32
 DEFAULT_E2E_CONTRACT_HEAVY_ROUNDS = 32
-LOCALNET_POSTGRES_SERVICE = "localnet-postgres"
-LOCALNET_POSTGRES_CONTAINER = "xian-localnet-postgres"
-SECONDARY_BDS_POSTGRES_IMAGE = "postgres:18.7"
-SECONDARY_BDS_POSTGRES_USER = "xian"
-SECONDARY_BDS_POSTGRES_DATABASE = "xian"
-SECONDARY_BDS_PASSWORD_SECRET_PATH = "/run/secrets/xian_bds_password"
-SECONDARY_BDS_QUERY_TIMEOUT_SECONDS = 180.0
 X402_CONTRACT_SOURCE = (
     ROOT_DIR / "xian-py" / "examples" / "x402_exact" / "contracts" / "x402_settlement.s.py"
 )
@@ -141,7 +125,7 @@ sys.path.insert(0, str(XIAN_ABCI_SRC))
 import xian_py.transaction as tr  # noqa: E402
 from abci import __version__ as ABCI_VERSION  # noqa: E402
 from xian_py.config import RetryPolicy, SubmissionConfig, XianClientConfig  # noqa: E402
-from xian_py.exception import SimulationError, TxTimeoutError  # noqa: E402
+from xian_py.exception import TxTimeoutError  # noqa: E402
 from xian_py.models import TransactionSubmission  # noqa: E402
 from xian_py.wallet import Wallet  # noqa: E402
 from xian_py.x402 import (  # noqa: E402
@@ -163,9 +147,6 @@ class LocalnetNode:
     rpc_url: str
     rpc_port: int
     p2p_port: int
-    metrics_port: int
-    abci_container: str
-    cometbft_container: str
     account_public_key: str
     account_private_key: str
     bds_node: bool
@@ -200,12 +181,6 @@ def render_orchestration_factory_source() -> str:
     return rendered
 
 
-def load_network() -> dict[str, Any]:
-    if not NETWORK_PATH.exists():
-        raise E2EError(f"localnet metadata not found at {NETWORK_PATH}; bootstrap first")
-    return json.loads(NETWORK_PATH.read_text(encoding="utf-8"))
-
-
 def derive_wallet(seed: str, label: str) -> Wallet:
     digest = hashlib.sha256(f"{seed}:{label}".encode("utf-8")).hexdigest()
     return Wallet(private_key=digest)
@@ -225,58 +200,6 @@ def signed_admission_fixture(payload: dict[str, Any], wallet: Wallet) -> str:
 
 
 @functools.lru_cache(maxsize=1)
-def load_stack_env() -> dict[str, str]:
-    shell_script = f"""
-source ./scripts/stack-env.sh
-export_stack_env
-{sys.executable} - <<'PY'
-import json
-import os
-
-print(
-    json.dumps(
-        {{
-            key: value
-            for key, value in os.environ.items()
-            if key.startswith("XIAN_")
-        }}
-    )
-)
-PY
-""".strip()
-    result = subprocess.run(
-        ["bash", "-lc", shell_script],
-        cwd=STACK_DIR,
-        check=True,
-        capture_output=True,
-        text=True,
-        env=os.environ.copy(),
-    )
-    return json.loads(result.stdout)
-
-
-def make_localnet_env(args: argparse.Namespace) -> dict[str, str]:
-    env = os.environ.copy()
-    env.update(load_stack_env())
-    # Lifecycle, quorum and full-store restore checks wait for later idle heights.
-    mode = env.get("XIAN_LOCALNET_BLOCK_POLICY_MODE") or "periodic"
-    if mode != "periodic":
-        raise E2EError("The full E2E suite requires periodic block production.")
-    env["XIAN_LOCALNET_BLOCK_POLICY_MODE"] = mode
-    env["XIAN_LOCALNET_BLOCK_POLICY_INTERVAL"] = (
-        env.get("XIAN_LOCALNET_BLOCK_POLICY_INTERVAL") or "1s"
-    )
-    env["XIAN_LOCALNET_GENESIS_NETWORK"] = args.genesis_network
-    env["XIAN_LOCALNET_ENABLE_BDS"] = "1"
-    env["XIAN_LOCALNET_BDS_NODE_INDEX"] = str(args.bds_node_index)
-    env["XIAN_LOCALNET_PORT_OFFSET"] = str(args.port_offset)
-    env["XIAN_LOCALNET_APP_LOG_LEVEL"] = args.log_level
-    env["XIAN_LOCALNET_APP_LOG_JSON"] = "0"
-    env["XIAN_LOCALNET_TRANSACTION_TRACE_LOGGING"] = "0"
-    env["LOCALNET_NODES"] = str(args.nodes)
-    return env
-
-
 def run_cmd(
     cmd: list[str],
     *,
@@ -324,21 +247,6 @@ def format_subprocess_error(
     if stderr_tail:
         lines.extend(["", "stderr (tail):", stderr_tail])
     return "\n".join(lines)
-
-
-def run_make(target: str, *, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    return run_cmd(["make", f"cometbft-{target}"], env=env)
-
-
-def run_localnet_compose(
-    *compose_args: str,
-    env: dict[str, str],
-) -> subprocess.CompletedProcess[str]:
-    return run_cmd(
-        ["docker", "compose", "-f", "docker-compose-localnet.yml", *compose_args],
-        cwd=STACK_DIR,
-        env=env,
-    )
 
 
 async def fetch_abci_query(
@@ -541,40 +449,12 @@ def build_nodes(network: dict[str, Any]) -> list[LocalnetNode]:
                 rpc_url=f"http://127.0.0.1:{node['host_rpc_port']}",
                 rpc_port=int(node["host_rpc_port"]),
                 p2p_port=int(node["host_p2p_port"]),
-                metrics_port=int(node["host_metrics_port"]),
-                abci_container=node["abci_container"],
-                cometbft_container=node["cometbft_container"],
                 account_public_key=node["account_public_key"],
                 account_private_key=node["account_private_key"],
                 bds_node=bool(node.get("bds_enabled")),
             )
         )
     return nodes
-
-
-async def wait_for_localnet_ready(
-    session: aiohttp.ClientSession,
-    nodes: list[LocalnetNode],
-    *,
-    timeout_seconds: float,
-) -> list[dict[str, Any]]:
-    deadline = time.monotonic() + timeout_seconds
-    while time.monotonic() < deadline:
-        statuses = []
-        for node in nodes:
-            try:
-                payload = await fetch_json(session, f"{node.rpc_url}/status", timeout=2.0)
-                statuses.append(payload)
-            except Exception:  # noqa: BLE001
-                break
-        if len(statuses) == len(nodes):
-            heights = [
-                int(payload["result"]["sync_info"]["latest_block_height"]) for payload in statuses
-            ]
-            if all(height > 0 for height in heights):
-                return statuses
-        await asyncio.sleep(1.0)
-    raise E2EError("localnet nodes did not become ready in time")
 
 
 async def wait_for_height(
@@ -1173,9 +1053,7 @@ def parse_psql_json(stdout: str, *, label: str) -> Any:
         raise E2EError(f"BDS DB {label} query did not return JSON: {text[:200]}") from exc
 
 
-def query_localnet_bds_db_json(
-    sql: str, *, label: str, container: str = LOCALNET_POSTGRES_CONTAINER
-) -> Any:
+def query_localnet_bds_db_json(sql: str, *, label: str, container: str) -> Any:
     result = run_cmd(
         [
             "docker",
@@ -1201,7 +1079,7 @@ def load_bds_db_schema_snapshot(
     tx_hash: str,
     block_height: int,
     state_key: str,
-    container: str = LOCALNET_POSTGRES_CONTAINER,
+    container: str,
 ) -> dict[str, Any]:
     def query(sql, *, label):
         return query_localnet_bds_db_json(sql, label=label, container=container)
@@ -1319,7 +1197,7 @@ def exercise_bds_db_schema_surface(
     tx_hash: str,
     block_height: int,
     state_key: str,
-    container: str = LOCALNET_POSTGRES_CONTAINER,
+    container: str,
 ) -> dict[str, Any]:
     snapshot = load_bds_db_schema_snapshot(
         tx_hash=tx_hash,
@@ -1336,39 +1214,6 @@ def exercise_bds_db_schema_surface(
         "row_counts": snapshot["row_counts"],
         "sample_probes": snapshot["probes"],
     }
-
-
-async def wait_for_container_state(
-    container_name: str,
-    *,
-    expected_states: set[str],
-    timeout_seconds: float,
-) -> str:
-    deadline = time.monotonic() + timeout_seconds
-    last_state: str | None = None
-    while time.monotonic() < deadline:
-        result = run_cmd(
-            [
-                "docker",
-                "inspect",
-                "-f",
-                "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}",
-                container_name,
-            ],
-            cwd=STACK_DIR,
-        )
-        state_status, _, health_status = result.stdout.strip().partition("|")
-        candidates = [state_status.strip(), health_status.strip()]
-        last_state = next((state for state in candidates if state), None)
-        for candidate in candidates:
-            if candidate in expected_states:
-                return candidate
-        await asyncio.sleep(1.0)
-
-    raise E2EError(
-        f"container {container_name} did not reach state {sorted(expected_states)}; "
-        f"last={last_state!r}"
-    )
 
 
 async def query_state_from_all_nodes(
@@ -1458,13 +1303,6 @@ def optional_int(value: Any) -> int | None:
         return None
 
 
-def max_receipt_height(records: list[dict[str, Any]], *, fallback: int) -> int:
-    heights = [height for record in records if (height := optional_int(record.get("height")))]
-    if not heights:
-        return fallback
-    return max(fallback, max(heights))
-
-
 def normalize_receipt(submission, *, label: str) -> dict[str, Any]:
     receipt = finalized_receipt(submission)
     execution = receipt.execution if receipt is not None else None
@@ -1507,10 +1345,6 @@ def engine_log_paths(log_dir: Path) -> list[Path]:
     return sorted(paths, key=lambda path: path.stat().st_mtime)
 
 
-def local_log_paths(node: LocalnetNode) -> list[Path]:
-    return engine_log_paths(STACK_DIR / ".localnet" / node.moniker / ".cometbft" / "xian/logs")
-
-
 def log_file_positions(paths: list[Path]) -> dict[Path, tuple[int, int]]:
     positions: dict[Path, tuple[int, int]] = {}
     for path in paths:
@@ -1539,10 +1373,6 @@ def read_logs_since(paths: list[Path], positions: dict[Path, tuple[int, int]]) -
     return "\n".join(chunk for chunk in chunks if chunk)
 
 
-def log_positions_by_node(nodes: list[LocalnetNode]) -> dict[str, dict[Path, tuple[int, int]]]:
-    return {node.moniker: log_file_positions(local_log_paths(node)) for node in nodes}
-
-
 def find_matching_log_lines(
     text: str,
     matcher: Callable[[str], bool],
@@ -1558,7 +1388,7 @@ def collect_log_matches(
     matcher: Callable[[str], bool],
     *,
     limit: int = 3,
-    paths: Callable[[LocalnetNode], list[Path]] = local_log_paths,
+    paths: Callable[[LocalnetNode], list[Path]],
 ) -> dict[str, list[str]]:
     matches: dict[str, list[str]] = {}
     for node in nodes:
@@ -1579,7 +1409,7 @@ async def wait_for_log_matches(
     label: str,
     timeout_seconds: float,
     poll_interval_seconds: float = 0.5,
-    paths: Callable[[LocalnetNode], list[Path]] = local_log_paths,
+    paths: Callable[[LocalnetNode], list[Path]],
 ) -> dict[str, list[str]]:
     deadline = time.monotonic() + timeout_seconds
     last_matches: dict[str, list[str]] = {}
@@ -1599,10 +1429,8 @@ def update_logging_config(
     level: str,
     trace_logging: bool,
     json_logging: bool,
-    config_paths: list[Path] | None = None,
+    config_paths: list[Path],
 ) -> None:
-    if config_paths is None:
-        config_paths = sorted((STACK_DIR / ".localnet").glob("node-*/.cometbft/config/xian.toml"))
     for config_path in config_paths:
         text = config_path.read_text(encoding="utf-8")
         replacements = {
@@ -1669,28 +1497,6 @@ def decode_websocket_tx_execution(payload: dict[str, Any]) -> dict[str, Any] | N
         return None
 
 
-def _toml_value(value: str | int) -> str:
-    # JSON strings and integers are valid TOML values.
-    return json.dumps(value)
-
-
-def write_bds_table(xian_toml: Path, settings: dict[str, str | int]) -> None:
-    """Replace keys of the trailing [bds] table that xian-configure-node writes
-    (a copied node's dsn is dropped: these settings name the connection)."""
-    text = xian_toml.read_text(encoding="utf-8")
-    head, marker, table = text.partition("\n[bds]\n")
-    if not marker or "\n[" in table:
-        raise E2EError(f"expected [bds] as the last table of {xian_toml}")
-    replaced = {*settings, "dsn"}
-    kept = [
-        line
-        for line in table.splitlines()
-        if line.strip() and line.partition("=")[0].strip() not in replaced
-    ]
-    lines = [*kept, *(f"{key} = {_toml_value(value)}" for key, value in settings.items())]
-    xian_toml.write_text(f"{head}{marker}" + "\n".join(lines) + "\n", encoding="utf-8")
-
-
 def members_proposal_id(receipt, label):
     ids = [
         (event.get("data_indexed") or {}).get("proposal_id")
@@ -1706,33 +1512,18 @@ def members_proposal_id(receipt, label):
     return ids[0]
 
 
-def resume_smoke_contracts(deployments: list[dict[str, Any]]) -> dict[str, str]:
-    prefixes = {
-        "conflict": "deploy con_e2e_conflict_",
-        "patch_target": "deploy con_e2e_patch_",
-        "allocation_guards": "deploy con_e2e_alloc_",
-    }
-    return {
-        key: label.removeprefix("deploy ")
-        for deployment in deployments
-        for key, prefix in prefixes.items()
-        if (label := deployment.get("label", "")).startswith(prefix)
-    }
-
-
-class E2ERunner:
-    network_path = NETWORK_PATH
-
+class ApplicationChecks:
     def __init__(self, args: argparse.Namespace):
         self.args = args
-        if args.resume_dir is not None:
-            self.output_dir = Path(args.resume_dir).expanduser().resolve()
-            self.run_id = self.output_dir.name
-        else:
-            timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-            self.run_id = f"{timestamp}-{uuid4().hex[:12]}"
-            self.output_dir = OUTPUT_ROOT / self.run_id
-            self.output_dir.mkdir(mode=0o700, parents=True)
+        self.phase_inventory = {
+            name: {"required": required_phase(name, suite=args.suite) or args.intentkit_x402}
+            for name in phase_names(args.suite)
+        }
+        timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        self.run_id = f"{timestamp}-{uuid4().hex[:12]}"
+        self.output_dir = OUTPUT_ROOT / self.run_id
+        self.output_dir.mkdir(mode=0o700, parents=True)
+        self.network_path = self.output_dir / "network.json"
         self.network: dict[str, Any] | None = None
         self.nodes: list[LocalnetNode] = []
         self.founder_wallet: Wallet | None = None
@@ -1802,98 +1593,6 @@ class E2ERunner:
             (node for node in self.nodes if node.bds_node), self.nodes[self.args.bds_node_index]
         )
 
-    def _load_resume_json(self, phase_name: str) -> dict[str, Any]:
-        path = self.output_dir / json_file_name(phase_name)
-        if not path.exists():
-            raise E2EError(f"resume phase artifact not found: {path}")
-        return json.loads(path.read_text(encoding="utf-8"))
-
-    def load_resume_context(self) -> None:
-        network_path = self.output_dir / "network.json"
-        if not network_path.exists():
-            raise E2EError(f"resume directory does not contain network.json: {network_path}")
-        self.network = json.loads(network_path.read_text(encoding="utf-8"))
-        self.read_network_nodes()
-        self.founder_wallet = Wallet(private_key=self.network["founder_key"])
-        self.validator_wallets = [
-            Wallet(private_key=node.account_private_key) for node in self.nodes
-        ]
-        if len(self.nodes) != DEFAULT_LOCALNET_NODES:
-            raise E2EError(
-                f"resume context has {len(self.nodes)} validators; expected "
-                f"{DEFAULT_LOCALNET_NODES}"
-            )
-        if self.network.get("genesis_network") != DEFAULT_GENESIS_NETWORK:
-            raise E2EError(
-                "resume context genesis network "
-                f"{self.network.get('genesis_network')!r} does not match "
-                f"{DEFAULT_GENESIS_NETWORK!r}"
-            )
-        selected_phases = phase_names(getattr(self.args, "suite", DEFAULT_SUITE))
-        prior_phase_names = selected_phases[: selected_phases.index(self.args.start_phase)]
-        self._load_resume_phase_results(prior_phase_names)
-        completed_phase_names = set(prior_phase_names)
-        self._load_resume_contracts(completed_phase_names)
-        self._load_resume_event_hashes(completed_phase_names)
-
-    def _load_resume_phase_results(self, prior_phase_names: list[str]) -> None:
-        self.phase_results = []
-        for phase_name in prior_phase_names:
-            path = self.output_dir / json_file_name(phase_name)
-            if not path.exists():
-                continue
-            payload = json.loads(path.read_text(encoding="utf-8"))
-            self.phase_results.append(
-                PhaseResult(
-                    name=payload["name"],
-                    ok=bool(payload["ok"]),
-                    started_at=payload["started_at"],
-                    ended_at=payload["ended_at"],
-                    details=payload["details"],
-                )
-            )
-
-    def _load_resume_contracts(self, completed_phase_names: set[str]) -> None:
-        if "02-xian-py-smoke" in completed_phase_names:
-            smoke = self._load_resume_json("02-xian-py-smoke")
-            self.contracts.update(resume_smoke_contracts(smoke["details"]["deployments"]))
-
-        if "03-contract-orchestration" in completed_phase_names:
-            orchestration = self._load_resume_json("03-contract-orchestration")
-            self.contracts.update(orchestration["details"]["contracts"])
-
-        if "03-atomic-rollback" in completed_phase_names:
-            rollback = self._load_resume_json("03-atomic-rollback")
-            self.contracts["atomic_rollback"] = rollback["details"]["contract"]
-
-        if "03-x402-exact" in completed_phase_names:
-            x402 = self._load_resume_json("03-x402-exact")
-            self.contracts["x402_settlement"] = x402["details"]["contract"]
-
-        if "06-conflict-invalid" in completed_phase_names:
-            conflict = self._load_resume_json("06-conflict-invalid")
-            self.contracts["conflict"] = conflict["details"]["conflict_contract"]
-
-        if "07-dex-mixed" in completed_phase_names:
-            dex = self._load_resume_json("07-dex-mixed")
-            contracts = dex["details"]["scenario_summary"]["contracts"]
-            self.contracts["dex_token_a"] = contracts["token_a"]
-            self.contracts["dex_token_b"] = contracts["token_b"]
-            self.contracts["dex_pairs"] = contracts["pairs"]
-            self.contracts["dex_router"] = contracts["dex"]
-            self.contracts["dex_pair_id"] = dex["details"]["scenario_summary"]["pair_id"]
-
-    def _load_resume_event_hashes(self, completed_phase_names: set[str]) -> None:
-        if "06-conflict-invalid" in completed_phase_names:
-            conflict = self._load_resume_json("06-conflict-invalid")
-            self.sample_event_tx_hash = conflict["details"]["winning_tx_hash"]
-
-        if "09-bds-catchup" in completed_phase_names:
-            catchup = self._load_resume_json("09-bds-catchup")
-            tx_hashes = catchup["details"].get("catchup_tx_hashes") or []
-            if tx_hashes:
-                self.sample_event_tx_hash = tx_hashes[-1]
-
     def write_phase(self, phase: PhaseResult) -> None:
         self.phase_results.append(phase)
         payload = {
@@ -1914,10 +1613,7 @@ class E2ERunner:
         print(f"[localnet-e2e] starting {name}", flush=True)
         try:
             details = await fn()
-            if required_phase(
-                name,
-                suite=getattr(self.args, "suite", DEFAULT_SUITE),
-            ) and details.get("skipped"):
+            if details.get("skipped") and self.phase_inventory[name]["required"]:
                 raise E2EError(f"required integration phase {name} was skipped")
         except Exception as exc:
             print(f"[localnet-e2e] failed {name}", flush=True)
@@ -2458,105 +2154,6 @@ class E2ERunner:
             "policy_effects": policy_effects,
         }
 
-    def restart_localnet(self) -> None:
-        env = make_localnet_env(self.args)
-        run_make("localnet-down", env=env)
-        run_make("localnet-up", env=env)
-
-    async def restart_localnet_and_wait_ready(
-        self,
-        session: aiohttp.ClientSession,
-        *,
-        timeout_seconds: float | None = None,
-        require_additional_block: bool = True,
-    ) -> list[dict[str, Any]]:
-        self.restart_localnet()
-        statuses = await wait_for_localnet_ready(
-            session,
-            self.nodes,
-            timeout_seconds=(
-                self.args.rpc_timeout_seconds if timeout_seconds is None else timeout_seconds
-            ),
-        )
-        if require_additional_block:
-            target_height = (
-                max(
-                    int(status["result"]["sync_info"]["latest_block_height"]) for status in statuses
-                )
-                + 1
-            )
-            await asyncio.gather(
-                *(
-                    wait_for_height(
-                        session,
-                        node.rpc_url,
-                        target_height,
-                        timeout_seconds=30.0,
-                    )
-                    for node in self.nodes
-                )
-            )
-        return statuses
-
-    @staticmethod
-    def node_container_names(node: LocalnetNode) -> list[str]:
-        ordered = [node.abci_container, node.cometbft_container]
-        unique: list[str] = []
-        for name in ordered:
-            if name and name not in unique:
-                unique.append(name)
-        return unique
-
-    async def stop_node_runtime(self, node: LocalnetNode) -> dict[str, Any]:
-        container_names = self.node_container_names(node)
-        if not container_names:
-            raise E2EError(f"node {node.moniker} has no containers to stop")
-        run_cmd(["docker", "stop", *container_names], cwd=STACK_DIR)
-        states: dict[str, str] = {}
-        for container_name in container_names:
-            states[container_name] = await wait_for_container_state(
-                container_name,
-                expected_states={"exited"},
-                timeout_seconds=30.0,
-            )
-        return {"containers": container_names, "states": states}
-
-    async def start_node_runtime(
-        self,
-        session: aiohttp.ClientSession,
-        node: LocalnetNode,
-        *,
-        target_height: int | None = None,
-    ) -> dict[str, Any]:
-        container_names = self.node_container_names(node)
-        if not container_names:
-            raise E2EError(f"node {node.moniker} has no containers to start")
-        run_cmd(["docker", "start", *container_names], cwd=STACK_DIR)
-        states: dict[str, str] = {}
-        for container_name in container_names:
-            states[container_name] = await wait_for_container_state(
-                container_name,
-                expected_states={"running", "healthy"},
-                timeout_seconds=45.0,
-            )
-        ready_height = await wait_for_height(
-            session,
-            node.rpc_url,
-            max(target_height or 1, 1),
-            timeout_seconds=90.0,
-        )
-        await wait_for_abci_query_responsive(
-            session,
-            node.rpc_url,
-            timeout_seconds=90.0,
-        )
-        return {
-            "containers": container_names,
-            "states": states,
-            "ready_height": ready_height,
-            "abci_query_ready": True,
-        }
-
     async def restart_node_runtime(
         self,
         session: aiohttp.ClientSession,
@@ -2769,307 +2366,6 @@ class E2ERunner:
             f"{label} did not converge before timeout after node recovery attempts; "
             f"last_error={last_error}; recovery={normalize_value(recovery_summary)}"
         )
-
-    def secondary_bds_container_name(self) -> str:
-        return f"xian-localnet-postgres-secondary-{short_hash(self.run_id)}"
-
-    def secondary_bds_host_port(self) -> int:
-        result = run_cmd(
-            ["docker", "port", self.secondary_bds_container_name(), "5432/tcp"],
-            cwd=STACK_DIR,
-        )
-        binding = re.fullmatch(r"127\.0\.0\.1:([0-9]{1,5})", result.stdout.strip())
-        if binding is None or not 1 <= int(binding[1]) <= 65535:
-            raise E2EError("secondary BDS requires exactly one valid loopback port binding")
-        return int(binding[1])
-
-    def secondary_bds_home_dir(self) -> Path:
-        return self.output_dir / "secondary-bds-home"
-
-    def secondary_bds_password_file(self) -> Path:
-        """The secondary Postgres and the host reindexer read the password here."""
-        return self.output_dir / "secondary-bds-password"
-
-    def write_secondary_bds_settings(self, secondary_home: Path, host_port: int) -> None:
-        """Point the copied node's xian.toml [bds] table (its only BDS source)
-        at the secondary Postgres on the host."""
-        write_bds_table(
-            secondary_home / ".cometbft" / "config" / "xian.toml",
-            {
-                "host": "127.0.0.1",
-                "port": host_port,
-                "database": SECONDARY_BDS_POSTGRES_DATABASE,
-                "user": SECONDARY_BDS_POSTGRES_USER,
-                "password_file": str(self.secondary_bds_password_file()),
-                "application_name": "xian-bds-secondary",
-                "spool_dir": str(secondary_home / ".cometbft" / "xian" / "secondary-bds-spool"),
-            },
-        )
-
-    def prepare_secondary_bds_home(self, source_node: LocalnetNode) -> Path:
-        source_home = STACK_DIR / ".localnet" / source_node.moniker / ".cometbft"
-        if not source_home.exists():
-            raise E2EError(f"BDS node home missing at {source_home}")
-
-        secondary_home = self.secondary_bds_home_dir()
-        if secondary_home.exists():
-            shutil.rmtree(secondary_home)
-
-        target_comet_home = secondary_home / ".cometbft"
-        shutil.copytree(source_home / "config", target_comet_home / "config")
-        (target_comet_home / "xian").mkdir(parents=True, exist_ok=True)
-
-        config_path = target_comet_home / "config" / "config.toml"
-        config_text = config_path.read_text(encoding="utf-8")
-        config_text, replacements = re.subn(
-            r'^laddr = "tcp://0\.0\.0\.0:26657"$',
-            f'laddr = "tcp://127.0.0.1:{source_node.rpc_port}"',
-            config_text,
-            count=1,
-            flags=re.MULTILINE,
-        )
-        if replacements != 1:
-            raise E2EError(f"could not rewrite rpc laddr in {config_path}")
-        config_path.write_text(config_text, encoding="utf-8")
-        return secondary_home
-
-    async def start_secondary_bds_postgres(self) -> dict[str, Any]:
-        container_name = self.secondary_bds_container_name()
-
-        subprocess.run(
-            ["docker", "rm", "-f", "-v", container_name],
-            cwd=STACK_DIR,
-            capture_output=True,
-            text=True,
-        )
-        password_file = self.secondary_bds_password_file()
-        write_bds_password_file(password_file)
-        run_cmd(
-            [
-                "docker",
-                "run",
-                "--detach",
-                "--name",
-                container_name,
-                "--health-cmd",
-                (
-                    "psql "
-                    f"-U {SECONDARY_BDS_POSTGRES_USER} "
-                    f"-d {SECONDARY_BDS_POSTGRES_DATABASE} "
-                    "-v ON_ERROR_STOP=1 -Atqc 'SELECT 1' >/dev/null"
-                ),
-                "--health-start-period",
-                "30s",
-                "--health-interval",
-                "1s",
-                "--health-timeout",
-                "5s",
-                "--health-retries",
-                "45",
-                "--publish",
-                "127.0.0.1::5432",
-                "--volume",
-                "/var/lib/postgresql",
-                "--volume",
-                f"{password_file}:{SECONDARY_BDS_PASSWORD_SECRET_PATH}:ro",
-                "--env",
-                f"POSTGRES_USER={SECONDARY_BDS_POSTGRES_USER}",
-                "--env",
-                f"POSTGRES_PASSWORD_FILE={SECONDARY_BDS_PASSWORD_SECRET_PATH}",
-                "--env",
-                f"POSTGRES_DB={SECONDARY_BDS_POSTGRES_DATABASE}",
-                SECONDARY_BDS_POSTGRES_IMAGE,
-            ],
-            cwd=STACK_DIR,
-        )
-        state = await wait_for_container_state(
-            container_name,
-            expected_states={"healthy"},
-            timeout_seconds=45.0,
-        )
-        return {
-            "container_name": container_name,
-            "host_port": self.secondary_bds_host_port(),
-            "state": state,
-        }
-
-    async def stop_secondary_bds_postgres(self) -> str:
-        container_name = self.secondary_bds_container_name()
-        run_cmd(["docker", "stop", container_name], cwd=STACK_DIR)
-        return await wait_for_container_state(
-            container_name,
-            expected_states={"exited"},
-            timeout_seconds=30.0,
-        )
-
-    async def restart_secondary_bds_postgres(self) -> str:
-        container_name = self.secondary_bds_container_name()
-        run_cmd(["docker", "start", container_name], cwd=STACK_DIR)
-        return await wait_for_container_state(
-            container_name,
-            expected_states={"healthy"},
-            timeout_seconds=45.0,
-        )
-
-    def cleanup_secondary_bds_postgres(self) -> None:
-        subprocess.run(
-            ["docker", "rm", "-f", "-v", self.secondary_bds_container_name()],
-            cwd=STACK_DIR,
-            capture_output=True,
-            text=True,
-        )
-
-    def run_secondary_bds_reindex(
-        self,
-        *,
-        source_node: LocalnetNode,
-        reset: bool,
-    ) -> dict[str, Any]:
-        secondary_home = self.prepare_secondary_bds_home(source_node)
-        host_port = self.secondary_bds_host_port()
-        self.write_secondary_bds_settings(secondary_home, host_port)
-        env = {**os.environ, "HOME": str(secondary_home)}
-
-        cmd = [
-            "uv",
-            "run",
-            "--project",
-            str(ROOT_DIR / "xian-abci"),
-            "--python",
-            CURRENT_UV_PYTHON,
-            "xian-bds-reindex",
-            "--rpc-url",
-            source_node.rpc_url,
-        ]
-        if reset:
-            cmd.append("--reset")
-
-        result = run_cmd(cmd, cwd=STACK_DIR, env=env)
-        return {
-            "stdout": result.stdout.strip(),
-            "stderr": result.stderr.strip(),
-            "secondary_home": str(secondary_home),
-            "host_port": host_port,
-        }
-
-    def query_secondary_bds_scalar(self, sql: str) -> str:
-        deadline = time.monotonic() + SECONDARY_BDS_QUERY_TIMEOUT_SECONDS
-        while True:
-            try:
-                result = run_cmd(
-                    [
-                        "docker",
-                        "exec",
-                        self.secondary_bds_container_name(),
-                        "psql",
-                        "-U",
-                        SECONDARY_BDS_POSTGRES_USER,
-                        "-d",
-                        SECONDARY_BDS_POSTGRES_DATABASE,
-                        "-Atqc",
-                        sql,
-                    ],
-                    cwd=STACK_DIR,
-                )
-                return result.stdout.strip()
-            except E2EError:
-                if time.monotonic() >= deadline:
-                    raise
-                time.sleep(1.0)
-
-    async def bootstrap(self, session: aiohttp.ClientSession) -> dict[str, Any]:
-        env = make_localnet_env(self.args)
-        outputs: dict[str, Any] = {
-            "env": {
-                "XIAN_LOCALNET_GENESIS_NETWORK": env["XIAN_LOCALNET_GENESIS_NETWORK"],
-                "XIAN_LOCALNET_ENABLE_BDS": env["XIAN_LOCALNET_ENABLE_BDS"],
-                "XIAN_LOCALNET_BDS_NODE_INDEX": env["XIAN_LOCALNET_BDS_NODE_INDEX"],
-                "XIAN_LOCALNET_PORT_OFFSET": env["XIAN_LOCALNET_PORT_OFFSET"],
-                "XIAN_LOCALNET_APP_LOG_LEVEL": env["XIAN_LOCALNET_APP_LOG_LEVEL"],
-                "LOCALNET_NODES": env["LOCALNET_NODES"],
-            }
-        }
-        if self.args.bootstrap:
-            if (STACK_DIR / "docker-compose-localnet.yml").exists():
-                outputs["localnet_down"] = run_make(
-                    "localnet-down",
-                    env={**env, "LOCALNET_REMOVE_VOLUMES": "1"},
-                ).stdout
-            outputs["localnet_init"] = run_make("localnet-init", env=env).stdout
-            outputs["network_addresses"] = await pin_localnet_addresses(
-                STACK_DIR / "docker-compose-localnet.yml"
-            )
-            if self.args.build:
-                outputs["localnet_build"] = run_make("localnet-build", env=env).stdout
-            if self.args.suite == "full":
-                outputs["idle_unbond_preflight"] = await self.idle_unbond_preflight(
-                    env["XIAN_NODE_INTEGRATED_IMAGE"]
-                )
-            outputs["localnet_up"] = run_make("localnet-up", env=env).stdout
-
-        self.network = load_network()
-        shutil.copy2(
-            STACK_DIR / "docker-compose-localnet.yml",
-            self.output_dir / "docker-compose-localnet.yml",
-        )
-        self.read_network_nodes()
-        self.founder_wallet = Wallet(private_key=self.network["founder_key"])
-        self.validator_wallets = [
-            Wallet(private_key=node.account_private_key) for node in self.nodes
-        ]
-        if self.args.nodes != DEFAULT_LOCALNET_NODES:
-            raise E2EError(f"this e2e harness expects exactly {DEFAULT_LOCALNET_NODES} validators")
-        if self.args.genesis_network != DEFAULT_GENESIS_NETWORK:
-            raise E2EError(f"this e2e harness expects genesis_network={DEFAULT_GENESIS_NETWORK!r}")
-        if len(self.nodes) != DEFAULT_LOCALNET_NODES:
-            raise E2EError(
-                f"loaded localnet has {len(self.nodes)} validators; expected "
-                f"{DEFAULT_LOCALNET_NODES}"
-            )
-        if self.network.get("genesis_network") != self.args.genesis_network:
-            raise E2EError(
-                "loaded localnet genesis network "
-                f"{self.network.get('genesis_network')!r} does not match "
-                f"requested {self.args.genesis_network!r}"
-            )
-        await wait_for_localnet_ready(
-            session,
-            self.nodes,
-            timeout_seconds=self.args.rpc_timeout_seconds,
-        )
-        outputs["network"] = {
-            "chain_id": self.network["chain_id"],
-            "genesis_network": self.network.get("genesis_network"),
-            "node_count": len(self.nodes),
-            "execution": self.network.get("execution", {}),
-            "bds": self.network.get("bds", {}),
-        }
-        (self.output_dir / "network.json").write_text(
-            json.dumps(self.network, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        return outputs
-
-    async def health_phase(self, session: aiohttp.ClientSession) -> dict[str, Any]:
-        from localnet_health_checks import healthy_network
-
-        genesis_path = self.genesis_path(self.nodes[0])
-        health = await healthy_network(self, session, json.loads(genesis_path.read_text()))
-        service_bds = None
-        if self.bds_node is not None:
-            async with self.client(self.founder_wallet, self.bds_node.index, session) as client:
-                try:
-                    service_bds = normalize_value((await client.get_bds_status()).raw)
-                except Exception as exc:  # noqa: BLE001
-                    service_bds = {"error": str(exc)}
-
-        return {**health, "service_bds": service_bds}
-
-    def genesis_path(self, node: LocalnetNode) -> Path:
-        return NETWORK_PATH.parent / node.moniker / ".cometbft/config/genesis.json"
-
-    def patch_directory(self, node: LocalnetNode) -> Path:
-        return STACK_DIR / ".localnet" / node.moniker / ".cometbft/config/state-patches"
 
     async def abci_consistency_phase(self, session: aiohttp.ClientSession) -> dict[str, Any]:
         from localnet_chain_checks import prepared, wallet
@@ -4209,10 +3505,7 @@ class E2ERunner:
                 log = result.get("log")
             if log is None and isinstance(error, dict):
                 log = error.get("data") or error.get("message")
-            duplicate_marker = isinstance(log, str) and (
-                "tx already exists in cache" in log.lower()
-                or "tx already exists in mempool" in log.lower()
-            )
+            duplicate_marker = tr.classify_broadcast_response(response).duplicate
             return {
                 "node": node.moniker,
                 "hash": tx_hash,
@@ -5039,24 +4332,6 @@ class E2ERunner:
             "seller_balance": seller_balance,
         }
 
-    async def idle_unbond_preflight(self, image: str) -> dict[str, Any]:
-        from localnet_idle_unbond_checks import stale_unbond_preflight
-
-        return await stale_unbond_preflight(
-            image=image, output_dir=self.output_dir / "idle-unbond-private"
-        )
-
-    async def block_cadence_phase(self, session: aiohttp.ClientSession) -> dict[str, Any]:
-        from localnet_cadence_checks import cadence_rehearsal
-        from localnet_idle_unbond_checks import positive_unbond_rehearsal
-
-        return {
-            "cadence": await cadence_rehearsal(
-                self, session, label="saturated-retention", expected_pending=False
-            ),
-            "positive_unbond": await positive_unbond_rehearsal(self, session),
-        }
-
     async def periodic_load(self, session: aiohttp.ClientSession) -> dict[str, Any]:
         wallets = [derive_wallet(self.seed, f"periodic-wallet-{index}") for index in range(4)]
         await self.fund_wallets(session, wallets, amount=3_000)
@@ -5096,19 +4371,6 @@ class E2ERunner:
             "approx_tps": round(len(tx_records) / elapsed, 3),
             "records": tx_records[-8:],
         }
-
-    def workload_interpreter(self) -> list[str]:
-        return [
-            "uv",
-            "run",
-            "--project",
-            str(ROOT_DIR / "xian-py"),
-            "--with",
-            str(ROOT_DIR / "xian-contracting"),
-            "--python",
-            CURRENT_UV_PYTHON,
-            "python3",
-        ]
 
     async def run_localnet_workload(
         self,
@@ -5497,21 +4759,6 @@ class E2ERunner:
             "recovery": recovery,
         }
 
-    @contextlib.asynccontextmanager
-    async def bds_outage(self):
-        env = make_localnet_env(self.args)
-        run_localnet_compose("stop", LOCALNET_POSTGRES_SERVICE, env=env)
-        try:
-            await wait_for_container_state(
-                LOCALNET_POSTGRES_CONTAINER, expected_states={"exited"}, timeout_seconds=30.0
-            )
-            yield
-        finally:
-            run_localnet_compose("start", LOCALNET_POSTGRES_SERVICE, env=env)
-            await wait_for_container_state(
-                LOCALNET_POSTGRES_CONTAINER, expected_states={"healthy"}, timeout_seconds=45.0
-            )
-
     async def bds_chain_continuity_phase(self, session: aiohttp.ClientSession) -> dict[str, Any]:
         from localnet_chain_checks import agreement
         from localnet_contract_suite import matching_receipts
@@ -5565,366 +4812,6 @@ class E2ERunner:
             "indexed_transaction": indexed,
             "typed_sets": typed_sets,
         }
-
-    async def bds_catchup_phase(self, session: aiohttp.ClientSession) -> dict[str, Any]:
-        service = self.bds_node
-        if service is None:
-            raise E2EError("BDS node not available for BDS catch-up phase")
-        typed_set_contract, typed_set_expected = await deploy_bds_set_fixture(self, session)
-
-        async def post_graphql(
-            *,
-            json_body: dict[str, Any] | None = None,
-            raw_body: str | None = None,
-        ) -> dict[str, Any]:
-            request_kwargs: dict[str, Any] = {"timeout": 5.0}
-            if json_body is not None:
-                request_kwargs["json"] = json_body
-            else:
-                request_kwargs["data"] = raw_body or ""
-                request_kwargs["headers"] = {
-                    "Content-Type": "application/json",
-                }
-            async with session.post(
-                f"{service.rpc_url}/graphql",
-                **request_kwargs,
-            ) as response:
-                body = await response.text()
-            return {
-                "status": response.status,
-                "body": body[:200],
-            }
-
-        async def bds_query_pressure(
-            client: XianAsync,
-            *,
-            rounds: int,
-        ) -> dict[str, Any]:
-            stats: dict[str, dict[str, Any]] = {}
-
-            async def record(name: str, coro_factory) -> None:
-                bucket = stats.setdefault(
-                    name,
-                    {"success": 0, "failure": 0, "samples": []},
-                )
-                try:
-                    result = await coro_factory()
-                except Exception as exc:  # noqa: BLE001
-                    bucket["failure"] += 1
-                    if len(bucket["samples"]) < 3:
-                        bucket["samples"].append({"ok": False, "error": str(exc)})
-                    return
-
-                bucket["success"] += 1
-                if len(bucket["samples"]) < 3:
-                    if isinstance(result, list):
-                        sample_result = [
-                            normalize_value(getattr(item, "raw", item)) for item in result[:3]
-                        ]
-                    else:
-                        sample_result = normalize_value(getattr(result, "raw", result))
-                    bucket["samples"].append({"ok": True, "result": sample_result})
-
-            invalid_tx_hash = "0" * 64
-            for _ in range(rounds):
-                await asyncio.gather(
-                    record(
-                        "list_blocks",
-                        lambda: client.list_blocks(limit=3, offset=0),
-                    ),
-                    record(
-                        "list_events",
-                        lambda: client.list_events(
-                            self.contracts["conflict"],
-                            "Claimed",
-                            limit=3,
-                        ),
-                    ),
-                    record(
-                        "state_history",
-                        lambda: client.get_state_history(
-                            f"{self.contracts['conflict']}.counter",
-                            limit=3,
-                            offset=0,
-                        ),
-                    ),
-                    record(
-                        "events_for_unknown_tx",
-                        lambda: client.get_events_for_tx(invalid_tx_hash),
-                    ),
-                    record(
-                        "state_for_unknown_tx",
-                        lambda: client.get_state_for_tx(invalid_tx_hash),
-                    ),
-                    record(
-                        "malformed_graphql_query",
-                        lambda: post_graphql(json_body={"query": "query { broken("}),
-                    ),
-                    record(
-                        "invalid_graphql_json",
-                        lambda: post_graphql(raw_body="{not-json"),
-                    ),
-                )
-                await asyncio.sleep(0.2)
-
-            return stats
-
-        env = make_localnet_env(self.args)
-        current_height = await latest_height(session, service.rpc_url)
-        pre_catchup_node_recovery = await self.recover_lagging_nodes(
-            session,
-            target_height=current_height,
-            timeout_seconds=15.0,
-        )
-        catchup_wallets = [
-            derive_wallet(self.seed, f"bds-catchup-{index}") for index in range(len(self.nodes))
-        ]
-        await self.fund_wallets(session, catchup_wallets, amount=5_000)
-
-        secondary_bds: dict[str, Any] | None = None
-        primary_postgres_stopped = False
-        primary_postgres_cleanup: dict[str, Any] | None = None
-        try:
-            async with self.client(self.founder_wallet, service.index, session) as client:
-                baseline_status = await wait_for_bds_indexed(
-                    client,
-                    target_height=current_height,
-                    timeout_seconds=30.0,
-                )
-
-            run_localnet_compose("stop", LOCALNET_POSTGRES_SERVICE, env=env)
-            primary_postgres_stopped = True
-            stopped_state = await wait_for_container_state(
-                LOCALNET_POSTGRES_CONTAINER,
-                expected_states={"exited"},
-                timeout_seconds=30.0,
-            )
-
-            submission_excluded_indices = {service.index}
-            typed_set_submission = await self.send_tx_with_broadcast_failover(
-                session,
-                catchup_wallets[0],
-                typed_set_contract,
-                "store_sets",
-                {"label": BDS_SET_LABEL},
-                preferred_index=(service.index + 1) % len(self.nodes),
-                excluded_indices=submission_excluded_indices,
-                label="bds-typed-set-refresh",
-                timeout_seconds=self.args.rpc_timeout_seconds,
-            )
-            typed_set_receipt = ensure_positive_submission(
-                typed_set_submission, label="bds-typed-set-refresh"
-            )
-            typed_set_hash = typed_set_receipt["tx_hash"]
-            typed_set_sql = typed_set_storage_query(typed_set_expected, typed_set_hash)
-            catchup_records = []
-            for index, wallet in enumerate(catchup_wallets * 2):
-                node_index = index % len(self.nodes)
-                slot = f"bds-catchup-{short_hash(f'{self.run_id}:{index}')}"
-                label = f"bds-catchup-claim-{index}"
-                submission = await self.send_tx_with_broadcast_failover(
-                    session,
-                    wallet,
-                    self.contracts["conflict"],
-                    "claim",
-                    {"slot": slot, "amount": 1},
-                    preferred_index=node_index,
-                    excluded_indices=submission_excluded_indices,
-                    label=label,
-                    timeout_seconds=self.args.rpc_timeout_seconds,
-                )
-                receipt = ensure_positive_submission(submission, label=label)
-                receipt["slot"] = slot
-                catchup_records.append(receipt)
-
-            catchup_height = max_receipt_height(
-                catchup_records,
-                fallback=await latest_height(session, service.rpc_url),
-            )
-
-            async with self.client(self.founder_wallet, service.index, session) as client:
-                outage_pressure_task = asyncio.create_task(bds_query_pressure(client, rounds=12))
-                lagged_status = await wait_for_bds_backlog(
-                    client,
-                    target_height=catchup_height,
-                    timeout_seconds=30.0,
-                )
-                outage_pressure = await outage_pressure_task
-                for name in ("list_blocks", "list_events", "state_history"):
-                    if outage_pressure.get(name, {}).get("failure", 0) == 0:
-                        raise E2EError(f"BDS outage pressure did not surface a failure for {name}")
-
-            run_localnet_compose("start", LOCALNET_POSTGRES_SERVICE, env=env)
-            healthy_state = await wait_for_container_state(
-                LOCALNET_POSTGRES_CONTAINER,
-                expected_states={"healthy"},
-                timeout_seconds=45.0,
-            )
-            primary_postgres_stopped = False
-
-            async with self.client(self.founder_wallet, service.index, session) as client:
-                recovery_pressure_task = asyncio.create_task(bds_query_pressure(client, rounds=40))
-                recovered_status = await wait_for_bds_recovered(
-                    client,
-                    target_height=catchup_height,
-                    timeout_seconds=120.0,
-                )
-                recovery_pressure = await recovery_pressure_task
-                for name in ("list_blocks", "list_events", "state_history"):
-                    if recovery_pressure.get(name, {}).get("success", 0) == 0:
-                        raise E2EError(
-                            f"BDS recovery pressure never recovered successful {name} reads"
-                        )
-                indexed_txs = []
-                for record in catchup_records[-3:]:
-                    indexed_txs.append(
-                        await wait_for_bds_indexed_tx(
-                            client,
-                            record["tx_hash"],
-                            timeout_seconds=15.0,
-                        )
-                    )
-                indexed_events = await client.get_events_for_tx(catchup_records[-1]["tx_hash"])
-                indexed_state = await client.get_state_for_tx(catchup_records[-1]["tx_hash"])
-                if not indexed_events or not indexed_state:
-                    raise E2EError("BDS catch-up did not restore indexed tx details")
-
-            typed_set_primary = check_typed_set_storage(
-                query_localnet_bds_db_json(typed_set_sql, label="primary recovered typed sets"),
-                typed_set_expected,
-                typed_set_hash,
-                label="primary committed-block recovery",
-            )
-
-            secondary_start = await self.start_secondary_bds_postgres()
-            initial_secondary_sync = self.run_secondary_bds_reindex(
-                source_node=service,
-                reset=True,
-            )
-            secondary_initial_height = int(
-                self.query_secondary_bds_scalar("SELECT COALESCE(MAX(height), 0) FROM blocks;")
-                or "0"
-            )
-            if secondary_initial_height < catchup_height:
-                raise E2EError("secondary BDS initial sync did not reach the current chain height")
-
-            typed_set_secondary_initial = check_typed_set_storage(
-                parse_psql_json(
-                    self.query_secondary_bds_scalar(typed_set_sql), label="secondary typed sets"
-                ),
-                typed_set_expected,
-                typed_set_hash,
-                label="secondary initial RPC reindex",
-            )
-
-            secondary_outage_state = await self.stop_secondary_bds_postgres()
-
-            secondary_catchup_records = []
-            for index, wallet in enumerate(catchup_wallets[:3]):
-                node_index = (index + 1) % len(self.nodes)
-                slot = f"secondary-bds-{short_hash(f'{self.run_id}:{index}')}"
-                label = f"secondary-bds-claim-{index}"
-                submission = await self.send_tx_with_broadcast_failover(
-                    session,
-                    wallet,
-                    self.contracts["conflict"],
-                    "claim",
-                    {"slot": slot, "amount": 1},
-                    preferred_index=node_index,
-                    excluded_indices=submission_excluded_indices,
-                    label=label,
-                    timeout_seconds=self.args.rpc_timeout_seconds,
-                )
-                receipt = ensure_positive_submission(submission, label=label)
-                receipt["slot"] = slot
-                secondary_catchup_records.append(receipt)
-
-            secondary_target_height = max_receipt_height(
-                secondary_catchup_records,
-                fallback=await latest_height(session, service.rpc_url),
-            )
-            secondary_restarted_state = await self.restart_secondary_bds_postgres()
-            secondary_resume_sync = self.run_secondary_bds_reindex(
-                source_node=service,
-                reset=False,
-            )
-            secondary_resumed_height = int(
-                self.query_secondary_bds_scalar("SELECT COALESCE(MAX(height), 0) FROM blocks;")
-                or "0"
-            )
-            if secondary_resumed_height < secondary_target_height:
-                raise E2EError("secondary BDS resume sync did not catch up to the latest height")
-            latest_secondary_tx_hash = secondary_catchup_records[-1]["tx_hash"]
-            secondary_tx_count = int(
-                self.query_secondary_bds_scalar(
-                    f"SELECT COUNT(*) FROM transactions WHERE hash = '{latest_secondary_tx_hash}';"
-                )
-                or "0"
-            )
-            if secondary_tx_count == 0:
-                raise E2EError("secondary BDS did not index the lagged transaction after restart")
-
-            typed_set_secondary_resumed = check_typed_set_storage(
-                parse_psql_json(
-                    self.query_secondary_bds_scalar(typed_set_sql), label="resumed typed sets"
-                ),
-                typed_set_expected,
-                typed_set_hash,
-                label="secondary restart RPC reindex",
-            )
-            secondary_bds = {
-                "typed_sets_initial": typed_set_secondary_initial,
-                "typed_sets_resumed": typed_set_secondary_resumed,
-                "start": secondary_start,
-                "initial_sync": initial_secondary_sync,
-                "initial_indexed_height": secondary_initial_height,
-                "stopped_state": secondary_outage_state,
-                "resume_sync": secondary_resume_sync,
-                "restarted_state": secondary_restarted_state,
-                "resumed_indexed_height": secondary_resumed_height,
-                "target_height": secondary_target_height,
-                "lagged_tx_hashes": [record["tx_hash"] for record in secondary_catchup_records],
-                "lagged_receipts": secondary_catchup_records,
-                "lagged_tx_count": secondary_tx_count,
-            }
-
-            self.sample_event_tx_hash = catchup_records[-1]["tx_hash"]
-            return {
-                "typed_set_refresh": typed_set_receipt,
-                "typed_sets_primary_recovered": typed_set_primary,
-                "postgres_stopped_state": stopped_state,
-                "postgres_recovered_state": healthy_state,
-                "pre_catchup_node_recovery": pre_catchup_node_recovery,
-                "primary_postgres_cleanup": primary_postgres_cleanup,
-                "baseline_status": baseline_status,
-                "lagged_status": lagged_status,
-                "recovered_status": recovered_status,
-                "outage_query_pressure": normalize_value(outage_pressure),
-                "recovery_query_pressure": normalize_value(recovery_pressure),
-                "catchup_height": catchup_height,
-                "catchup_tx_hashes": [record["tx_hash"] for record in catchup_records],
-                "catchup_receipts": catchup_records,
-                "indexed_tx_sample": indexed_txs,
-                "indexed_events_for_last_tx": normalize_value(
-                    [item.raw for item in indexed_events]
-                ),
-                "indexed_state_for_last_tx": normalize_value([item.raw for item in indexed_state]),
-                "secondary_bds": normalize_value(secondary_bds),
-            }
-        finally:
-            if primary_postgres_stopped:
-                run_localnet_compose("start", LOCALNET_POSTGRES_SERVICE, env=env)
-                primary_postgres_cleanup = {
-                    "state": await wait_for_container_state(
-                        LOCALNET_POSTGRES_CONTAINER,
-                        expected_states={"healthy"},
-                        timeout_seconds=45.0,
-                    )
-                }
-            self.cleanup_secondary_bds_postgres()
-
-    def bds_database_container(self) -> str:
-        return LOCALNET_POSTGRES_CONTAINER
 
     async def retrieval_phase(self, session: aiohttp.ClientSession) -> dict[str, Any]:
         founder = self.founder_wallet
@@ -6331,9 +5218,6 @@ class E2ERunner:
                 label="retrieval-trigger",
             )
             return {"tx_hash": trigger_receipt["tx_hash"], "slot": slot}
-
-    def governance_wallets_for_funding(self, count: int) -> list[Wallet]:
-        return self.validator_wallets[1:count]
 
     async def governed_fees_phase(self, session: aiohttp.ClientSession) -> dict[str, Any]:
         from localnet_chain_checks import deploy
@@ -6829,16 +5713,6 @@ class E2ERunner:
             "restored_active_validators": normalize_value(restored_active),
         }
 
-    async def stop_patch_peer_consensus(self, service: LocalnetNode) -> None:
-        # Stop the other Comet runtimes together before Compose teardown so
-        # a quorum cannot advance toward activation while apps load the bundle.
-        peer_containers = list(
-            dict.fromkeys(
-                node.cometbft_container for node in self.nodes if node.index != service.index
-            )
-        )
-        run_cmd(["docker", "stop", *peer_containers], cwd=STACK_DIR)
-
     async def prepare_patch_voters(self, session, stack):
         clients = [
             await stack.enter_async_context(self.client(wallet, index, session))
@@ -6847,19 +5721,6 @@ class E2ERunner:
         for client in clients:
             await client.refresh_nonce()
         return clients
-
-    async def resumable_state_patch(self, session, patch_id):
-        async with self.client(self.founder_wallet, self.bds_node.index, session) as client:
-            try:
-                patch = await client.call("governance", "get_patch", {"patch_id": patch_id})
-            except SimulationError:
-                return None
-        if patch.get("status") not in {"approved", "applied"}:
-            raise E2EError(
-                f"state patch {patch_id} has status {patch.get('status')!r}; "
-                "complete governance approval before resuming"
-            )
-        return patch
 
     async def arm_state_patch(
         self,
@@ -6874,10 +5735,8 @@ class E2ERunner:
 
         Complete RPC/nonce preparation before sampling the governed height. A
         restart can replay arbitrarily many blocks, so it must follow approval.
-        Resumed runs adopt the existing activation height and verify its hash.
         """
         service = self.bds_node
-        existing_patch = await self.resumable_state_patch(session, patch_id)
 
         async with contextlib.AsyncExitStack() as stack:
             clients = await self.prepare_patch_voters(session, stack)
@@ -6905,17 +5764,7 @@ class E2ERunner:
                 "chain_id": self.network["chain_id"],
                 "changes": changes,
             }
-            if existing_patch is not None:
-                activation_height = int(existing_patch["activation_height"])
-                bundle_payload["activation_height"] = activation_height
             bundle_payload["bundle_hash"] = compute_patch_bundle_hash(bundle_payload)
-            if (
-                existing_patch is not None
-                and bundle_payload["bundle_hash"] != existing_patch["bundle_hash"]
-            ):
-                raise E2EError(
-                    "existing state patch bundle hash does not match the harness payload"
-                )
 
             for node in self.nodes:
                 patch_dir = self.patch_directory(node)
@@ -6924,23 +5773,21 @@ class E2ERunner:
                     json.dumps(bundle_payload, indent=2, sort_keys=True) + "\n",
                     encoding="utf-8",
                 )
-            proposal_vote: dict[str, Any] | None = None
-            if existing_patch is None:
-                proposal_vote = await self.approve_governance_proposal(
-                    clients[0],
-                    [(f"node{index}", client) for index, client in enumerate(clients)][1:],
-                    proposal_function="propose_state_patch",
-                    proposal_kwargs={
-                        "patch_id": patch_id,
-                        "bundle_hash": bundle_payload["bundle_hash"],
-                        "activation_height": activation_height,
-                        "summary": bundle_payload["summary"],
-                        "uri": bundle_payload["uri"],
-                        "emergency": False,
-                    },
-                    expected_final_status="approved",
-                    label_prefix=label_prefix,
-                )
+            proposal_vote = await self.approve_governance_proposal(
+                clients[0],
+                [(f"node{index}", client) for index, client in enumerate(clients)][1:],
+                proposal_function="propose_state_patch",
+                proposal_kwargs={
+                    "patch_id": patch_id,
+                    "bundle_hash": bundle_payload["bundle_hash"],
+                    "activation_height": activation_height,
+                    "summary": bundle_payload["summary"],
+                    "uri": bundle_payload["uri"],
+                    "emergency": False,
+                },
+                expected_final_status="approved",
+                label_prefix=label_prefix,
+            )
 
         try:
             await self.stop_patch_peer_consensus(service)
@@ -6950,11 +5797,8 @@ class E2ERunner:
         return {
             "bundle": bundle_payload,
             "activation_height": activation_height,
-            "existing_patch": existing_patch,
             "governance_min_patch_delay": governance_min_patch_delay,
-            "proposal_receipt": (
-                None if proposal_vote is None else proposal_vote["proposal_receipt"]
-            ),
+            "proposal_receipt": proposal_vote["proposal_receipt"],
             "proposal_vote": proposal_vote,
         }
 
@@ -7007,7 +5851,6 @@ class E2ERunner:
         bundle_payload = armed["bundle"]
         patch_id = bundle_payload["patch_id"]
         activation_height = armed["activation_height"]
-        existing_patch = armed["existing_patch"]
         governance_min_patch_delay = armed["governance_min_patch_delay"]
         proposal_receipt = armed["proposal_receipt"]
         proposal_vote = armed["proposal_vote"]
@@ -7080,7 +5923,6 @@ class E2ERunner:
 
         return {
             "bundle": bundle_payload,
-            "existing_patch": normalize_value(existing_patch),
             "node4_outage_during_activation": {
                 "stop": normalize_value(node4_stop),
                 "restart": normalize_value(node4_restart),
@@ -7090,7 +5932,6 @@ class E2ERunner:
             "governance_min_patch_delay": governance_min_patch_delay,
             "activation_wait_timeout_seconds": activation_wait_timeout,
             "proposal_receipt": proposal_receipt,
-            # None when a resumed run adopted an already-approved patch.
             "proposal_vote": normalize_value(proposal_vote),
             "governance_patch": normalize_value(patch_status),
             "patch_target_status": normalize_value(contract_status),
@@ -7100,15 +5941,6 @@ class E2ERunner:
             "indexed_state_patches_for_block": normalize_value(indexed_state_patches_for_block),
             "indexed_status": indexed_status,
         }
-
-    def logging_config_options(self):
-        return {}
-
-    def log_path_options(self):
-        return {}
-
-    def log_positions(self):
-        return log_positions_by_node(self.nodes)
 
     async def logging_phase(self, session: aiohttp.ClientSession) -> dict[str, Any]:
         succeeded = False
@@ -7170,7 +6002,7 @@ class E2ERunner:
                 )
             receipt = ensure_positive_submission(submission, label=label)
             # Node application logs use the SHA3 execution hash; SDK tx_hash is
-            # the distinct CometBFT SHA256 transaction identifier.
+            # the distinct wire SHA256 transaction identifier.
             receipt["execution_hash"] = execution_hash(
                 submission.receipt.execution if submission.receipt else None
             )
@@ -7233,7 +6065,7 @@ class E2ERunner:
 
         # CheckTx refusals are logged one by one only at DEBUG, from the raw
         # bytes (anyone can send them, so no decoding): raw_tx_hash is the
-        # CometBFT transaction hash the SDK reports.
+        # wire transaction hash the SDK reports.
         rejected_raw_hash = str(rejected_submission.tx_hash).lower()
         checktx_lines = collect_log_matches(
             self.nodes,
@@ -7260,11 +6092,6 @@ class E2ERunner:
             "trace_matches": trace_lines,
             "trace_records": trace_records,
         }
-
-    async def matrict_phase(self, session):
-        from localnet_matrict import run_matrict_networks
-
-        return await run_matrict_networks(self.output_dir, self.args.port_offset)
 
     async def block_ordering_phase(
         self,
@@ -7294,74 +6121,6 @@ class E2ERunner:
                 )
             )
         return {"scenario_summary": summary}
-
-    async def collect_node_report_snapshot(
-        self,
-        *,
-        timeout_seconds: float | None = None,
-    ) -> dict[str, Any]:
-        if self.network is None:
-            raise E2EError("node report snapshot requires a loaded network")
-        settle_timeout_seconds = (
-            min(self.args.rpc_timeout_seconds, NODE_REPORT_SETTLE_TIMEOUT_SECONDS)
-            if timeout_seconds is None
-            else max(timeout_seconds, 0.0)
-        )
-        report_timeout_seconds = min(self.args.rpc_timeout_seconds, 10.0)
-
-        def raise_report_error(reason: str) -> None:
-            raise E2EError(
-                f"node report failed checks {reason}: "
-                + json.dumps(
-                    {
-                        "checks": report["checks"],
-                        "errors": report["errors"],
-                        "totals": report["totals"],
-                        "nodes": [
-                            {
-                                "moniker": node["moniker"],
-                                "height": node["height"],
-                                "catching_up": node["catching_up"],
-                            }
-                            for node in report["nodes"]
-                        ],
-                    },
-                    sort_keys=True,
-                )
-            )
-
-        report = await asyncio.to_thread(
-            collect_localnet_node_report,
-            self.network,
-            timeout_seconds=report_timeout_seconds,
-        )
-        if report["ok"]:
-            return report
-
-        deadline = time.monotonic() + settle_timeout_seconds
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise_report_error("after convergence wait")
-
-            await asyncio.sleep(min(NODE_REPORT_SETTLE_POLL_SECONDS, remaining))
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise_report_error("after convergence wait")
-
-            try:
-                report = await asyncio.wait_for(
-                    asyncio.to_thread(
-                        collect_localnet_node_report,
-                        self.network,
-                        timeout_seconds=min(report_timeout_seconds, remaining),
-                    ),
-                    timeout=remaining,
-                )
-            except TimeoutError:
-                raise_report_error("after convergence wait timed out")
-            if report["ok"]:
-                return report
 
     async def wait_for_conflict_counter_convergence(
         self,
@@ -7719,25 +6478,10 @@ class E2ERunner:
             "final_node_report": await self.collect_node_report_snapshot(),
         }
 
-    async def crash_recovery_phase(self, session):
-        from localnet_recovery_checks import crash_phase
-
-        return await crash_phase(self, session)
-
     async def quorum_recovery_phase(self, session):
         from localnet_recovery_checks import quorum_phase
 
         return await quorum_phase(self, session)
-
-    async def observer_catchup_phase(self, session):
-        from localnet_sync_checks import observer_catchup_phase
-
-        return await observer_catchup_phase(self, session)
-
-    async def fresh_node_phase(self, session):
-        from localnet_sync_checks import sync_phase
-
-        return await sync_phase(self, session)
 
     async def storage_scan_phase(self, session):
         from localnet_storage_scan_checks import storage_scan_phase
@@ -7759,28 +6503,11 @@ class E2ERunner:
 
         return await accounting_phase(self, session)
 
-    async def block_limits_phase(self, session):
-        from localnet_execution_checks import limits_phase
-
-        return await limits_phase(self, session)
-
-    async def replay_corpus_phase(self, session):
-        from localnet_idle_unbond_checks import verify_positive_record
-        from localnet_replay_corpus import corpus_phase
-
-        proofs = [
-            phase.details.get("positive_unbond")
-            for phase in self.phase_results
-            if phase.name == "02-block-cadence" and phase.ok
-        ]
-        if len(proofs) != 1 or not isinstance(proofs[0], dict):
-            raise E2EError("Final replay requires one successful positive-unbond proof")
-        retained = await verify_positive_record(self, session, proofs[0])
-        return {**await corpus_phase(self, session), "positive_unbond_retained": retained}
-
     async def finalize_summary(self) -> dict[str, Any]:
         summary = {
-            "suite": getattr(self.args, "suite", DEFAULT_SUITE),
+            "engine": "malachite",
+            "suite": self.args.suite,
+            "phase_inventory": self.phase_inventory,
             "ok": all(phase.ok for phase in self.phase_results),
             "run_id": self.run_id,
             "output_dir": str(self.output_dir),
@@ -7804,17 +6531,11 @@ class E2ERunner:
         return summary
 
     async def run(self) -> int:
-        start_phase = self.args.start_phase
-        suite = getattr(self.args, "suite", DEFAULT_SUITE)
+        suite = self.args.suite
         validate_suite(
             suite,
             intentkit_enabled=self.args.intentkit_x402,
         )
-        valid_phase_names = phase_names(suite)
-        if start_phase not in valid_phase_names:
-            raise E2EError(f"unknown start phase: {start_phase}")
-        if start_phase != "00-bootstrap" and self.args.resume_dir is None:
-            raise E2EError("--resume-dir is required when --start-phase is not 00-bootstrap")
 
         async with aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(
@@ -7825,20 +6546,7 @@ class E2ERunner:
             connector=aiohttp.TCPConnector(limit=256, ttl_dns_cache=300),
         ) as session:
             phase_sequence = bind_phase_sequence(self, session, suite=suite)
-            if start_phase != "00-bootstrap":
-                self.load_resume_context()
-                validate_resumed_phases(
-                    self.phase_results,
-                    suite=suite,
-                    start_phase=start_phase,
-                )
-                await wait_for_localnet_ready(
-                    session,
-                    self.nodes,
-                    timeout_seconds=self.args.rpc_timeout_seconds,
-                )
-            start_index = valid_phase_names.index(start_phase)
-            for phase_name, fn in phase_sequence[start_index:]:
+            for phase_name, fn in phase_sequence:
                 if phase_name not in {"00-bootstrap", "01-health"} and self.nodes:
                     phase_stabilization = await self.stabilize_nodes(
                         session,
@@ -7876,12 +6584,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Run a layered 5-validator localnet end-to-end program",
     )
-    parser.add_argument("--engine", choices=("cometbft", "malachite"), default="malachite")
     parser.add_argument("--malachite-node-bin", type=Path)
     parser.add_argument("--malachite-app-bin", type=Path)
     parser.add_argument("--xian-js-dir", type=Path, default=ROOT_DIR / "xian-js")
     parser.add_argument("--suite", choices=tuple(SUITES), default=DEFAULT_SUITE)
-    parser.add_argument("--bootstrap", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--build", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--nodes", type=int, default=DEFAULT_LOCALNET_NODES)
     parser.add_argument("--genesis-network", default=DEFAULT_GENESIS_NETWORK)
@@ -7942,17 +6648,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=DEFAULT_SIMULATOR_BURST_CONCURRENCY,
     )
-    parser.add_argument(
-        "--start-phase",
-        default="00-bootstrap",
-        choices=all_phase_names(),
-    )
     parser.add_argument("--invariant-rounds", type=int, default=48)
-    parser.add_argument("--resume-dir")
     return parser
 
 
-class MalachiteE2ERunner(MalachiteE2EMixin, E2ERunner):
+class E2ERunner(MalachiteE2EMixin, ApplicationChecks):
     def logging_config_options(self):
         return {
             "config_paths": [
@@ -7974,8 +6674,7 @@ class MalachiteE2ERunner(MalachiteE2EMixin, E2ERunner):
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    runner_class = MalachiteE2ERunner if args.engine == "malachite" else E2ERunner
-    return asyncio.run(runner_class(args).run())
+    return asyncio.run(E2ERunner(args).run())
 
 
 if __name__ == "__main__":

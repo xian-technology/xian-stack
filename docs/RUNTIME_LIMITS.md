@@ -1,188 +1,21 @@
-# Runtime Limits
+# Runtime limits
 
-`xian-contracting` should not enforce process RSS directly. For a blockchain
-runtime, that is the wrong layer because RSS varies across hosts, allocators,
-and background process state. Hard resource limits belong at the runtime
-boundary.
+Apply memory, process and file descriptor limits to the node at the host
+or container boundary. Process memory varies with the host and allocator,
+so it cannot determine whether a transaction is valid.
 
-## Recommended Policy
+## Native localnet
 
-Use the right control plane for the deployment mode:
+Each validator runs a Malachite node process and a Python application process.
+Allow for both when sizing the host. The five-validator qualification suite
+also launches a disposable PostgreSQL container. The supervisor captures
+`app.log` and `node.log` under each validator home. Check available disk
+space before a long soak run and treat the entire home as private.
 
-- Docker and localnet: enforce memory, swap, PID, and file-descriptor limits in
-  Compose.
-- Native Linux: enforce limits with `systemd`.
-- Native macOS: use `launchd` for restart and descriptor policy, but prefer
-  Docker Desktop when you need a hard memory boundary.
+For Linux installation and service management, see the
+[Malachite deployment role](../../xian-deploy/roles/xian_malachite/README.md).
 
-Do not stack every mechanism at once. Pick one primary supervisor per
-deployment mode.
-
-## Docker And Localnet
-
-`xian-stack` now sets sensible defaults and keeps them configurable through
-environment variables:
-
-- `XIAN_DOCKER_ABCI_MEMORY_LIMIT=2048m`
-- `XIAN_DOCKER_ABCI_MEMORY_RESERVATION=1024m`
-- `XIAN_DOCKER_ABCI_MEMORY_SWAP=2048m`
-- `XIAN_DOCKER_ABCI_PIDS_LIMIT=512`
-- `XIAN_DOCKER_ABCI_NOFILE_SOFT=65536`
-- `XIAN_DOCKER_ABCI_NOFILE_HARD=65536`
-- `XIAN_DOCKER_POSTGRES_MEMORY_LIMIT=1024m`
-- `XIAN_DOCKER_POSTGRAPHILE_MEMORY_LIMIT=768m`
-- `XIAN_POSTGRAPHILE_STATEMENT_TIMEOUT_MS=10000`
-- `XIAN_POSTGRAPHILE_BODY_SIZE_LIMIT_BYTES=1048576`
-- `XIAN_POSTGRAPHILE_DISABLE_DEFAULT_MUTATIONS=1`
-- `XIAN_POSTGRAPHILE_SIMPLE_COLLECTIONS=omit`
-- `XIAN_POSTGRAPHILE_SCHEMA_WAIT_TIMEOUT_SECONDS=60`
-- `XIAN_POSTGRAPHILE_REQUIRED_TABLES` lists the BDS tables and market views required at startup.
-- `XIAN_LOCALNET_NODE_MEMORY_LIMIT=1536m`
-- `XIAN_LOCALNET_ABCI_MEMORY_LIMIT=1024m`
-- `XIAN_LOCALNET_COMETBFT_MEMORY_LIMIT=512m`
-
-The same pattern applies to reservations, swap, PID caps, and `nofile` limits
-for BDS, split-runtime, and localnet services.
-
-Public GraphQL mode enables `POSTGRAPHILE_ENFORCE_QUERY_LIMITS`. Connections
-require one of `first` or `last` up to 1,000 and an offset no greater than
-10,000. The request budget weighs nested collections and aggregates. Grouped
-aggregates are available on private query endpoints. Set the same flag on
-standalone public sidecars.
-
-For BDS GraphQL, the stack treats PostGraphile as a read-only public query
-surface. The generated mutation plugins are disabled by default, simple list
-fields are omitted in favor of connection-style pagination, request bodies are
-capped, and the dedicated `xian_graphql` database role has a statement timeout.
-The private CLI waits for required tables during startup. The
-[public proxy](../docker/README.md#public-graphql) checks reader access and
-index readiness on every request. Its 1.5 second probe deadline includes
-the optional retry during block publication. Use the ABCI BDS helper routes
-or direct database access for internal maintenance jobs.
-
-This gives you:
-
-- deterministic enforcement inside the Linux container runtime
-- a single override surface for operators and CI
-- a clean separation between consensus logic and host policy
-
-On macOS, these limits apply inside Docker Desktop's Linux VM. You still need
-to size Docker Desktop itself with enough total memory for the number of nodes
-you intend to run.
-
-## Native Linux
-
-If you run the node directly on Linux without Docker, use `systemd`. This is
-the native equivalent of the Compose policy:
-
-```ini
-[Unit]
-Description=Xian Node
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-WorkingDirectory=/opt/xian/xian-abci
-Environment=XIAN_CONFIGS_DIR=/opt/xian/xian-configs
-ExecStart=/opt/xian/.venv/bin/python -m xian.cli.run_node
-Restart=on-failure
-RestartSec=5s
-LimitNOFILE=65536
-TasksMax=512
-MemoryHigh=1.5G
-MemoryMax=2G
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Recommended Linux defaults:
-
-- `LimitNOFILE=65536`
-- `TasksMax=512`
-- `MemoryHigh` below the hard cap so the process gets throttled before the kill
-- `MemoryMax` as the hard bound
-- `Restart=on-failure` rather than ad hoc shell loops
-
-If the node is inside a container on Linux, prefer the container limits and do
-not duplicate `MemoryMax` inside the container host unless you are applying a
-machine-wide policy on top.
-
-## Native macOS
-
-`launchd` is the right process supervisor on macOS for restarts and descriptor
-policy, but it does not give you a cgroup-style hard memory ceiling comparable
-to Linux `MemoryMax`. That is why Docker Desktop is the better default when you
-need hard memory enforcement on macOS.
-
-Minimal `launchd` example:
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
-  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-  <dict>
-    <key>Label</key>
-    <string>io.xian.node</string>
-    <key>ProgramArguments</key>
-    <array>
-      <string>/Users/operator/.local/bin/python</string>
-      <string>-m</string>
-      <string>xian.cli.run_node</string>
-    </array>
-    <key>WorkingDirectory</key>
-    <string>/Users/operator/xian/xian-abci</string>
-    <key>EnvironmentVariables</key>
-    <dict>
-      <key>XIAN_CONFIGS_DIR</key>
-      <string>/Users/operator/xian/xian-configs</string>
-    </dict>
-    <key>KeepAlive</key>
-    <true/>
-    <key>SoftResourceLimits</key>
-    <dict>
-      <key>NumberOfFiles</key>
-      <integer>65536</integer>
-    </dict>
-    <key>HardResourceLimits</key>
-    <dict>
-      <key>NumberOfFiles</key>
-      <integer>65536</integer>
-    </dict>
-  </dict>
-</plist>
-```
-
-Use that for restart behavior and `nofile`, but rely on Docker Desktop if you
-need a hard memory cap on macOS.
-
-## Diagnostics
-
-Memory diagnostics still belong in operator tooling. For the stack, that means
-the localnet helpers such as:
-
-- `scripts/localnet-memwatch.py`
-- `scripts/localnet-leak-hunt.py`
-
-Those tools are appropriate because they observe the runtime from the outside.
-They should not decide transaction validity.
-
-## Operational Logs
-
-Every stack Compose service, including generated localnet nodes and inherited
-IntentKit services, selects Docker's `local` driver in blocking mode. Defaults
-are 50 MiB per segment and five segments per container. Set the positive integer
-`XIAN_DOCKER_LOG_MAX_FILE_MB` and `XIAN_DOCKER_LOG_MAX_FILES` to override these
-bounds. Recreate existing containers to apply changed logging settings. Docker
-owns these files: do not truncate them externally. This size/count policy does
-not guarantee a seven-day age limit for Docker stdout/stderr history.
-
-Node application files independently default to seven days, 50 MiB segments and
-a 250 MiB total budget. `node-configure` forwards `XIAN_APP_LOG_RETENTION_DAYS`,
-`XIAN_APP_LOG_MAX_FILE_MB` and `XIAN_APP_LOG_MAX_TOTAL_MB`. Localnet initialization
-uses the corresponding `XIAN_LOCALNET_APP_LOG_*` settings.
+## Operational logs
 
 The DEX-automation launcher retains bounded stdout and stderr under
 `.artifacts/dex-automation/dex-automation.log`. Its capture process owns the

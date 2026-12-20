@@ -26,85 +26,32 @@ class LocalnetBlockOrderingPhaseTests(unittest.TestCase):
         names = localnet_e2e.E2ERunner.phase_names()
         self.assertLess(names.index("02-xian-py-smoke"), names.index("02-block-cadence"))
         self.assertLess(names.index("02-block-cadence"), names.index("03-contract-orchestration"))
-        import localnet_cadence_checks
-        import localnet_idle_unbond_checks
+        import localnet_malachite_e2e as native
 
-        runner, session = object(), object()
+        runner = object.__new__(localnet_e2e.E2ERunner)
+        runner.nodes = [object()] * 5
+        runner.await_validator_heights = AsyncMock()
+
+        async def committed_block(session, node, method, *, height):
+            self.assertEqual(method, "block")
+            return {
+                "block": {
+                    "header": {"time": f"2026-01-01T00:00:{height:02d}Z"},
+                    "data": {"txs": []},
+                }
+            }
+
+        session = object()
         with (
-            patch.object(
-                localnet_cadence_checks, "cadence_rehearsal", AsyncMock(return_value={"cases": [1]})
-            ) as check,
-            patch.object(
-                localnet_idle_unbond_checks,
-                "positive_unbond_rehearsal",
-                AsyncMock(return_value={"anchored": True}),
-            ) as unbond,
+            patch.object(native, "height", AsyncMock(return_value=4)),
+            patch.object(native, "rpc", committed_block),
+            patch.object(native, "agreement", AsyncMock(return_value={"ok": True})),
         ):
-            result = asyncio.run(localnet_e2e.E2ERunner.block_cadence_phase(runner, session))
-        self.assertEqual(result, {"cadence": {"cases": [1]}, "positive_unbond": {"anchored": True}})
-        check.assert_awaited_once_with(
-            runner, session, label="saturated-retention", expected_pending=False
+            result = asyncio.run(runner.block_cadence_phase(session))
+        runner.await_validator_heights.assert_awaited_once_with(session, 9)
+        self.assertEqual(
+            result["idle_headers"], [{"height": h, "delta_nanos": 10**9} for h in range(5, 10)]
         )
-        unbond.assert_awaited_once_with(runner, session)
-
-    def test_full_suite_selects_periodic_blocks_even_with_throughput_tuning(self):
-        args = localnet_e2e.build_parser().parse_args([])
-        with (
-            patch.dict("os.environ", {"XIAN_LOCALNET_PROFILE": "throughput"}, clear=True),
-            patch.object(localnet_e2e, "load_stack_env", return_value={}),
-        ):
-            env = localnet_e2e.make_localnet_env(args)
-        self.assertEqual(env["XIAN_LOCALNET_BLOCK_POLICY_MODE"], "periodic")
-        self.assertEqual(env["XIAN_LOCALNET_BLOCK_POLICY_INTERVAL"], "1s")
-
-    def test_full_suite_refuses_an_explicit_incompatible_block_policy(self):
-        args = localnet_e2e.build_parser().parse_args([])
-        with (
-            patch.dict("os.environ", {"XIAN_LOCALNET_BLOCK_POLICY_MODE": "on_demand"}, clear=True),
-            patch.object(localnet_e2e, "load_stack_env", return_value={}),
-        ):
-            with self.assertRaisesRegex(localnet_e2e.E2EError, "requires periodic"):
-                localnet_e2e.make_localnet_env(args)
-
-    def test_full_suite_uses_defaults_for_make_exported_empty_policy_values(self):
-        args = localnet_e2e.build_parser().parse_args([])
-        for mode, interval, expected_interval in (
-            ("", "", "1s"),
-            ("periodic", "", "1s"),
-            ("", "2s", "2s"),
-        ):
-            with (
-                self.subTest(mode=mode, interval=interval),
-                patch.dict(
-                    "os.environ",
-                    {
-                        "XIAN_LOCALNET_BLOCK_POLICY_MODE": mode,
-                        "XIAN_LOCALNET_BLOCK_POLICY_INTERVAL": interval,
-                    },
-                    clear=True,
-                ),
-                patch.object(localnet_e2e, "load_stack_env", return_value={}),
-            ):
-                env = localnet_e2e.make_localnet_env(args)
-                self.assertEqual(env["XIAN_LOCALNET_BLOCK_POLICY_MODE"], "periodic")
-                self.assertEqual(env["XIAN_LOCALNET_BLOCK_POLICY_INTERVAL"], expected_interval)
-
-    def test_full_suite_preserves_an_explicit_periodic_interval(self):
-        args = localnet_e2e.build_parser().parse_args([])
-        with (
-            patch.dict(
-                "os.environ",
-                {
-                    "XIAN_LOCALNET_BLOCK_POLICY_MODE": "periodic",
-                    "XIAN_LOCALNET_BLOCK_POLICY_INTERVAL": "2s",
-                },
-                clear=True,
-            ),
-            patch.object(localnet_e2e, "load_stack_env", return_value={}),
-        ):
-            self.assertEqual(
-                localnet_e2e.make_localnet_env(args)["XIAN_LOCALNET_BLOCK_POLICY_INTERVAL"], "2s"
-            )
 
     def test_block_ordering_phase_is_part_of_five_node_e2e_sequence(self) -> None:
         phase_names = localnet_e2e.E2ERunner.phase_names()

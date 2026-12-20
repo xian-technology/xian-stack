@@ -30,13 +30,13 @@ else:
 
 
 class LocalnetE2EExpansionTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(localnet_e2e, "OUTPUT_ROOT", Path(directory)))
+
     def test_members_vote_rejects_missing_or_ambiguous_receipt_ids(self):
         args = localnet_e2e.build_parser().parse_args([])
-        with (
-            tempfile.TemporaryDirectory() as tmpdir,
-            patch.object(localnet_e2e, "OUTPUT_ROOT", Path(tmpdir)),
-        ):
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         event = {
             "contract": "validators",
             "event": "ValidatorProposalSubmitted",
@@ -112,22 +112,20 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
         import json
 
         args = localnet_e2e.build_parser().parse_args([])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
-            with patch.object(
-                localnet_e2e,
-                "collect_failure_diagnostics",
-                AsyncMock(side_effect=RuntimeError("Docker unavailable")),
-            ):
-                with self.assertRaisesRegex(ValueError, "original failure"):
-                    asyncio.run(
-                        runner.run_phase(
-                            "23-committed-nonce",
-                            AsyncMock(side_effect=ValueError("original failure")),
-                        )
+        runner = localnet_e2e.E2ERunner(args)
+        with patch.object(
+            localnet_e2e,
+            "collect_failure_diagnostics",
+            AsyncMock(side_effect=RuntimeError("Docker unavailable")),
+        ):
+            with self.assertRaisesRegex(ValueError, "original failure"):
+                asyncio.run(
+                    runner.run_phase(
+                        "23-committed-nonce",
+                        AsyncMock(side_effect=ValueError("original failure")),
                     )
-            result = json.loads((runner.output_dir / "23-committed-nonce.json").read_text())
+                )
+        result = json.loads((runner.output_dir / "23-committed-nonce.json").read_text())
         self.assertFalse(result["ok"])
         self.assertIn("original failure", result["details"]["error"])
         self.assertIn("Docker unavailable", result["details"]["diagnostics_error"])
@@ -141,58 +139,23 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
         async def client(*_args):
             yield deployment_client
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
-            runner.nodes = [self._node(0, "http://127.0.0.1:26657")]
-            runner.network = {"chain_id": "local-test"}
-            with (
-                patch.object(runner, "client", client),
-                patch.object(runner, "wait_for_uniform_node_state", new_callable=AsyncMock),
-                patch.object(localnet_e2e, "ensure_positive_submission", return_value={}),
-                patch.object(localnet_e2e, "check_live_abci", new_callable=AsyncMock),
-                patch.object(
-                    localnet_e2e,
-                    "compare_app_hash_window",
-                    new_callable=AsyncMock,
-                    return_value={"ok": False},
-                ),
-            ):
-                with self.assertRaisesRegex(localnet_e2e.E2EError, "app hashes diverged"):
-                    asyncio.run(runner.abci_consistency_phase(object()))
-
-    def test_secondary_bds_owns_and_cleans_up_its_database_volume(self) -> None:
-        args = localnet_e2e.build_parser().parse_args([])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
-            with (
-                patch.object(localnet_e2e.subprocess, "run") as remove,
-                patch.object(localnet_e2e, "run_cmd") as run,
-                patch.object(
-                    localnet_e2e,
-                    "wait_for_container_state",
-                    new_callable=AsyncMock,
-                    return_value="healthy",
-                ),
-            ):
-                run.return_value.stdout = "127.0.0.1:32123\n"
-                asyncio.run(runner.start_secondary_bds_postgres())
-                command = run.call_args_list[0].args[0]
-                self.assertEqual(command[command.index("--volume") + 1], "/var/lib/postgresql")
-                self.assertIn("SELECT 1", command[command.index("--health-cmd") + 1])
-                self.assertIn("-v", remove.call_args.args[0])
-                runner.cleanup_secondary_bds_postgres()
-                self.assertEqual(
-                    remove.call_args.args[0],
-                    [
-                        "docker",
-                        "rm",
-                        "-f",
-                        "-v",
-                        runner.secondary_bds_container_name(),
-                    ],
-                )
+        runner = localnet_e2e.E2ERunner(args)
+        runner.nodes = [self._node(0, "http://127.0.0.1:26657")]
+        runner.network = {"chain_id": "local-test"}
+        with (
+            patch.object(runner, "client", client),
+            patch.object(runner, "wait_for_uniform_node_state", new_callable=AsyncMock),
+            patch.object(localnet_e2e, "ensure_positive_submission", return_value={}),
+            patch.object(localnet_e2e, "check_live_abci", new_callable=AsyncMock),
+            patch.object(
+                localnet_e2e,
+                "compare_app_hash_window",
+                new_callable=AsyncMock,
+                return_value={"ok": False},
+            ),
+        ):
+            with self.assertRaisesRegex(localnet_e2e.E2EError, "app hashes diverged"):
+                asyncio.run(runner.abci_consistency_phase(object()))
 
     def test_nested_uv_commands_preserve_patch_python_version(self) -> None:
         expected = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
@@ -232,9 +195,6 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
             rpc_url=rpc_url,
             rpc_port=26657 + index,
             p2p_port=26656 + index,
-            metrics_port=26660 + index,
-            abci_container=f"xian-node-{index}",
-            cometbft_container=f"xian-node-{index}",
             account_public_key=f"pub-{index}",
             account_private_key=f"priv-{index}",
             bds_node=bds_node,
@@ -280,7 +240,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
             )
 
     def test_retrieval_phase_covers_direct_bds_transaction_queries(self) -> None:
-        phase_source = inspect.getsource(localnet_e2e.E2ERunner.retrieval_phase)
+        phase_source = inspect.getsource(localnet_e2e.ApplicationChecks.retrieval_phase)
         query_surface_source = inspect.getsource(localnet_e2e.exercise_bds_query_surface)
 
         self.assertIn("assert_canonical_bds_tx_payload", phase_source)
@@ -496,9 +456,8 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
         expected = ["0.6", "0.1", "0.1", "0.2"]
         old = ["0.7", "0", "0", "0.3"]
         for initial in (expected, old):
-            with self.subTest(initial=initial), tempfile.TemporaryDirectory() as tmpdir:
+            with self.subTest(initial=initial):
                 args = localnet_e2e.build_parser().parse_args([])
-                args.resume_dir = tmpdir
                 runner = localnet_e2e.E2ERunner(args)
                 runner.validator_wallets = [object() for _ in range(5)]
                 runner.nodes = [self._node(i, f"http://node-{i}") for i in range(5)]
@@ -538,11 +497,6 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
     def test_cli_exposes_throughput_mix_sizing_knobs(self) -> None:
         args = localnet_e2e.build_parser().parse_args(
             [
-                "--start-phase",
-                "08-throughput-mix",
-                "--resume-dir",
-                "/tmp/localnet-e2e",
-                "--no-bootstrap",
                 "--no-build",
                 "--transfer-fanout-ops",
                 "12",
@@ -557,7 +511,6 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
             ]
         )
 
-        self.assertEqual("08-throughput-mix", args.start_phase)
         self.assertEqual(12, args.transfer_fanout_ops)
         self.assertEqual(7, args.contract_heavy_ops)
         self.assertEqual(3, args.throughput_wallet_count)
@@ -571,9 +524,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
                 "123",
             ]
         )
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
 
         config = runner.default_client_config()
 
@@ -582,9 +533,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_finalize_summary_includes_phase_stabilizations(self) -> None:
         args = localnet_e2e.build_parser().parse_args([])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         runner.phase_stabilizations = [
             {
                 "phase": "02-xian-py-smoke",
@@ -640,20 +589,9 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
         with self.assertRaisesRegex(localnet_e2e.E2EError, "receipt missing"):
             localnet_e2e.ensure_positive_submission(submission, label="demo")
 
-    def test_max_receipt_height_uses_lagged_transaction_heights(self) -> None:
-        self.assertEqual(
-            57,
-            localnet_e2e.max_receipt_height(
-                [{"height": "41"}, {"height": 57}, {"height": None}],
-                fallback=50,
-            ),
-        )
-
     def test_workload_subprocess_inherits_localnet_rpc_timeout(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "123"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         captured_cmd = []
 
         def fake_run_cmd(cmd, *, cwd):
@@ -727,9 +665,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_stabilize_nodes_can_recover_to_highest_observed_height(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         runner.nodes = [
             self._node(0, "http://node-0"),
             self._node(1, "http://node-1"),
@@ -765,9 +701,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_stabilize_nodes_fails_lagging_nodes_without_restart(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         runner.nodes = [
             self._node(0, "http://node-0"),
             self._node(1, "http://node-1"),
@@ -804,9 +738,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_stabilize_nodes_can_require_height_progress(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         runner.nodes = [
             self._node(0, "http://node-0"),
             self._node(1, "http://node-1"),
@@ -838,9 +770,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_healthy_submission_node_skips_bds_and_lagging_nodes(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         runner.nodes = [
             self._node(0, "http://node-0", bds_node=True),
             self._node(1, "http://node-1"),
@@ -872,9 +802,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_healthy_submission_node_does_not_probe_bds_abci(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         runner.nodes = [
             self._node(0, "http://node-0", bds_node=True),
             self._node(1, "http://node-1"),
@@ -914,9 +842,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_healthy_submission_node_skips_unresponsive_abci_nodes(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         runner.nodes = [
             self._node(0, "http://node-0", bds_node=True),
             self._node(1, "http://node-1"),
@@ -955,9 +881,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_healthy_submission_node_honors_excluded_indices(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         runner.nodes = [
             self._node(0, "http://node-0", bds_node=True),
             self._node(1, "http://node-1"),
@@ -990,9 +914,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_next_nonce_with_rpc_failover_retries_on_read_timeout(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         runner.nodes = [
             self._node(0, "http://node-0", bds_node=True),
             self._node(1, "http://node-1"),
@@ -1042,9 +964,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_broadcast_failover_uses_broadcast_response_hash(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         runner.nodes = [self._node(0, "http://node-0")]
         runner.network = {"chain_id": "test-chain"}
         runner.next_nonce_with_rpc_failover = AsyncMock(return_value=(7, 0))
@@ -1096,9 +1016,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_broadcast_failover_uses_receipts_without_inventing_admission(self) -> None:
         args = localnet_e2e.build_parser().parse_args([])
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            args.resume_dir = tmp_dir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         runner.nodes = [self._node(0, "http://node-0")]
         runner.network = {"chain_id": "test-chain"}
         runner.next_nonce_with_rpc_failover = AsyncMock(return_value=(7, 0))
@@ -1106,7 +1024,17 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
         wait_for_receipt = AsyncMock(return_value={"success": True, "result": {}})
         runner.wait_for_tx_receipt_via_healthy_node = wait_for_receipt
         cases = (
-            ({"error": {"message": "tx already exists in cache"}}, True, "unknown"),
+            (
+                {
+                    "result": {
+                        "code": 1,
+                        "codespace": "mempool",
+                        "log": "tx already exists in mempool",
+                    }
+                },
+                True,
+                "unknown",
+            ),
             ({"result": {"code": 1, "codespace": "mempool"}}, False, "unknown"),
             ({"result": {"code": 1, "codespace": "xian"}}, True, "rejected"),
         )
@@ -1140,9 +1068,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_recover_lagging_nodes_restarts_abci_unresponsive_node(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         runner.nodes = [
             self._node(0, "http://node-0"),
             self._node(1, "http://node-1"),
@@ -1181,136 +1107,9 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
         self.assertFalse(result["before"]["node-1"]["ok"])
         self.assertTrue(result["after"]["node-1"]["abci_query_ready"])
 
-    def test_node_report_snapshot_waits_for_height_convergence(self) -> None:
-        args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
-        runner.network = {"chain_id": "test-chain", "nodes": []}
-        lagging_report = {
-            "ok": False,
-            "checks": {
-                "uniform_execution_mode": True,
-                "all_nodes_report_xian_vm": True,
-                "all_nodes_not_catching_up": True,
-                "height_spread_within_tolerance": False,
-            },
-            "totals": {"height_spread": 3},
-            "errors": [],
-            "nodes": [
-                {"moniker": "node-0", "height": 42, "catching_up": False},
-                {"moniker": "node-1", "height": 39, "catching_up": False},
-            ],
-        }
-        healthy_report = {
-            **lagging_report,
-            "ok": True,
-            "checks": {
-                **lagging_report["checks"],
-                "height_spread_within_tolerance": True,
-            },
-            "totals": {"height_spread": 1},
-            "nodes": [
-                {"moniker": "node-0", "height": 43, "catching_up": False},
-                {"moniker": "node-1", "height": 42, "catching_up": False},
-            ],
-        }
-
-        with (
-            patch.object(
-                localnet_e2e,
-                "collect_localnet_node_report",
-                side_effect=[lagging_report, healthy_report],
-            ) as collect_report,
-            patch.object(localnet_e2e.asyncio, "sleep", AsyncMock()) as sleep,
-        ):
-            result = asyncio.run(runner.collect_node_report_snapshot(timeout_seconds=5.0))
-
-        self.assertIs(healthy_report, result)
-        self.assertEqual(2, collect_report.call_count)
-        sleep.assert_awaited_once()
-
-    def test_node_report_snapshot_does_not_poll_after_deadline(self) -> None:
-        args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
-        runner.network = {"chain_id": "test-chain", "nodes": []}
-        lagging_report = {
-            "ok": False,
-            "checks": {"height_spread_within_tolerance": False},
-            "totals": {"height_spread": 3},
-            "errors": [],
-            "nodes": [
-                {"moniker": "node-0", "height": 42, "catching_up": False},
-                {"moniker": "node-1", "height": 39, "catching_up": False},
-            ],
-        }
-
-        now = [100.0]
-
-        async def advance_clock(delay: float) -> None:
-            now[0] += delay
-
-        with (
-            patch.object(
-                localnet_e2e,
-                "collect_localnet_node_report",
-                return_value=lagging_report,
-            ) as collect_report,
-            patch.object(
-                localnet_e2e.asyncio,
-                "sleep",
-                AsyncMock(side_effect=advance_clock),
-            ) as sleep,
-            patch.object(localnet_e2e.time, "monotonic", side_effect=lambda: now[0]),
-        ):
-            with self.assertRaisesRegex(localnet_e2e.E2EError, '"height_spread": 3'):
-                asyncio.run(runner.collect_node_report_snapshot(timeout_seconds=1.0))
-
-        collect_report.assert_called_once()
-        sleep.assert_awaited_once_with(1.0)
-
-    def test_node_report_snapshot_reports_lagging_heights_after_timeout(self) -> None:
-        args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
-        runner.network = {"chain_id": "test-chain", "nodes": []}
-        lagging_report = {
-            "ok": False,
-            "checks": {
-                "uniform_execution_mode": True,
-                "all_nodes_report_xian_vm": True,
-                "all_nodes_not_catching_up": True,
-                "height_spread_within_tolerance": False,
-            },
-            "totals": {"height_spread": 3},
-            "errors": [],
-            "nodes": [
-                {"moniker": "node-0", "height": 42, "catching_up": False},
-                {"moniker": "node-1", "height": 39, "catching_up": False},
-            ],
-        }
-
-        with patch.object(
-            localnet_e2e,
-            "collect_localnet_node_report",
-            return_value=lagging_report,
-        ) as collect_report:
-            with self.assertRaisesRegex(
-                localnet_e2e.E2EError,
-                '"height_spread": 3',
-            ):
-                asyncio.run(runner.collect_node_report_snapshot(timeout_seconds=0.0))
-
-        collect_report.assert_called_once()
-
     def test_governance_approval_can_use_custom_status_readers(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         send_labels = []
         status_reads = []
 
@@ -1371,9 +1170,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_members_vote_approval_uses_async_broadcasts(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         send_labels = []
         vote_submitted = False
 
@@ -1440,9 +1237,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_members_vote_uses_receipt_id_and_waits_for_committed_state(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "1"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         state_reads = []
         counter_reads = []
         vote_ids = []
@@ -1498,9 +1293,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_members_vote_rejects_missing_or_invalid_receipt_id(self) -> None:
         args = localnet_e2e.build_parser().parse_args([])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         for ids in ([], [0], [True], ["1"], [1, 2]):
             with self.subTest(ids=ids):
                 runner.submit_tx = AsyncMock(
@@ -1531,9 +1324,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_members_vote_stops_when_fresh_reader_sees_approval(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
 
         state = {
             "status": "pending",
@@ -1646,9 +1437,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_uniform_state_wait_requires_stable_nodes_before_retry(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         runner.nodes = [
             self._node(0, "http://node-0"),
             self._node(1, "http://node-1"),
@@ -1690,9 +1479,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_uniform_state_wait_extends_deadline_after_stability_wait(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         runner.nodes = [
             self._node(0, "http://node-0"),
             self._node(1, "http://node-1"),
@@ -1737,9 +1524,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_fund_wallets_uses_broadcast_failover(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         runner.nodes = [self._node(0, "http://node-0")]
         runner.founder_wallet = SimpleNamespace(public_key="founder")
         runner.network = {"chain_id": "test-chain"}
@@ -1782,9 +1567,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_fund_wallets_uses_fixed_decimal_for_fractional_topup(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         runner.nodes = [self._node(0, "http://node-0")]
         runner.founder_wallet = SimpleNamespace(public_key="founder")
         runner.network = {"chain_id": "test-chain"}
@@ -1827,9 +1610,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
     def test_submit_contract_with_broadcast_failover_uses_submission_contract(self) -> None:
         args = localnet_e2e.build_parser().parse_args(["--rpc-timeout-seconds", "30"])
-        with tempfile.TemporaryDirectory() as tmpdir:
-            args.resume_dir = tmpdir
-            runner = localnet_e2e.E2ERunner(args)
+        runner = localnet_e2e.E2ERunner(args)
         runner.send_tx_with_broadcast_failover = AsyncMock(return_value="submission")
         wallet = SimpleNamespace(public_key="wallet-0")
 
@@ -1911,6 +1692,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
                     label="DEBUG stage=execute_tx",
                     timeout_seconds=1.0,
                     poll_interval_seconds=0.0,
+                    paths=lambda _: [],
                 )
             )
 
@@ -1938,6 +1720,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
                     label="TRACE stage=finalize_tx_result",
                     timeout_seconds=0.0,
                     poll_interval_seconds=0.0,
+                    paths=lambda _: [],
                 )
             )
 

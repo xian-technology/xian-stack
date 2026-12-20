@@ -6,9 +6,7 @@ import asyncio
 import base64
 import hashlib
 import json
-import os
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 
@@ -20,38 +18,6 @@ from xian_py.wallet import Wallet
 STACK = Path(__file__).resolve().parents[1]
 # Covers typed Transfer event validation as well as ordinary currency writes.
 CURRENCY_TRANSFER_CHI = 500
-# Check contracts deploy for at most ~2,400 chi on the rev-11 VM; the chain
-# caps a transaction at 200,000 chi by default.
-
-# The node image carries these executables. Temporary observers
-# run both locally, so they do not depend on an image-specific supervisor.
-OBSERVER_COMMAND = """set -e
-python -S - <<'PYCONFIG'
-import hashlib, json, os, time
-from pathlib import Path
-expected = json.loads(os.environ['XIAN_E2E_CONFIG_HASHES'])
-root = Path('/root/.cometbft')
-deadline = time.monotonic() + 30
-while True:
-    try:
-        ready = all(hashlib.sha256((root / name).read_bytes()).hexdigest() == digest
-                    for name, digest in expected.items())
-    except OSError:
-        ready = False
-    if ready:
-        break
-    if time.monotonic() >= deadline:
-        raise SystemExit('Observer configuration did not become visible inside the container')
-    time.sleep(0.1)
-PYCONFIG
-xian-abci &
-app_pid=$!
-cometbft node --rpc.laddr tcp://0.0.0.0:26657 &
-comet_pid=$!
-trap 'kill "$app_pid" "$comet_pid" 2>/dev/null; wait' EXIT
-trap 'exit 143' TERM INT
-wait -n "$app_pid" "$comet_pid"
-"""
 
 
 def require(condition, message):
@@ -176,7 +142,7 @@ def prepared(runner, signer, nonce, contract, function, kwargs, chi=15000):
     )
 
 
-async def broadcast(session, node, tx, *, accepted=True, allow_cached=False):
+async def broadcast(session, node, tx, *, accepted=True):
     async with session.post(
         node.rpc_url,
         json={
@@ -190,10 +156,6 @@ async def broadcast(session, node, tx, *, accepted=True, allow_cached=False):
         payload = await response.json()
     if "error" in payload:
         text = json.dumps(payload["error"]).lower()
-        if allow_cached and (
-            "already exists in cache" in text or "already exists in mempool" in text
-        ):
-            return {"cached": True, "hash": tx.tx_hash}
         require(
             not accepted and ("too large" in text or "too big" in text),
             f"Unexpected broadcast RPC error: {payload}",
@@ -243,39 +205,6 @@ async def deploy(runner, session, label, source):
             )
     await agreement(session, runner.nodes, window=1)
     return name
-
-
-def config_hashes(home):
-    return json.dumps(
-        {
-            str(path.relative_to(home)): hashlib.sha256(path.read_bytes()).hexdigest()
-            for path in sorted((home / "config").rglob("*"))
-            if path.is_file()
-            and path.name not in {"addrbook.json", "node_key.json", "priv_validator_key.json"}
-        },
-        sort_keys=True,
-    )
-
-
-def write_config(path, text):
-    """Publish complete config files before a container reads the bind mount."""
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
-            temporary = Path(stream.name)
-            stream.write(text)
-            stream.flush()
-            os.fsync(stream.fileno())
-        if path.exists():
-            temporary.chmod(path.stat().st_mode)
-        temporary.replace(path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
-
-
-def config_path(node):
-    return STACK / ".localnet" / node.moniker / ".cometbft" / "config" / "xian.toml"
 
 
 PROBE_SOURCE = """counts = Hash(default_value=0)

@@ -30,7 +30,7 @@ def _require(condition, reason):
 
 
 def execution_hash(execution):
-    """Get the application hash from a finalized receipt, not its CometBFT hash."""
+    """Read the application execution hash from a finalized receipt."""
     value = execution.get("hash") if isinstance(execution, dict) else None
     _require(
         isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value),

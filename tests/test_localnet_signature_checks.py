@@ -104,7 +104,7 @@ def test_live_genesis_time_oracle_checks_committed_contract_metadata(
             ]
         },
     }
-    path = tmp_path / ".localnet/node-0/.cometbft/config/genesis.json"
+    path = tmp_path / "network/genesis.json"
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(genesis))
     runner.genesis_path = lambda _node: path

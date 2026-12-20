@@ -49,33 +49,26 @@ class LocalnetX402PhaseTests(unittest.TestCase):
 
         args = localnet_e2e.build_parser().parse_args(
             [
-                "--start-phase",
-                "03-x402-exact",
-                "--resume-dir",
-                "/tmp/localnet-e2e",
-                "--no-bootstrap",
+                "--suite",
+                "x402",
                 "--no-build",
             ]
         )
 
-        self.assertEqual("03-x402-exact", args.start_phase)
-        self.assertEqual("/tmp/localnet-e2e", args.resume_dir)
+        self.assertEqual("x402", args.suite)
         self.assertFalse(args.intentkit_x402)
 
     def test_intentkit_x402_phase_is_opt_in(self) -> None:
         args = localnet_e2e.build_parser().parse_args(
             [
-                "--start-phase",
-                "03-intentkit-x402",
-                "--resume-dir",
-                "/tmp/localnet-e2e",
+                "--suite",
+                "intentkit-x402",
                 "--intentkit-x402",
-                "--no-bootstrap",
                 "--no-build",
             ]
         )
 
-        self.assertEqual("03-intentkit-x402", args.start_phase)
+        self.assertEqual("intentkit-x402", args.suite)
         self.assertTrue(args.intentkit_x402)
 
     def test_parse_json_stdout_accepts_prefixed_logs(self) -> None:

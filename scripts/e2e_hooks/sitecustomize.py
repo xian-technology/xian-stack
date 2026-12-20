@@ -1,8 +1,4 @@
-"""One-shot fault injection installed only into disposable E2E containers.
-
-This file is never packaged into node images. The harness copies it into one
-container, restarts that container, and removes it in a finally block.
-"""
+"""Inject a single commit fault into a disposable Malachite application process."""
 
 import importlib
 import json
@@ -11,10 +7,10 @@ import signal
 from pathlib import Path
 
 from contracting.storage.driver import Driver
+from xian.xian_abci import Xian
 
 commit_module = importlib.import_module("xian.methods.commit")
-native_arm = os.environ.get("XIAN_E2E_TEST_ARM")
-arm_path = Path(native_arm or "/root/.cometbft/e2e-fault.json")
+arm_path = Path(os.environ["XIAN_E2E_TEST_ARM"])
 hit_path = arm_path.with_suffix(".hit.json")
 original_commit = Driver.commit
 original_mirror = commit_module.try_write_latest_block
@@ -22,7 +18,7 @@ candidate = None
 
 
 def crash(plan):
-    # Remove the arm before killing so CometBFT replay can make progress.
+    # Remove the arm before killing so replay can make progress.
     arm_path.unlink()
     with hit_path.open("w") as stream:
         json.dump({**plan, "pid": os.getpid()}, stream)
@@ -53,18 +49,17 @@ def write_mirror(*args, **kwargs):
     return result
 
 
-if native_arm:
-    from xian.xian_abci import Xian
+original_response = Xian.commit_decided_block
 
-    original_response = Xian.commit_decided_block
 
-    async def commit_response(self, request):
-        result = await original_response(self, request)
-        if candidate is not None and candidate["stage"] == "before_response":
-            crash(candidate)
-        return result
+async def commit_response(self, request):
+    result = await original_response(self, request)
+    if candidate is not None and candidate["stage"] == "before_response":
+        crash(candidate)
+    return result
 
-    Xian.commit_decided_block = commit_response
+
+Xian.commit_decided_block = commit_response
 
 
 Driver.commit = commit

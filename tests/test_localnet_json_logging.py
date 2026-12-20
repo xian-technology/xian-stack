@@ -112,7 +112,7 @@ def test_trace_requires_utc_and_metadata_message(mutation):
         trace_record(json.dumps(record), {TX})
 
 
-def test_phase_runs_debug_plain_trace_json_then_info_plain(monkeypatch):
+def test_phase_runs_debug_plain_trace_json_then_info_plain(monkeypatch, tmp_path):
     runner = object.__new__(e2e.E2ERunner)
     runner.nodes = [SimpleNamespace(moniker=f"node-{i}") for i in range(5)]
     runner.seed = "public-test-seed"
@@ -123,14 +123,20 @@ def test_phase_runs_debug_plain_trace_json_then_info_plain(monkeypatch):
     runner.stabilize_nodes = AsyncMock()
     modes = []
     monkeypatch.setattr(e2e, "update_logging_config", lambda **kw: modes.append(kw))
-    monkeypatch.setattr(e2e, "log_positions_by_node", lambda nodes: {})
+    runner.native = SimpleNamespace(network=SimpleNamespace(home=tmp_path))
+    for node in runner.nodes:
+        home = tmp_path / node.moniker
+        home.mkdir()
+        (home / "app.log").write_text("application started")
+        (home / "node.log").write_text("starting Xian Malachite node")
+
     monkeypatch.setattr(e2e, "derive_wallet", lambda seed, label: SimpleNamespace(public_key=label))
     # The node logs a CheckTx refusal at DEBUG with the raw transaction hash.
     rejection_line = "Rejected transaction during CheckTx | stage=check_tx raw_tx_hash=" + "c" * 64
     monkeypatch.setattr(
         e2e,
         "collect_log_matches",
-        lambda nodes, positions, matcher: {
+        lambda nodes, positions, matcher, *, paths: {
             "node-0": [line for line in [rejection_line] if matcher(line)]
         },
     )
@@ -203,11 +209,17 @@ def test_failed_phase_restores_config_preserves_primary_error_without_restart(
     monkeypatch, restore_fails
 ):
     runner = object.__new__(e2e.E2ERunner)
+    runner.nodes = []
     runner._logging_phase_checks = AsyncMock(side_effect=RuntimeError("primary failure"))
     runner.restart_localnet_and_wait_ready = AsyncMock()
 
     def restore(**kwargs):
-        assert kwargs == {"level": "INFO", "trace_logging": False, "json_logging": False}
+        assert kwargs == {
+            "config_paths": [],
+            "level": "INFO",
+            "trace_logging": False,
+            "json_logging": False,
+        }
         if restore_fails:
             raise ValueError("cleanup failure")
 

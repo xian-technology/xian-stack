@@ -5,14 +5,11 @@
       "engine",
       "chain_id",
       "validators",
-      "network",
-      "network_addresses",
-      "idle_unbond_preflight"
+      "network"
     ],
     "01-health": [
       "consensus",
-      "nodes",
-      "service_bds"
+      "nodes"
     ],
     "02-abci-consistency": [
       "app_hash",
@@ -39,10 +36,8 @@
       "wallets"
     ],
     "02-block-cadence": [
-      "cadence",
       "idle_headers",
-      "consensus",
-      "positive_unbond"
+      "consensus"
     ],
     "03-atomic-rollback": [
       "baseline",
@@ -127,7 +122,6 @@
       "chain_id",
       "consensus",
       "elapsed_seconds",
-      "memory",
       "ok",
       "receipt_resolution",
       "scenario",
@@ -159,7 +153,6 @@
       "chain_id",
       "consensus",
       "elapsed_seconds",
-      "memory",
       "ok",
       "receipt_resolution",
       "scenario",
@@ -197,29 +190,12 @@
     ],
     "09-bds-catchup": [
       "receipt",
-      "indexed_claims",
-      "backlog",
-      "recovered",
       "indexed_transaction",
       "typed_sets",
-      "baseline_status",
-      "catchup_height",
-      "catchup_receipts",
-      "catchup_tx_hashes",
-      "indexed_events_for_last_tx",
-      "indexed_state_for_last_tx",
-      "indexed_tx_sample",
-      "lagged_status",
-      "outage_query_pressure",
-      "postgres_recovered_state",
-      "postgres_stopped_state",
-      "pre_catchup_node_recovery",
-      "primary_postgres_cleanup",
-      "recovered_status",
-      "recovery_query_pressure",
-      "secondary_bds",
-      "typed_set_refresh",
-      "typed_sets_primary_recovered"
+      "backlog",
+      "recovered",
+      "consensus",
+      "indexed_claims"
     ],
     "10-retrieval-surfaces": [
       "native_certificate",
@@ -293,7 +269,6 @@
     ],
     "13-state-patch": [
       "activation_wait_timeout_seconds",
-      "existing_patch",
       "governance_min_patch_delay",
       "governance_patch",
       "indexed_state_patches",
@@ -316,7 +291,6 @@
       "restart_checkpoint",
       "default_off",
       "genesis_commitment",
-      "funded_snapshot",
       "validators",
       "funded_pairs",
       "receipts",
@@ -361,15 +335,9 @@
       "height",
       "app_hash",
       "block_id",
-      "observers",
-      "snapshot",
-      "negative_restores",
-      "retention",
-      "historical_evidence",
-      "restarts",
-      "public_state_patch_bundles",
-      "retention_checkpoint",
-      "restored_retention"
+      "common_block",
+      "consensus",
+      "voting_power"
     ],
     "23-committed-nonce": [
       "checks",
@@ -394,138 +362,13 @@
       "execution_limit_receipt",
       "max_block_bytes",
       "max_tx_bytes",
-      "oversized_rejection",
-      "proposal_timeout"
+      "oversized_rejection"
     ],
     "26-replay-determinism": [
       "checkpoint",
       "followed",
       "bad_digest_rejected",
-      "certified_snapshot",
-      "corpus",
-      "replay",
-      "positive_unbond_retained"
-    ]
-  },
-  "protocol": {
-    "00-bootstrap": [
-      "network"
-    ],
-    "01-health": [
-      "active_validators",
-      "governance_members",
-      "nodes",
-      "policy"
-    ],
-    "02-generic-governance": [
-      "approval",
-      "deploy",
-      "funding",
-      "original_value",
-      "probe_contract",
-      "updated_value"
-    ],
-    "03-state-patch": [
-      "activation_wait_timeout_seconds",
-      "governance_min_patch_delay",
-      "governance_patch",
-      "node_recovery",
-      "probe_status",
-      "proposal_final",
-      "proposal_receipt",
-      "vote_receipts"
-    ],
-    "04-manual-members": [
-      "add_member",
-      "live_after_power",
-      "live_after_readd",
-      "live_after_remove",
-      "reapprove",
-      "register",
-      "remove_member",
-      "set_member_power",
-      "update_registration",
-      "validator_after_power",
-      "validator_after_readd",
-      "validator_after_remove",
-      "validator_pending"
-    ],
-    "05-auto-delegation": [
-      "active_after_jail",
-      "active_after_policy",
-      "active_after_rebalance",
-      "active_after_unjail",
-      "approvals",
-      "bond_self",
-      "claim_unbond",
-      "dao_balance_after_slash",
-      "dao_balance_before_slash",
-      "delegate",
-      "delegation",
-      "delegator_approval",
-      "jail_vote",
-      "jailed_validator",
-      "live_after_policy",
-      "pending_unbond",
-      "pending_unbond_after_claim",
-      "pending_unbond_ids",
-      "policy_recovery",
-      "policy_update",
-      "pre_policy_recovery",
-      "rebalance_after_delegate",
-      "rebalance_after_unjail",
-      "reward_distribution_after_claim",
-      "reward_distribution_before_rebalance",
-      "slash_vote",
-      "undelegate",
-      "unjail_vote",
-      "unjailed_validator",
-      "validator_after_slash"
-    ],
-    "06-hybrid": [
-      "active_after_approval",
-      "active_after_remove",
-      "active_before_approval",
-      "add_member",
-      "approve_bond",
-      "approve_registration",
-      "bond_self",
-      "live_after_hybrid",
-      "phase_recovery",
-      "policy_after_switch",
-      "rebalance_before_approval",
-      "register",
-      "remove_candidate",
-      "switch_to_hybrid",
-      "validator_after_remove"
-    ],
-    "07-evidence": [
-      "active_after",
-      "active_before",
-      "dao_balance_after",
-      "dao_balance_before",
-      "evidence_broadcast",
-      "expected_slash",
-      "live_after",
-      "live_replacement_present",
-      "live_target_absent_after",
-      "live_target_present_before",
-      "phase_recovery",
-      "policy",
-      "validator_after",
-      "validator_before"
-    ],
-    "08-leave-announcement": [
-      "active_after_rebalance",
-      "active_before",
-      "announce_leave",
-      "leave_before_delay_failure",
-      "live_after_rebalance",
-      "phase_recovery",
-      "rebalance_after_announce",
-      "validator_after_announce",
-      "validator_after_rebalance",
-      "validator_before"
+      "certified_snapshot"
     ]
   }
 }

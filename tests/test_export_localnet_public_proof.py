@@ -71,7 +71,7 @@ def test_export_keeps_only_reviewed_phase_fields_and_never_runtime_files(tmp_pat
         ),
     )
     write(run / "operator-bundle.json", {"private_key": secret})
-    write(run / "homes/config/priv_validator_key.json", {"priv_key": {"value": secret}})
+    write(run / "malachite/node-0/validator.key", {"priv_key": {"value": secret}})
     write(
         run / "15-native-xian-matrict.json",
         phase(
@@ -117,28 +117,6 @@ def test_export_keeps_only_reviewed_phase_fields_and_never_runtime_files(tmp_pat
     manifest = json.loads((out / "manifest.json").read_text())
     for entry in manifest["files"]:
         assert hashlib.sha256((out / entry["path"]).read_bytes()).hexdigest() == entry["sha256"]
-
-
-def test_protocol_success_and_failure_are_public_without_raw_diagnostics(tmp_path):
-    run = tmp_path / "raw/20261116T000000Z"
-    out = tmp_path / "public"
-    write(
-        run / "00-bootstrap.json",
-        {"network": {"chain_id": "chain", "node_count": 5}, "localnet_init": "private stdout"},
-    )
-    write(
-        run / "07-evidence.json",
-        {
-            "ok": False,
-            "error": "valid failure",
-            "diagnostics": {"private_key": "raw-key"},
-            "unexpected": "drop",
-        },
-    )
-    exporter.export_proof(run.parent, out, kind="protocol", network=None)
-    failure = json.loads((out / run.name / "07-evidence.json").read_text())
-    assert failure == {"name": "07-evidence", "ok": False, "details": {"error": "valid failure"}}
-    assert "private stdout" not in "".join(p.read_text() for p in out.rglob("*.json"))
 
 
 def test_embedded_secrets_dictionary_keys_and_command_text_are_redacted():
@@ -227,7 +205,7 @@ def test_sensitive_encodings_and_free_text_flags_are_detected(tmp_path):
 def test_malformed_phase_and_source_shapes_are_rejected(tmp_path):
     with pytest.raises(ValueError, match="envelope"):
         exporter.phase_payload(
-            {"name": "wrong", "ok": True, "details": {}}, "03-atomic-rollback", [], "e2e"
+            {"name": "wrong", "ok": True, "details": {}}, "03-atomic-rollback", []
         )
     source = tmp_path / "file"
     source.write_text("not a directory")

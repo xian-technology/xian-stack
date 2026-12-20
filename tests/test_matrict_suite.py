@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1] / "scripts"))
-import backend
 from localnet_e2e_phases import phase_names, required_phase
 
 
@@ -25,21 +24,6 @@ def test_full_suite_can_still_skip_unrelated_optional_phases():
     assert required_phase("03-intentkit-x402", suite="intentkit-x402")
 
 
-def test_retired_relayer_cannot_be_started():
-    parser = backend.build_parser()
-    with pytest.raises(SystemExit):
-        parser.parse_args(["start", "--shielded-relayer"])
-
-
-def test_retired_privacy_cannot_replace_the_required_phase():
-    from localnet_e2e_phases import validate_resumed_phases
-    from localnet_e2e_support import E2EError
-
-    result = argparse.Namespace(name="15-shielded-note-token", ok=True, details={})
-    with pytest.raises(E2EError, match="15-native-xian-matrict"):
-        validate_resumed_phases([result], suite="full", start_phase="16-block-ordering")
-
-
 @pytest.mark.parametrize("suite", ["core", "full"])
 def test_run_phase_cannot_report_native_payment_as_skipped(tmp_path, monkeypatch, suite):
     import asyncio
@@ -55,20 +39,6 @@ def test_run_phase_cannot_report_native_payment_as_skipped(tmp_path, monkeypatch
             runner.run_phase("15-native-xian-matrict", AsyncMock(return_value={"skipped": True}))
         )
     assert not runner.phase_results[-1].ok
-
-
-def test_five_validator_commit_needs_four_distinct_votes():
-    import base64
-
-    from account_benchmark import commit_vote_size
-
-    signature = base64.b64encode(bytes(3309)).decode()
-    votes = [
-        {"block_id_flag": 2, "validator_address": str(i), "signature": signature} for i in range(4)
-    ]
-    assert commit_vote_size(votes, "ml_dsa_65", 5) == 3309
-    with pytest.raises(ValueError, match="quorum"):
-        commit_vote_size(votes[:3] + votes[:1], "ml_dsa_65", 5)
 
 
 def test_private_genesis_commits_pool_identity_with_everything_else_held_fixed():

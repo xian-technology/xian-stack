@@ -130,18 +130,13 @@ def selected_fields(value: dict, fields: list[str]) -> dict:
     return result
 
 
-def phase_payload(value: dict, name: str, fields: list[str], kind: str) -> dict:
-    if kind == "e2e":
-        if value.get("name") != name or type(value.get("ok")) is not bool:
-            raise ValueError("Malformed public phase envelope")
-        details = value["details"]
-        result = {key: value[key] for key in ("name", "ok", "started_at", "ended_at")}
-    else:
-        details = value
-        result = {"name": name, "ok": value.get("ok") is not False}
+def phase_payload(value: dict, name: str, fields: list[str]) -> dict:
+    if value.get("name") != name or type(value.get("ok")) is not bool:
+        raise ValueError("Malformed public phase envelope")
+    details = value["details"]
+    result = {key: value[key] for key in ("name", "ok", "started_at", "ended_at")}
     result["details"] = selected_fields(details, fields)
-    if kind == "e2e":
-        result["status"] = phase_outcome(result["ok"], details)["status"]
+    result["status"] = phase_outcome(result["ok"], details)["status"]
     return result
 
 
@@ -172,7 +167,7 @@ def export_run(
         if path.exists() or path.is_symlink():
             value = read_json(path)
             secrets.update(collect_secrets(value))
-            payloads.append((name, phase_payload(value, name, allowed, kind)))
+            payloads.append((name, phase_payload(value, name, allowed)))
     summaries = []
     for name, value in payloads:
         output = destination / run.name / (name + ".json")
@@ -253,7 +248,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--kind", choices=("e2e", "protocol"), required=True)
+    parser.add_argument("--kind", choices=("e2e",), required=True)
     parser.add_argument("--network", type=Path)
     args = parser.parse_args()
     export_proof(args.input, args.output, kind=args.kind, network=args.network)

@@ -1,4 +1,4 @@
-"""Live CometBFT RPC checks for application identity and query consistency."""
+"""Live Malachite RPC checks for application identity and query consistency."""
 
 from __future__ import annotations
 

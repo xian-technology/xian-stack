@@ -9,7 +9,6 @@ import hashlib
 import json
 import random
 import statistics
-import subprocess
 import sys
 import time
 from collections import Counter
@@ -28,7 +27,6 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 STACK_DIR = SCRIPT_DIR.parent
 ROOT_DIR = STACK_DIR.parent
 WORKLOADS_DIR = STACK_DIR / "workloads"
-NETWORK_PATH = STACK_DIR / ".localnet" / "network.json"
 XIAN_CONTRACTING_SRC = ROOT_DIR / "xian-contracting" / "src"
 
 sys.path.insert(0, str(XIAN_CONTRACTING_SRC))
@@ -65,9 +63,6 @@ class LocalnetNode:
     rpc_url: str
     rpc_port: int
     p2p_port: int
-    metrics_port: int
-    abci_container: str
-    cometbft_container: str
     bds_node: bool = False
 
 
@@ -133,9 +128,6 @@ class WorkloadContext:
                 rpc_url=f"http://127.0.0.1:{node['host_rpc_port']}",
                 rpc_port=node["host_rpc_port"],
                 p2p_port=node["host_p2p_port"],
-                metrics_port=node["host_metrics_port"],
-                abci_container=node["abci_container"],
-                cometbft_container=node["cometbft_container"],
                 bds_node=bool(node.get("bds_enabled")),
             )
             for node in network["nodes"]
@@ -888,9 +880,9 @@ def coerce_numeric(value: Any) -> int | float | Decimal:
     raise WorkloadError(f"expected numeric workload value, got {value!r}")
 
 
-def load_network(path: Path = NETWORK_PATH) -> dict[str, Any]:
+def load_network(path: Path) -> dict[str, Any]:
     if not path.exists():
-        raise WorkloadError(f"localnet metadata not found at {path}; run localnet-init first")
+        raise WorkloadError(f"localnet metadata not found at {path}")
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -1029,39 +1021,6 @@ async def lookup_tx_receipt_in_recent_blocks(
         except Exception:  # noqa: BLE001, PERF203
             continue
     return None
-
-
-def collect_container_memory(nodes: list[LocalnetNode]) -> dict[str, str]:
-    result = subprocess.run(
-        ["docker", "stats", "--no-stream", "--format", "{{.Name}}\t{{.MemUsage}}"],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    container_memory = {}
-    for line in result.stdout.strip().splitlines():
-        if not line:
-            continue
-        name, usage = line.split("\t", 1)
-        container_memory[name] = usage.split("/")[0].strip()
-
-    summary = {}
-    for node in nodes:
-        labels = []
-        if node.abci_container == node.cometbft_container:
-            usage = container_memory.get(node.cometbft_container)
-            if usage:
-                labels.append(usage)
-        else:
-            abci_usage = container_memory.get(node.abci_container)
-            comet_usage = container_memory.get(node.cometbft_container)
-            if abci_usage:
-                labels.append(f"abci={abci_usage}")
-            if comet_usage:
-                labels.append(f"cometbft={comet_usage}")
-        if labels:
-            summary[node.moniker] = "  ".join(labels)
-    return summary
 
 
 def require_successful(record: BroadcastRecord) -> None:
@@ -3032,7 +2991,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Run deterministic workload scenarios against the localnet",
     )
-    parser.add_argument("--network-file", type=Path, default=NETWORK_PATH)
+    parser.add_argument("--network-file", type=Path, required=True)
     parser.add_argument(
         "--scenario",
         choices=(
@@ -3146,12 +3105,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Maximum concurrent receipt pollers when using concurrent resolution",
     )
     parser.add_argument(
-        "--measure-memory",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Collect docker memory samples at the end of the workload",
-    )
-    parser.add_argument(
         "--json",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -3200,7 +3153,6 @@ async def async_main(argv: list[str] | None = None) -> int:
             "seed": args.seed,
             "consensus": consensus_summary,
             "scenario_summary": normalize_value(scenario_summary),
-            "memory": (collect_container_memory(context.nodes) if args.measure_memory else {}),
             "receipt_resolution": args.receipt_resolution,
         }
 

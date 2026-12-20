@@ -14,9 +14,6 @@ import pytest
 SCRIPTS = Path(__file__).absolute().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from localnet_e2e_support import E2EError  # noqa: E402
-from xian_py.exception import SimulationError  # noqa: E402
-
 
 def localnet_e2e():
     if "localnet_e2e" not in sys.modules:
@@ -27,7 +24,7 @@ def localnet_e2e():
     return sys.modules["localnet_e2e"]
 
 
-def arming_runner(tmp_path, monkeypatch, *, existing_patch):
+def arming_runner(tmp_path, monkeypatch):
     from contextlib import asynccontextmanager
 
     e2e = localnet_e2e()
@@ -45,7 +42,6 @@ def arming_runner(tmp_path, monkeypatch, *, existing_patch):
             moniker=f"node-{index}",
             index=index,
             rpc_url=f"http://node-{index}",
-            cometbft_container=f"comet-{index}",
         )
         for index in range(5)
     ]
@@ -54,7 +50,10 @@ def arming_runner(tmp_path, monkeypatch, *, existing_patch):
     runner.validator_wallets = [f"validator-{index}" for index in range(5)]
     runner.network = {"chain_id": "xian-localnet-e2e"}
     runner.restart_localnet_and_wait_ready = AsyncMock()
-    monkeypatch.setattr(e2e, "run_cmd", Mock())
+    runner.native = SimpleNamespace(
+        network=SimpleNamespace(nodes=runner.nodes, node_home=lambda node: tmp_path / node.moniker)
+    )
+    runner.stop_node_runtime = AsyncMock()
     runner.approve_governance_proposal = AsyncMock(return_value={"proposal_receipt": {"ok": 1}})
     clients = []
 
@@ -63,9 +62,6 @@ def arming_runner(tmp_path, monkeypatch, *, existing_patch):
         connection = SimpleNamespace(
             wallet=wallet,
             refresh_nonce=AsyncMock(),
-            call=AsyncMock(side_effect=SimulationError("missing patch"))
-            if existing_patch is None
-            else AsyncMock(return_value=existing_patch),
         )
         clients.append(connection)
         yield connection
@@ -89,12 +85,12 @@ def arm(runner):
 def written_bundles(tmp_path):
     return [
         json.loads(path.read_text())
-        for path in sorted(tmp_path.glob(".localnet/*/.cometbft/config/state-patches/*.json"))
+        for path in sorted(tmp_path.glob("*/app/config/state-patches/*.json"))
     ]
 
 
 def test_arming_writes_one_bundle_per_node_restarts_and_approves(tmp_path, monkeypatch):
-    e2e, runner, clients = arming_runner(tmp_path, monkeypatch, existing_patch=None)
+    e2e, runner, clients = arming_runner(tmp_path, monkeypatch)
 
     armed = arm(runner)
 
@@ -108,9 +104,7 @@ def test_arming_writes_one_bundle_per_node_restarts_and_approves(tmp_path, monke
 
     for node in runner.nodes:
         manager = StatePatchManager(None, chain_id=runner.network["chain_id"])
-        manager.load_patches(
-            tmp_path / ".localnet" / node.moniker / ".cometbft/config/state-patches"
-        )
+        manager.load_patches(tmp_path / node.moniker / "app/config/state-patches")
         assert manager.local_bundles["zk-off-abc"].bundle_hash == armed["bundle"]["bundle_hash"]
     runner.restart_localnet_and_wait_ready.assert_awaited_once()
     proposer, voters = runner.approve_governance_proposal.await_args.args
@@ -127,37 +121,8 @@ def test_arming_writes_one_bundle_per_node_restarts_and_approves(tmp_path, monke
     assert all(client.refresh_nonce.await_count == 1 for client in clients[1:])
 
 
-@pytest.mark.parametrize("status", ["approved", "applied"])
-def test_arming_on_resume_adopts_the_governed_activation_height(tmp_path, monkeypatch, status):
-    e2e, runner, _ = arming_runner(tmp_path, monkeypatch, existing_patch=None)
-    first = arm(runner)["bundle"]
-    resumed_bundle = {**first, "activation_height": 95}
-    del resumed_bundle["bundle_hash"]
-    existing = {
-        "activation_height": 95,
-        "bundle_hash": e2e.compute_patch_bundle_hash(resumed_bundle),
-        "status": status,
-    }
-    _, runner, _ = arming_runner(tmp_path, monkeypatch, existing_patch=existing)
-
-    armed = arm(runner)
-
-    assert armed["activation_height"] == 95
-    assert armed["bundle"]["bundle_hash"] == existing["bundle_hash"]
-    runner.approve_governance_proposal.assert_not_awaited()
-    assert armed["proposal_receipt"] is None
-
-    _, runner, _ = arming_runner(
-        tmp_path,
-        monkeypatch,
-        existing_patch={"activation_height": 95, "bundle_hash": "other", "status": status},
-    )
-    with pytest.raises(E2EError, match="does not match"):
-        arm(runner)
-
-
 def test_restart_cannot_consume_the_governed_proposal_delay(tmp_path, monkeypatch):
-    e2e, runner, _ = arming_runner(tmp_path, monkeypatch, existing_patch=None)
+    e2e, runner, _ = arming_runner(tmp_path, monkeypatch)
     committed_height = 100
 
     async def status(*args, **kwargs):
@@ -184,18 +149,16 @@ def test_restart_cannot_consume_the_governed_proposal_delay(tmp_path, monkeypatc
 
     armed = arm(runner)
 
+    assert [call.args[0] for call in runner.stop_node_runtime.await_args_list] == runner.nodes[1:]
     assert armed["activation_height"] == 128
     assert armed["proposal_receipt"] == {"ok": 1}
-    e2e.run_cmd.assert_called_once_with(
-        ["docker", "stop", "comet-1", "comet-2", "comet-3", "comet-4"], cwd=tmp_path
-    )
     runner.restart_localnet_and_wait_ready.assert_awaited_once()
 
 
 def test_nonce_preparation_precedes_the_authoritative_height_sample(tmp_path, monkeypatch):
     from contextlib import asynccontextmanager
 
-    e2e, runner, _ = arming_runner(tmp_path, monkeypatch, existing_patch=None)
+    e2e, runner, _ = arming_runner(tmp_path, monkeypatch)
     original_client = runner.client
     committed_height = 100
 
@@ -220,19 +183,19 @@ def test_nonce_preparation_precedes_the_authoritative_height_sample(tmp_path, mo
 
 
 def test_bundle_write_failure_never_proposes_or_stops_validators(tmp_path, monkeypatch):
-    e2e, runner, _ = arming_runner(tmp_path, monkeypatch, existing_patch=None)
+    e2e, runner, _ = arming_runner(tmp_path, monkeypatch)
     monkeypatch.setattr(Path, "write_text", Mock(side_effect=OSError("disk full")))
 
     with pytest.raises(OSError, match="disk full"):
         arm(runner)
 
-    e2e.run_cmd.assert_not_called()
+    runner.stop_node_runtime.assert_not_awaited()
     runner.restart_localnet_and_wait_ready.assert_not_awaited()
     runner.approve_governance_proposal.assert_not_awaited()
 
 
 def test_missing_governed_delay_uses_the_default_delay(tmp_path, monkeypatch):
-    e2e, runner, _ = arming_runner(tmp_path, monkeypatch, existing_patch=None)
+    e2e, runner, _ = arming_runner(tmp_path, monkeypatch)
     monkeypatch.setattr(e2e, "fetch_abci_query", AsyncMock(return_value=None))
 
     armed = arm(runner)
@@ -242,25 +205,11 @@ def test_missing_governed_delay_uses_the_default_delay(tmp_path, monkeypatch):
 
 
 def test_partial_peer_stop_failure_still_restarts_the_network(tmp_path, monkeypatch):
-    e2e, runner, _ = arming_runner(tmp_path, monkeypatch, existing_patch=None)
-    monkeypatch.setattr(e2e, "run_cmd", Mock(side_effect=RuntimeError("peer unavailable")))
+    e2e, runner, _ = arming_runner(tmp_path, monkeypatch)
+    runner.stop_node_runtime.side_effect = RuntimeError("peer unavailable")
 
     with pytest.raises(RuntimeError, match="peer unavailable"):
         arm(runner)
 
     runner.restart_localnet_and_wait_ready.assert_awaited_once()
     runner.approve_governance_proposal.assert_awaited_once()
-
-
-@pytest.mark.parametrize("status", ["pending", "expired", "rejected", None])
-def test_resume_refuses_a_patch_without_completed_approval(tmp_path, monkeypatch, status):
-    e2e, runner, _ = arming_runner(tmp_path, monkeypatch, existing_patch=None)
-    bundle = arm(runner)["bundle"]
-    _, runner, _ = arming_runner(tmp_path, monkeypatch, existing_patch={**bundle, "status": status})
-
-    with pytest.raises(E2EError, match="complete governance approval before resuming"):
-        arm(runner)
-
-    runner.approve_governance_proposal.assert_not_awaited()
-    runner.restart_localnet_and_wait_ready.assert_not_awaited()
-    e2e.run_cmd.assert_not_called()

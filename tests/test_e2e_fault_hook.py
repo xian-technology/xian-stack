@@ -1,4 +1,4 @@
-"""The one-shot fault hook the E2E harness copies into disposable containers.
+"""The one-shot fault hook the E2E harness loads in disposable application processes.
 
 One arm file identifies a block by key and value and selects a commit boundary.
 """
@@ -27,11 +27,13 @@ def hook(tmp_path, monkeypatch):
     monkeypatch.setattr(Driver, "commit", Driver.commit)
     mirror = commit_module.try_write_latest_block
     monkeypatch.setattr(commit_module, "try_write_latest_block", mirror)
+    from xian.xian_abci import Xian
+
+    monkeypatch.setattr(Xian, "commit_decided_block", Xian.commit_decided_block)
+    monkeypatch.setenv("XIAN_E2E_TEST_ARM", str(tmp_path / "e2e-fault.json"))
     spec = importlib.util.spec_from_file_location("e2e_fault_hook", HOOK)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    module.arm_path = tmp_path / "e2e-fault.json"
-    module.hit_path = tmp_path / "e2e-fault.hit.json"
 
     def kill(pid, signal):
         raise Killed(pid)

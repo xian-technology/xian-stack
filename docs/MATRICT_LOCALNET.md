@@ -18,13 +18,14 @@ Initialization reports `founder_account_file`, an owner-only SDK master-account
 JSON file for the funded development account. Keep the whole home private.
 It also contains every validator seed and operator credential.
 
-The Malachite qualification uses the same funded note and wallet recovery
+The Malachite qualification uses the funded note and wallet recovery
 scenario below. Build the Malachite binary and the sibling `xian-js` types and
 client packages before running it. Supply the executable of an installed
 `xian-wallet-cli` Python environment to exercise its `finalized_history` API
 against the validating node and recover the same wallet balance.
 
 ```bash
+make matrict-localnet-inputs
 uv run --locked python scripts/localnet_malachite_matrict.py \
   --home /tmp/xian-matrict-proof \
   --wallet-cli-python ../xian-wallet-cli/.venv/bin/python
@@ -41,64 +42,22 @@ The report includes the genesis commitment, the withdrawal's
 spend. The runner stops the validators on exit and keeps logs and wallet
 backups in the private chain home.
 
-## CometBFT
+## What the gate checks
 
-The core and full five-node suites require `15-native-xian-matrict` to pass.
-The phase uses its own disposable native CometBFT/ABCI processes so it can
-exercise two genesis profiles without patching the other integration tests.
-Both profiles use five equal-power ML-DSA-65 validators, strict version-2
-accounts, real native currency and paid metering. Local validating RPCs enable
-transaction simulation for wallet fee review.
+The core and full suites run `15-native-xian-matrict`. They check that the
+standard network has no active privacy pool, stop those nodes and start five
+validators using the `matrict` genesis profile. They restart the standard
+network after verifying the private scenario.
 
-### Run
+A sponsor approves 55 XIAN for the pool. Alice and 49 cover wallets fund
+100 notes. Alice sends Bob six XIAN. Bob recovers the payment from his
+pre-invoice backup, sends Carol two XIAN, receives four XIAN in change and
+uses a zero deposit to obtain a second input. He withdraws three XIAN for
+a public beneficiary. The validators must agree on every receipt, the
+committed block ID, the successor header’s application hash, and the final
+state of the pool, including 107 notes, six spent serials and 52 XIAN in
+escrow.
 
-Use matching sibling checkouts of `xian-js`, `xian-py`, `xian-abci`,
-`xian-contracting` and `xian-configs`. Install Go, Node.js/npm, uv, Python
-3.14, Rust and a C compiler. The JS wallet package carries the verifier-matched
-prover WASM. The first normal run builds the host Comet and validator key
-executables from the stack's verified archive and compiles the sibling SDK.
-The stack checks the Comet binary's release identity before starting either
-network. To reuse tools from this same release, set `XIAN_COMET_TOOLS_DIR`.
-
-To run just the five-validator phase, from `xian-stack`:
-
-```bash
-make matrict-localnet-inputs
-uv sync --locked --group dev
-.venv/bin/python scripts/localnet_matrict.py --output-dir .artifacts/matrict-localnet
-```
-
-The default port range is `127.0.0.1:42180–42189`. Use `--port-offset` to
-run an isolated instance elsewhere. The standalone runner and the core and full
-suites call the same scenario. A missing node, prover, receipt or agreement
-fails the run.
-
-### What the gate checks
-
-The default profile processes a signed native-pool request and a retired
-note-token request. Both must fail, leaving the pool absent and its balance
-zero. A second fresh network opts into `local-matrict` with a new 32-byte pool
-ID. A separate public sponsor approves 55 XIAN for the canonical pool, funds
-49 cover wallets with one XIAN each and funds Alice with six XIAN. The wallet
-constructs a payment from 100 genuinely funded notes. Alice pays Bob six XIAN.
-Bob restores his encrypted backup from before he issued the invoice and
-rediscovers the payment. He pays Carol two XIAN, receives four XIAN in change
-and uses a fee-paying zero deposit to add a second owned input. He withdraws
-three XIAN to a separate public beneficiary.
-
-The gate independently checks the code, hash and height of each paid
-transaction on all five validators. It compares their committed block ID and
-next-header app hash, stored note and encrypted output bytes, serials, escrow,
-public payout and sponsor balance after fees. The expected final state has
-107 notes, six distinct spent serials and 52 XIAN in escrow. The beneficiary
-receives exactly three XIAN. The report in `matrict-receipts.json` contains
-transaction hashes, heights, submitted wire bytes, charged chi, state hashes
-and public accounting totals. The harness supplies 200,000 chi per call, so
-the receipt charge includes the chain’s unused-chi charge.
 The gate also changes one bit of the pool ID in an otherwise identical genesis
-and requires a different state root. After all five nodes confirm every receipt,
-it stops one validator, exports its funded state and imports it into a fresh
-store against the matching successor-header root from the four live peers.
-The rebuilt state must reproduce the pool identity, note and serial counts,
-escrow and complete app hash. Node homes, validator keys, passwords and wallet
-backups are temporary.
+and requires a different state root. The standalone command prints its JSON
+report to stdout. Only share the sanitized proof produced by the E2E exporter.

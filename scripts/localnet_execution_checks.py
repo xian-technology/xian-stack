@@ -12,7 +12,6 @@ from localnet_chain_checks import (
     PROBE_SOURCE,
     agreement,
     broadcast,
-    config_path,
     deploy,
     execution,
     prepared,
@@ -22,10 +21,7 @@ from localnet_chain_checks import (
     rpc,
     wait_height,
     wallet,
-    write_config,
 )
-from localnet_recovery_checks import peer_partition
-from localnet_sync_checks import set_config
 from xian.fee_policy import TxFeePolicy
 
 
@@ -58,7 +54,7 @@ async def nonce_phase(runner, session):
     lower = transfer(0, 70)
     duplicate_nonce = transfer(7, 71)
     checks = {}
-    async with peer_partition(runner, runner.nodes[3:]):
+    async with runner.peer_partition(runner.nodes[3:]):
         # The connected validators lack quorum. Both gaps and competing
         # pending transactions can be admitted without advancing chain state.
         await asyncio.sleep(3)
@@ -104,38 +100,6 @@ async def nonce_phase(runner, session):
     return {"checks": checks, "zero_chi_rejection": zero_chi, "consensus": consensus}
 
 
-async def limits_phase(runner, session):
-    originals = {}
-    try:
-        # Full-size blocks take longer to gossip at the configured P2P bandwidth
-        # than the ordinary three-second proposal window on a shared host.
-        for node in runner.nodes:
-            path = config_path(node).with_name("config.toml")
-            originals[path] = path.read_text()
-            write_config(
-                path,
-                set_config(
-                    originals[path],
-                    "consensus",
-                    {
-                        "timeout_propose": "30s",
-                        "timeout_prevote": "10s",
-                        "timeout_precommit": "10s",
-                    },
-                ),
-            )
-        await runner.restart_localnet_and_wait_ready(session, require_additional_block=False)
-        await agreement(session, runner.nodes, window=1)
-        result = await limits_workload(runner, session)
-        result["proposal_timeout"] = "30s"
-        return result
-    finally:
-        for path, original in originals.items():
-            write_config(path, original)
-        await runner.restart_localnet_and_wait_ready(session, require_additional_block=False)
-        await agreement(session, runner.nodes, window=1)
-
-
 def admitted_size(max_tx, policy):
     return min(max_tx, policy.max_tx_chi * policy.minimums.bytes_per_chi)
 
@@ -159,16 +123,8 @@ async def check_size_rejections(session, node, sized, signer, max_tx, boundary):
     return rejected
 
 
-async def limits_workload(runner, session, *, max_block=None, max_tx=None):
+async def limits_workload(runner, session, *, max_block, max_tx):
     name = await deploy(runner, session, "block-limits", PROBE_SOURCE)
-    native_limits = max_block is not None and max_tx is not None
-    if not native_limits:
-        params = await rpc(session, runner.nodes[0], "consensus_params")
-        max_block = int(params["consensus_params"]["block"]["max_bytes"])
-        import tomllib
-
-        comet = tomllib.loads(config_path(runner.nodes[0]).with_name("config.toml").read_text())
-        max_tx = int(comet["mempool"]["max_tx_bytes"])
     require(
         4096 <= max_tx <= 4 * 1024 * 1024 and max_block <= 32 * 1024 * 1024,
         "Boundary workload requires bounded localnet limits",
@@ -192,7 +148,7 @@ async def limits_workload(runner, session, *, max_block=None, max_tx=None):
     txs = [exact] + [sized(w, int(boundary * 0.75)) for w in signers[1:count]]
     total = sum(len(tx.submitted_bytes) for tx in txs)
     require(total > max_block, "Boundary workload does not exceed one block")
-    async with peer_partition(runner, runner.nodes[3:]):
+    async with runner.peer_partition(runner.nodes[3:]):
         await asyncio.sleep(3)
         for tx in txs:
             await broadcast(session, runner.nodes[0], tx)
@@ -205,11 +161,6 @@ async def limits_workload(runner, session, *, max_block=None, max_tx=None):
         tx_bytes = sum(len(base64.b64decode(tx)) for tx in block["data"]["txs"] or [])
         require(tx_bytes <= max_block, f"Block {h} exceeds configured byte limit")
         report = {"height": h, "transaction_bytes": tx_bytes}
-        if not native_limits:
-            metadata = await rpc(session, runner.nodes[0], "blockchain", minHeight=h, maxHeight=h)
-            block_size = int(metadata["block_metas"][0]["block_size"])
-            require(block_size <= max_block, f"Serialized block {h} exceeds the configured limit")
-            report["block_bytes"] = block_size
         blocks.append(report)
     # Meter exhaustion must fail the call while preserving later progress.
     budget = policy.minimums.min_tx_chi

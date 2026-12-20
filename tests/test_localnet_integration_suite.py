@@ -45,18 +45,19 @@ def test_unknown_suite_cannot_succeed_without_checks(suite):
         phase_names(suite)
 
 
-def test_native_parser_selects_malachite_by_default():
+@pytest.mark.parametrize("flag", ["--engine", "--resume-dir", "--start-phase"])
+def test_native_parser_rejects_reuse_or_engine_selection(flag):
     parser = e2e.build_parser()
-    assert parser.parse_args([]).engine == "malachite"
-    assert parser.parse_args(["--engine", "cometbft"]).engine == "cometbft"
+    with pytest.raises(SystemExit):
+        parser.parse_args([flag, "malachite"])
 
 
 def test_native_runs_started_in_the_same_second_get_separate_private_homes(tmp_path, monkeypatch):
     monkeypatch.setattr(e2e, "OUTPUT_ROOT", tmp_path)
     started_at = e2e.datetime(2026, 12, 11, tzinfo=e2e.UTC)
     monkeypatch.setattr(e2e, "datetime", SimpleNamespace(now=lambda zone: started_at))
-    first = e2e.MalachiteE2ERunner(e2e.build_parser().parse_args([]))
-    second = e2e.MalachiteE2ERunner(e2e.build_parser().parse_args([]))
+    first = e2e.E2ERunner(e2e.build_parser().parse_args([]))
+    second = e2e.E2ERunner(e2e.build_parser().parse_args([]))
 
     assert first.output_dir != second.output_dir
     assert first.output_dir.is_dir() and second.output_dir.is_dir()
@@ -64,32 +65,23 @@ def test_native_runs_started_in_the_same_second_get_separate_private_homes(tmp_p
     assert second.output_dir.stat().st_mode & 0o077 == 0
 
 
-def test_native_run_cannot_reuse_an_existing_run_directory(tmp_path, monkeypatch):
-    args = e2e.build_parser().parse_args(["--resume-dir", str(tmp_path)])
-    runner = e2e.MalachiteE2ERunner(args)
-    base_run = AsyncMock(return_value=0)
-    monkeypatch.setattr(e2e.E2ERunner, "run", base_run)
-
-    with pytest.raises(e2e.E2EError, match="--resume-dir"):
-        asyncio.run(runner.run())
-    base_run.assert_not_awaited()
-
-
-def test_malachite_full_inventory_accounts_for_every_legacy_phase():
-    from localnet_malachite_e2e import native_phase_inventory
-
-    coverage = native_phase_inventory("full", intentkit_enabled=False)
+@pytest.mark.parametrize("enabled", [False, True])
+def test_malachite_full_inventory_reports_every_required_phase(tmp_path, monkeypatch, enabled):
+    monkeypatch.setattr(e2e, "OUTPUT_ROOT", tmp_path)
+    args = e2e.build_parser().parse_args(["--suite", "full"])
+    args.intentkit_x402 = enabled
+    runner = e2e.E2ERunner(args)
+    coverage = asyncio.run(runner.finalize_summary())["phase_inventory"]
     assert list(coverage) == phase_names("full")
-    assert coverage["03-contract-functionality"] == {"kind": "shared"}
-    assert coverage["20-quorum-recovery"] == {"kind": "native"}
-    assert coverage["03-intentkit-x402"]["kind"] == "optional"
-    assert all(item.get("reason") for item in coverage.values() if item["kind"] == "optional")
+    optional = [name for name, item in coverage.items() if not item["required"]]
+    assert optional == ([] if enabled else ["03-intentkit-x402"])
+    assert [name for name, _ in bind_phase_sequence(runner, object())] == list(coverage)
 
 
 @pytest.mark.parametrize("failure", ["stabilization", "cleanup"])
 def test_native_summary_marks_failures_outside_a_phase(tmp_path, monkeypatch, failure):
     monkeypatch.setattr(e2e, "OUTPUT_ROOT", tmp_path)
-    runner = e2e.MalachiteE2ERunner(e2e.build_parser().parse_args([]))
+    runner = e2e.E2ERunner(e2e.build_parser().parse_args([]))
 
     async def fail_outside_phase(self):
         if failure == "stabilization":
@@ -98,7 +90,7 @@ def test_native_summary_marks_failures_outside_a_phase(tmp_path, monkeypatch, fa
         self.native = SimpleNamespace(close=AsyncMock(side_effect=e2e.E2EError(failure)))
         return 0
 
-    monkeypatch.setattr(e2e.E2ERunner, "run", fail_outside_phase)
+    monkeypatch.setattr(e2e.ApplicationChecks, "run", fail_outside_phase)
     with pytest.raises(e2e.E2EError, match=failure):
         asyncio.run(runner.run())
     summary = json.loads((runner.output_dir / "summary.json").read_text())
@@ -214,141 +206,32 @@ def test_conflict_phase_isolates_the_deliberate_revert_signer(finalized):
     assert result["invalid_result"]["success"] is False
 
 
-def test_focused_resume_loads_only_its_own_phase_history(tmp_path, monkeypatch):
-    args = e2e.build_parser().parse_args(
-        [
-            "--suite",
-            "intentkit-x402",
-            "--intentkit-x402",
-            "--start-phase",
-            "03-intentkit-x402",
-            "--resume-dir",
-            str(tmp_path),
-        ]
-    )
-    runner = e2e.E2ERunner(args)
-    wallet = e2e.derive_wallet(42, "focused-resume")
+def test_disposable_apps_enable_one_indexer_and_support_trace_rehearsal(tmp_path):
+    import tomllib
+
+    from localnet_malachite_runtime import configure_apps
+
     nodes = [
-        SimpleNamespace(bds_node=i == 0, account_private_key=wallet.private_key) for i in range(5)
+        SimpleNamespace(index=i, rpc_url=f"http://127.0.0.1:{37000 + 3 * i}") for i in range(2)
     ]
-    monkeypatch.setattr(e2e, "build_nodes", lambda network: nodes)
-    (tmp_path / "network.json").write_text(
-        json.dumps(
-            {
-                "founder_key": wallet.private_key,
-                "genesis_network": e2e.DEFAULT_GENESIS_NETWORK,
-            }
-        )
+    network = SimpleNamespace(nodes=nodes, node_home=lambda node: tmp_path / str(node.index))
+    db = SimpleNamespace(port=45123, password_file=tmp_path / "bds-secret")
+    configure_apps(network, database=db, bds_index=1, log_level="INFO")
+    paths = [network.node_home(node) / "app/config/xian.toml" for node in nodes]
+    for path in paths:
+        initial = tomllib.loads(path.read_text())
+        assert not initial["app_log_json"] and not initial["transaction_trace_logging"]
+        assert path.stat().st_mode & 0o077 == 0
+    e2e.update_logging_config(
+        level="TRACE", trace_logging=True, json_logging=True, config_paths=paths
     )
-    for name in EXPECTED[:-1]:
-        (tmp_path / e2e.json_file_name(name)).write_text(
-            json.dumps(
-                {
-                    "name": name,
-                    "ok": True,
-                    "started_at": "2026-11-03T00:00:00Z",
-                    "ended_at": "2026-11-03T00:00:01Z",
-                    "details": {"contract": "con_x402"},
-                }
-            )
-        )
-    runner.load_resume_context()
-    assert [phase.name for phase in runner.phase_results] == EXPECTED[:-1]
-    assert runner.contracts["x402_settlement"] == "con_x402"
-
-
-def test_full_resume_recovers_all_smoke_contracts(tmp_path, monkeypatch):
-    args = e2e.build_parser().parse_args(
-        [
-            "--suite",
-            "full",
-            "--start-phase",
-            "03-contract-orchestration",
-            "--resume-dir",
-            str(tmp_path),
-        ]
-    )
-    runner = e2e.E2ERunner(args)
-    wallet = e2e.derive_wallet(42, "full-resume")
-    nodes = [
-        SimpleNamespace(bds_node=i == 0, account_private_key=wallet.private_key) for i in range(5)
-    ]
-    monkeypatch.setattr(e2e, "build_nodes", lambda network: nodes)
-    (tmp_path / "network.json").write_text(
-        json.dumps(
-            {"founder_key": wallet.private_key, "genesis_network": e2e.DEFAULT_GENESIS_NETWORK}
-        )
-    )
-    contracts = {
-        "conflict": "con_e2e_conflict_abc",
-        "patch_target": "con_e2e_patch_def",
-        "allocation_guards": "con_e2e_alloc_ghi",
-    }
-    (tmp_path / e2e.json_file_name("02-xian-py-smoke")).write_text(
-        json.dumps(
-            {
-                "name": "02-xian-py-smoke",
-                "ok": True,
-                "started_at": "2026-11-16T00:00:00Z",
-                "ended_at": "2026-11-16T00:00:01Z",
-                "details": {
-                    "deployments": [{"label": f"deploy {name}"} for name in contracts.values()]
-                },
-            }
-        )
-    )
-    runner.load_resume_context()
-    assert runner.contracts == contracts
-
-
-def test_resume_smoke_contracts_ignores_unrelated_or_missing_labels():
-    assert e2e.resume_smoke_contracts([{}, {"label": "fund wallet"}]) == {}
-    assert e2e.resume_smoke_contracts([]) == {}
-
-
-@pytest.mark.parametrize(
-    "catchup_hashes,expected_hash", [([], "conflict-tx"), (["old", "latest"], "latest")]
-)
-def test_resume_restores_product_contracts_and_latest_event(
-    tmp_path, monkeypatch, catchup_hashes, expected_hash
-):
-    runner = e2e.E2ERunner(e2e.build_parser().parse_args(["--resume-dir", str(tmp_path)]))
-    artifacts = {
-        "03-contract-orchestration": {"contracts": {"currency_probe": "con_probe"}},
-        "03-atomic-rollback": {"contract": "con_rollback"},
-        "03-x402-exact": {"contract": "con_payment"},
-        "06-conflict-invalid": {
-            "conflict_contract": "con_conflict",
-            "winning_tx_hash": "conflict-tx",
-        },
-        "07-dex-mixed": {
-            "scenario_summary": {
-                "contracts": {
-                    "token_a": "con_a",
-                    "token_b": "con_b",
-                    "pairs": "con_pairs",
-                    "dex": "con_dex",
-                },
-                "pair_id": "a_b",
-            }
-        },
-        "09-bds-catchup": {"catchup_tx_hashes": catchup_hashes},
-    }
-    monkeypatch.setattr(runner, "_load_resume_json", lambda name: {"details": artifacts[name]})
-    runner._load_resume_contracts(set(artifacts))
-    runner._load_resume_event_hashes(set(artifacts))
-    assert runner.contracts == {
-        "currency_probe": "con_probe",
-        "atomic_rollback": "con_rollback",
-        "x402_settlement": "con_payment",
-        "conflict": "con_conflict",
-        "dex_token_a": "con_a",
-        "dex_token_b": "con_b",
-        "dex_pairs": "con_pairs",
-        "dex_router": "con_dex",
-        "dex_pair_id": "a_b",
-    }
-    assert runner.sample_event_tx_hash == expected_hash
-    runner._load_resume_contracts(set())
-    runner._load_resume_event_hashes(set())
-    assert runner.sample_event_tx_hash == expected_hash
+    for node, path in zip(nodes, paths, strict=True):
+        settings = tomllib.loads(path.read_text())
+        assert settings["metrics_enabled"] is False
+        assert settings["bds_enabled"] is (node.index == 1)
+        assert settings["app_log_level"] == "TRACE"
+        assert settings["app_log_json"] and settings["transaction_trace_logging"]
+        if settings["bds_enabled"]:
+            assert settings["bds"]["rpc_url"] == node.rpc_url
+            assert settings["bds"]["password_file"] == str(db.password_file)
+            assert settings["bds"]["port"] == db.port
