@@ -1427,6 +1427,7 @@ async def broadcast_plans(
     plans: list[dict[str, Any]],
     *,
     submit_workers: int,
+    receipt_timeout_seconds: float = RECEIPT_TIMEOUT_SECONDS,
 ) -> list[BroadcastRecord]:
     if not plans:
         return []
@@ -1455,7 +1456,14 @@ async def broadcast_plans(
 
     async def broadcast_one(index: int, plan: dict[str, Any]) -> None:
         async with semaphore:
-            records[index] = await context.broadcast_tx(**plan)
+            # A higher committed nonce supersedes lower pending calls. Admission
+            # at one validator cannot guarantee the proposer's arrival order.
+            if plan.get("mode") == "confirmed":
+                records[index] = await broadcast_and_confirm(
+                    context, timeout_seconds=receipt_timeout_seconds, **(plan | {"mode": "checktx"})
+                )
+            else:
+                records[index] = await context.broadcast_tx(**plan)
 
     async def broadcast_lane(
         lane_entries: list[tuple[int, dict[str, Any]]],
@@ -2670,15 +2678,17 @@ async def run_transfer_fanout(
         context,
         plans,
         submit_workers=submit_workers,
+        receipt_timeout_seconds=receipt_timeout_seconds,
     )
     submission_elapsed = time.monotonic() - started_at
     require_no_broadcast_refusals("transfer_fanout", records)
-    await context.resolve_records(
-        records,
-        timeout_seconds=receipt_timeout_seconds,
-        concurrent=receipt_resolution == "concurrent",
-        max_workers=receipt_workers,
-    )
+    if broadcast_mode != "confirmed":
+        await context.resolve_records(
+            records,
+            timeout_seconds=receipt_timeout_seconds,
+            concurrent=receipt_resolution == "concurrent",
+            max_workers=receipt_workers,
+        )
     require_all_successful("transfer_fanout", records)
     elapsed = time.monotonic() - started_at
     sample_indices = sorted(
@@ -2867,15 +2877,17 @@ async def run_contract_heavy(
         context,
         plans,
         submit_workers=submit_workers,
+        receipt_timeout_seconds=receipt_timeout_seconds,
     )
     submission_elapsed = time.monotonic() - started_at
     require_no_broadcast_refusals("contract_heavy", records)
-    await context.resolve_records(
-        records,
-        timeout_seconds=receipt_timeout_seconds,
-        concurrent=receipt_resolution == "concurrent",
-        max_workers=receipt_workers,
-    )
+    if broadcast_mode != "confirmed":
+        await context.resolve_records(
+            records,
+            timeout_seconds=receipt_timeout_seconds,
+            concurrent=receipt_resolution == "concurrent",
+            max_workers=receipt_workers,
+        )
     require_all_successful("contract_heavy", records)
     elapsed = time.monotonic() - started_at
     sample_indices = sorted(
@@ -3078,11 +3090,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--broadcast-mode",
-        choices=("async", "checktx"),
+        choices=("async", "checktx", "confirmed"),
         default="checktx",
         help=(
-            "Broadcast mode to use for throughput scenarios "
-            "(default: checktx; async is best-effort stress mode)"
+            "Throughput submission mode. Use confirmed to wait for each sender's "
+            "receipt before its next call. The default is checktx."
         ),
     )
     parser.add_argument(

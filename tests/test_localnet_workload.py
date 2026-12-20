@@ -1118,3 +1118,27 @@ def test_contract_heavy_signed_payloads_keep_wallet_derivation_seed_private(oper
     repeated = _contract_heavy_signed_transactions(seed, operations=operations)
     repeat_matches = [tx.json_bytes for tx in repeated] == [tx.json_bytes for tx in transactions]
     assert repeat_matches, "same seed and slots must produce identical signed workload transactions"
+
+
+def test_confirmed_workload_waits_per_sender_and_keeps_wallets_concurrent():
+    wallets = [localnet_workload.Wallet(), localnet_workload.Wallet()]
+    plans = [dict(wallet=w, nonce=n, mode="confirmed") for n in (1, 0) for w in wallets]
+    committed = {}
+    first_calls = asyncio.Barrier(2)
+
+    async def send(wallet, nonce, mode):
+        assert mode == "checktx"
+        assert committed.get(wallet.public_key, -1) == nonce - 1
+        return SimpleNamespace(sender=wallet.public_key, nonce=nonce, final_success=None)
+
+    async def confirm(records, *, timeout_seconds):
+        (record,) = records
+        if record.nonce == 0:
+            await asyncio.wait_for(first_calls.wait(), timeout=2)
+        committed[record.sender] = record.nonce
+        record.final_success = True
+
+    context = SimpleNamespace(broadcast_tx=send, resolve_records=confirm)
+    result = asyncio.run(localnet_workload.broadcast_plans(context, plans, submit_workers=2))
+    assert [r.nonce for r in result] == [1, 1, 0, 0]
+    assert all(r.final_success for r in result)

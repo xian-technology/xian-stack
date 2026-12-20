@@ -5332,7 +5332,7 @@ class E2ERunner:
             throughput_ops=self.args.transfer_fanout_ops,
             wallet_count=self.args.throughput_wallet_count,
             submit_workers=self.args.throughput_submit_workers,
-            broadcast_mode="checktx",
+            broadcast_mode="confirmed",
         )
         contract_heavy = await self.run_localnet_workload(
             scenario="contract_heavy",
@@ -5340,7 +5340,7 @@ class E2ERunner:
             throughput_ops=self.args.contract_heavy_ops,
             wallet_count=self.args.throughput_wallet_count,
             submit_workers=self.args.throughput_submit_workers,
-            broadcast_mode="checktx",
+            broadcast_mode="confirmed",
             heavy_rounds=self.args.contract_heavy_rounds,
         )
 
