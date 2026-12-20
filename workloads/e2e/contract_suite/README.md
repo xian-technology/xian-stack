@@ -1,11 +1,14 @@
 # Authored contract functionality suite
 
-`03-contract-functionality` deploys eleven source contracts and executes 214 ordered
-interactions (128 successes, 86 expected failures) in the full five-validator
-E2E run. Run it with `make localnet-e2e LOCALNET_E2E_SUITE=full`. The default
-suite runs the shared ledger, escrow, and payment router cases. The native
-equivalent of the full matrix runs with
+`make localnet-e2e LOCALNET_E2E_SUITE=full` runs `03-contract-functionality`
+on five validators. The default suite runs the ledger, escrow and payment
+router cases. For the native tests, run
 `uv run pytest tests/test_contract_suite.py tests/test_transaction_rng_checks.py`.
+
+Read `details.scenario_count`, `details.success_count` and
+`details.expected_failure_count` in `03-contract-functionality.json` for the
+totals from a full run. Each entry in `details.transactions` records the case,
+outcome, charged chi and transaction hash.
 
 | Contract | Level | Exercised behavior |
 | --- | --- | --- |
@@ -29,12 +32,13 @@ not a second implementation of the contract business logic.
 For every network call the runner checks the expected result or failure reason,
 positive chi billing, exact ordered application events, identical complete
 transaction results on all five validators, and every tracked application state
-key on all five validators. Failed calls must retain no authored-contract writes
-or events; fee-accounting writes are allowed. Submission entry nodes rotate.
+key on all five validators. Failed calls may retain fee-accounting writes only.
+Out-of-chi cases must pass admission, exhaust the supplied budget and roll
+back contract writes and events. Submission entry nodes rotate.
 Two final RNG transactions derive expected 64-bit draws from the committed block
 header and each transaction signature, using exact nanoseconds. They check the
-node forwards the transaction seed; signatures stay in memory and are not added
-to reports. The other 212 interactions use the shared explicit case manifest.
+node forwards the transaction seed. Signatures stay in memory. All preceding
+interactions use the shared case manifest.
 Native failures additionally require an empty write set. Constructors are checked
 before calls. Fresh contract names make a phase retry start from clean application
 state; the phase report retains names, actors, transaction hashes and heights.
