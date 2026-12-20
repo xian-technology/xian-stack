@@ -1,6 +1,7 @@
 """Dynamic E2E services must leave the native listeners free for startup."""
 
 import asyncio
+import runpy
 import socket
 import sys
 from pathlib import Path
@@ -62,6 +63,13 @@ def test_bootstrap_protects_native_ports_during_dynamic_allocation(tmp_path, mon
     monkeypatch.setattr(e2e.NativeRuntime, "start_nodes", launch)
     asyncio.run(runner.bootstrap(None))
     assert observations == [[], []]
+
+
+def test_standalone_graphql_rehearsal_needs_only_main_validator_ports(tmp_path):
+    script = Path(__file__).parents[1] / "scripts/rehearse-graphql.py"
+    rehearsal = runpy.run_path(str(script))["Rehearsal"]
+    runner = rehearsal(tmp_path, SimpleNamespace(port_offset=3500))
+    assert runner.extra_ports() == ()
 
 
 def test_shutdown_releases_partial_reservations(tmp_path):

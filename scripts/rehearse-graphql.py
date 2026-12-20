@@ -39,6 +39,10 @@ class Rehearsal(MalachiteE2EMixin):
         self.native = self.database = None
         self.args = args
 
+    def extra_ports(self):
+        # This standalone rehearsal starts neither an observer nor a private network.
+        return ()
+
     def read_network_nodes(self):
         self.nodes = [
             SimpleNamespace(index=node.index, moniker=node.name, rpc_url=node.rpc_url)
