@@ -9,6 +9,7 @@ import unittest
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 MODULE_PATH = Path(__file__).absolute().parents[1] / "scripts" / "localnet-e2e.py"
 sys.path.insert(0, str(MODULE_PATH.parent))
@@ -29,6 +30,28 @@ if SMOKE_SPEC is None or SMOKE_SPEC.loader is None:
 intentkit_x402_smoke = importlib.util.module_from_spec(SMOKE_SPEC)
 sys.modules[SMOKE_SPEC.name] = intentkit_x402_smoke
 SMOKE_SPEC.loader.exec_module(intentkit_x402_smoke)
+
+
+class LocalnetBdsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_recovery_waits_for_verified_history_and_running_follower(self):
+        def status(ready, running):
+            return SimpleNamespace(
+                indexed_height=10,
+                spool_pending_count=0,
+                raw={"db_status": "ok", "index_ready": ready, "worker_running": running},
+            )
+
+        healthy = status(True, True)
+        client = SimpleNamespace(
+            get_bds_status=AsyncMock(
+                side_effect=[status(False, True), status(True, False), healthy]
+            )
+        )
+        with patch.object(localnet_e2e.asyncio, "sleep", new_callable=AsyncMock):
+            recovered = await localnet_e2e.wait_for_bds_recovered(
+                client, target_height=10, timeout_seconds=1
+            )
+        self.assertEqual(recovered, healthy.raw)
 
 
 class LocalnetX402PhaseTests(unittest.TestCase):

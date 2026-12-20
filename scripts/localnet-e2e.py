@@ -554,7 +554,7 @@ async def wait_for_bds_backlog(
             return raw
         if status.spool_pending_count > 0:
             return raw
-        if raw.get("last_enqueue_error"):
+        if raw.get("index_ready") is False or raw.get("worker_running") is False:
             return raw
         if str(raw.get("db_status")) not in {"ok", "None"}:
             return raw
@@ -587,7 +587,8 @@ async def wait_for_bds_recovered(
             and indexed_height >= target_height
             and status.spool_pending_count == 0
             and str(raw.get("db_status")) == "ok"
-            and not raw.get("last_enqueue_error")
+            and raw.get("index_ready") is True
+            and raw.get("worker_running") is True
         )
         if recovered:
             return raw
