@@ -40,9 +40,11 @@ def docker(*args: str, data: bytes | None = None) -> str:
 
 
 def _bundle(network: Localnet, index: int, config: dict) -> bytes:
-    """Only these five files cross into the volume. No operator or founder wallet."""
+    """Allow only node credentials. Replicas never receive a validator key."""
     source = network.node_home(network.nodes[index])
-    files = {name: (source / name).read_bytes() for name in (NETWORK_KEY, VALIDATOR_KEY, TLS_KEY)}
+    files = {name: (source / name).read_bytes() for name in (NETWORK_KEY, TLS_KEY)}
+    if "validator_key" in config:
+        files[VALIDATOR_KEY] = (source / VALIDATOR_KEY).read_bytes()
     files[GENESIS] = (network.home / GENESIS).read_bytes()
     files["node.json"] = json.dumps(config).encode()
     output = io.BytesIO()
@@ -65,6 +67,7 @@ class ValidatorNetwork:
         self.name = "xian-check-" + secrets.token_hex(8)
         self.subnet = IPv4Network(f"10.{64 + secrets.randbelow(128)}.{secrets.randbelow(256)}.0/24")
         self._resources = ExitStack()
+        self._replica: int | None = None
 
     def initialize(self, profile: GenesisProfile) -> None:
         """Use the host interpreter with the sibling development dependencies."""
@@ -95,7 +98,8 @@ class ValidatorNetwork:
         return [node.rpc_url for node in self.network.nodes]
 
     def container(self, index: int) -> str:
-        return f"{self.name}-{index}"
+        suffix = "-replica" if self._replica == index else ""
+        return f"{self.name}-{index}{suffix}"
 
     def volume(self, index: int) -> str:
         return f"{self.container(index)}-data"
@@ -124,16 +128,29 @@ class ValidatorNetwork:
 
     def install(self) -> None:
         """Resolve the local tag once so all five peers run the same image."""
-        image_id = docker("image", "inspect", "--format", "{{.Id}}", self.image)
+        self.image = docker("image", "inspect", "--format", "{{.Id}}", self.image)
         roster = json.loads((self.home / "peer-roster.json").read_text())
         docker("network", "create", "--subnet", str(self.subnet), self.name)
         self._resources.callback(docker, "network", "rm", self.name)
         for node in self.network.nodes:
             config = self._config(node.index, roster)
             (self.network.node_home(node) / "node.json").write_text(json.dumps(config))
-            self._install_node(node.index, image_id, _bundle(self.network, node.index, config))
+            self._install_node(node.index, config)
 
-    def _install_node(self, index: int, image: str, bundle: bytes) -> None:
+    def install_replica(self, index: int) -> None:
+        """Reuse only a stopped peer's transport identity on a fresh volume."""
+        if self._replica is not None:
+            raise RuntimeError("already installed a replica")
+        self.stop(index)
+        node = self.network.nodes[index]
+        config = json.loads((self.network.node_home(node) / "node.json").read_text())
+        del config["validator_key"]
+        self._replica = index
+        self._install_node(index, config)
+
+    def _install_node(self, index: int, config: dict) -> None:
+        bundle = _bundle(self.network, index, config)
+        init = "init-snapshot" if index == self._replica else "init"
         name = self.container(index)
         volume = self.volume(index)
         docker("volume", "create", volume)
@@ -160,9 +177,9 @@ class ValidatorNetwork:
             *options,
             "--entrypoint",
             "/bin/sh",
-            image,
+            self.image,
             "-ec",
-            f"umask 077; tar -xf - -C {HOME}; exec xian-validator init",
+            f"umask 077; tar -xf - -C {HOME}; exec xian-validator {init}",
             data=bundle,
         )
         rpc = self.network.nodes[index].rpc_port
@@ -179,7 +196,7 @@ class ValidatorNetwork:
             "--stop-timeout",
             "30",
             *options,
-            image,
+            self.image,
         )
         self._resources.callback(docker, "rm", "-f", name)
 

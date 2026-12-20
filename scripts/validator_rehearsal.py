@@ -25,6 +25,7 @@ from localnet_matrict import (
 )
 from malachite_localnet import FOUNDER_ACCOUNT, FOUNDER_KEY, GENESIS, GenesisProfile
 from validator_network import ValidatorNetwork, docker
+from validator_snapshot import inspect_app, restore_peer
 from xian_py.account_master import account_backup_from_master, create_account_master
 from xian_py.hybrid import HybridWallet
 from xian_py.transaction import simulate_tx_async
@@ -128,6 +129,24 @@ async def verify_spent(ledger, funded, dest, pool_id):
     require(final["ledger_sha256"] == funded.final["ledger_sha256"], "pool history changed")
 
 
+async def snapshot_recovery(net, ledger, recipient):
+    rpc = ledger.rpc
+    last = rpc.node_count - 1
+    net.stop(last)
+    point = inspect_app(net, last)
+    await wait_for_height(rpc, 0, point["height"] + 1)
+    trusted = await malachite_checkpoint_at(rpc, point["height"], 0)
+    paid = await payment(ledger, recipient)
+    await wait_for_height(rpc, 0, paid + 2)
+    net.stop()
+    report = restore_peer(net, last, point, trusted)
+    await start(net, rpc, paid + 2)
+    status = await rpc.request("status", node=last)
+    require(status["signing"]["mode"] == "replica", "restored peer can sign")
+    require(await ledger.atoms(recipient, last) == 3 * ATOMS, "replica missed payment")
+    return {"snapshot": report, "caught_up": await ledger.checkpoint(paid)}
+
+
 async def rehearse(net, js):
     network = net.network
     genesis = decode((net.home / GENESIS).read_bytes())
@@ -161,7 +180,8 @@ async def rehearse(net, js):
         await verify_network(rpc, genesis, checkpoint["height"])
         for i in range(rpc.node_count):
             require(await ledger.atoms(recipient, i) == 2 * ATOMS, "wrong payment total")
-        return {"checkpoint": checkpoint, "receipts": ledger.receipts}
+        recovery = await snapshot_recovery(net, ledger, recipient)
+        return {"checkpoint": checkpoint, "receipts": ledger.receipts, **recovery}
 
 
 def verify_image(image_id):

@@ -148,3 +148,30 @@ def test_cleanup_after_partial_install(tmp_path, docker):
         ["volume", "rm", net.volume(0)],
         ["network", "rm", net.name],
     ]
+
+
+def test_snapshot_replica_cannot_inherit_signing_history(tmp_path, docker):
+    net = ValidatorNetwork(tmp_path / "home")
+    net.initialize(GenesisProfile.STANDARD)
+    net.install()
+    original = net.container(4)
+    donor = net.volume(4)
+    docker.clear()
+    net.install_replica(4)
+    assert net.container(4) != original and net.volume(4) != donor
+    assert docker[0][0] == ["stop", original]
+    args, bundle = next(call for call in docker if call[1])
+    assert "xian-validator init-snapshot" in args[-1]
+    assert net.volume(4) + ":/var/lib/xian/malachite" in args
+    with tarfile.open(fileobj=io.BytesIO(bundle)) as archive:
+        assert sorted(archive.getnames()) == [
+            "genesis.json",
+            "network.key",
+            "node.json",
+            "peer-tls.key",
+        ]
+        assert "validator_key" not in json.load(archive.extractfile("node.json"))
+    net.start()
+    assert original not in docker[-1][0]
+    net.cleanup()
+    assert ["volume", "rm", donor] in [args for args, _ in docker]
