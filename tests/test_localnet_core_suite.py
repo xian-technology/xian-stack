@@ -101,3 +101,17 @@ def test_topology_accepts_the_expected_peer_and_validator_set():
         peers={"node-b"},
         validator_powers={"validator-a": 1, "validator-b": 1},
     )
+
+
+def test_full_requires_every_core_phase_once_in_order():
+    from localnet_e2e_phases import required_phase, suite_phases
+
+    core = suite_phases("core")
+    full = suite_phases("full")
+    assert len(full) > len(core)
+    assert len({phase.name for phase in full}) == len(full)
+    assert tuple(phase for phase in full if phase in core) == core
+    assert all(required_phase(phase.name, suite="full") for phase in core)
+    assert e2e.phase_names("full").index("03-contract-payment") < e2e.phase_names("full").index(
+        "03-contract-functionality"
+    )

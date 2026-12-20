@@ -60,7 +60,7 @@ def test_all_lifecycle_phases_are_in_the_regular_e2e_registry():
     assert phase_names()[-8:] == [
         "19-crash-recovery",
         "20-quorum-recovery",
-        "21-fresh-node-sync",
+        "21-observer-catchup",
         "23-committed-nonce",
         "24-accounting-invariants",
         "25-block-limits",

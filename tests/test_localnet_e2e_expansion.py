@@ -461,7 +461,6 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
                 runner = localnet_e2e.E2ERunner(args)
                 runner.validator_wallets = [object() for _ in range(5)]
                 runner.nodes = [self._node(i, f"http://node-{i}") for i in range(5)]
-                runner.contracts["conflict"] = "con_probe"
                 runner.fund_wallets = AsyncMock()
                 runner.approve_members_vote = AsyncMock()
                 client = create_autospec(localnet_e2e.XianAsync, instance=True)
@@ -480,7 +479,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
 
                 runner.client = connected
                 with (
-                    patch("localnet_runtime_safety_checks.invalid_registration_check", AsyncMock()),
+                    patch("localnet_chain_checks.deploy", AsyncMock(return_value="con_probe")),
                     patch.object(localnet_e2e, "query_state_from_all_nodes", observations),
                     patch.object(localnet_e2e, "latest_heights", AsyncMock(return_value={})),
                     patch.object(
@@ -488,7 +487,7 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
                     ) as query,
                     self.assertRaises(RewardReadCompleted),
                 ):
-                    asyncio.run(runner.validator_governance_phase(object()))
+                    asyncio.run(runner.governed_fees_phase(object()))
                 query.assert_awaited_once()
                 self.assertEqual(query.await_args.args[2], "/get/rewards.S:value")
                 client.call.assert_not_awaited()

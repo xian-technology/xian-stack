@@ -2536,12 +2536,13 @@ class ApplicationChecks:
     async def contract_functionality_phase(self, session):
         from localnet_contract_suite import contract_suite_checks
 
-        return await contract_suite_checks(self, session)
+        return await contract_suite_checks(self, session, payment=self.contract_payment)
 
     async def contract_payment_phase(self, session):
         from localnet_contract_suite import contract_suite_checks
 
-        return await contract_suite_checks(self, session, payments_only=True)
+        self.contract_payment = await contract_suite_checks(self, session)
+        return self.contract_payment
 
     async def fund_wallets(
         self,
@@ -5360,10 +5361,6 @@ class ApplicationChecks:
             self.client(node2_wallet, 2, session) as node2,
             self.client(node3_wallet, 3, session) as node3,
         ):
-            reward_split = await self.verify_governed_fees(
-                [node0, node1, node2, node3], session, self.contracts["conflict"]
-            )
-
             print(
                 "[localnet-e2e] 12-validator-governance intentionally stopping node-4 "
                 "while member power changes apply",
@@ -5683,7 +5680,6 @@ class ApplicationChecks:
                     raise E2EError("manual policy restore did not preserve the 5-node active set")
 
         return {
-            "reward_split": reward_split,
             "node4_outage_during_power_vote": {
                 "stop": normalize_value(node4_stop),
                 "restart": normalize_value(node4_restart),

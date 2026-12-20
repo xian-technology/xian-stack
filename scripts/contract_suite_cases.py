@@ -556,10 +556,9 @@ def surface_cases(names):
     return scenarios
 
 
-def cases(names, accounts, signature):
+def additional_cases(names, accounts, signature):
     return [
         *simple_cases(names, accounts),
-        *application_cases(names, accounts),
         *host_cases(names, accounts, signature),
         *compatibility_cases(names),
         *decimal_cases(names),

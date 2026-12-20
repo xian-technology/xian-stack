@@ -1,14 +1,15 @@
 # Authored contract functionality suite
 
-`make localnet-e2e LOCALNET_E2E_SUITE=full` runs `03-contract-functionality`
-on five validators. The default suite runs the ledger, escrow and payment
-router cases. For the native tests, run
+Both suites run `03-contract-payment` on five validators for the ledger,
+escrow and payment router. With `LOCALNET_E2E_SUITE=full`, the next phase,
+`03-contract-functionality`, deploys the remaining contracts and checks them
+against the same accounts and settled ledger. The native tests run with
 `uv run pytest tests/test_contract_suite.py tests/test_transaction_rng_checks.py`.
 
 Read `details.scenario_count`, `details.success_count` and
-`details.expected_failure_count` in `03-contract-functionality.json` for the
-totals from a full run. Each entry in `details.transactions` records the case,
-outcome, charged chi and transaction hash.
+`details.expected_failure_count` in each phase's JSON file. Add the two
+reports for full totals. In the local reports, `details.transactions` records
+the case, outcome, charged chi and transaction hash.
 
 | Contract | Level | Exercised behavior |
 | --- | --- | --- |

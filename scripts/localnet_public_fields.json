@@ -189,17 +189,8 @@
       "recovered",
       "consensus"
     ],
-    "09-bds-catchup": [
-      "receipt",
-      "indexed_transaction",
-      "typed_sets",
-      "retention_watermarks",
-      "backlog",
-      "recovered",
-      "consensus",
-      "indexed_claims"
-    ],
     "10-retrieval-surfaces": [
+      "indexed_claims",
       "native_certificate",
       "bds_db_schema_surface",
       "bds_query_surface",
@@ -265,7 +256,6 @@
       "restore_manual_vote",
       "restored_active_validators",
       "restored_policy",
-      "reward_split",
       "validators_after_add",
       "validators_after_remove"
     ],
@@ -326,14 +316,6 @@
       "whole_network_restart"
     ],
     "21-observer-catchup": [
-      "height",
-      "app_hash",
-      "block_id",
-      "common_block",
-      "consensus",
-      "voting_power"
-    ],
-    "21-fresh-node-sync": [
       "height",
       "app_hash",
       "block_id",

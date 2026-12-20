@@ -184,3 +184,59 @@ def test_out_of_chi_rollback_must_charge_the_supplied_budget():
     case = Case("exhausted", "con_a", "call", error="out of chi", chi=250)
     with pytest.raises(E2EError, match="exhausted budget"):
         check_execution(case, submission(False, result="out of chi", chi_used=249), ["con_a"])
+
+
+def test_full_contract_checks_extend_the_payment_state_once(monkeypatch):
+    from contextlib import nullcontext
+    from unittest.mock import AsyncMock
+
+    import localnet_contract_suite as checks
+
+    deployed = []
+    labels = []
+
+    async def deploy(*, name, wait_for_tx, **kwargs):
+        assert wait_for_tx
+        deployed.append(name)
+        result = submission()
+        result.tx_hash = name
+        return result
+
+    def client(wallet, node_index, session):
+        assert node_index == 0
+        return nullcontext(SimpleNamespace(deploy_contract=deploy))
+
+    runner = SimpleNamespace(
+        seed="seed",
+        run_id="run",
+        founder_wallet=object(),
+        client=client,
+        fund_wallets=AsyncMock(),
+        nodes=[],
+    )
+
+    async def execute(runner, session, names, wallets, scenarios, expected):
+        labels.extend(case.label for case in scenarios)
+        if "counter" in names:
+            assert expected["payment-state"] == 42
+        else:
+            expected["payment-state"] = 42
+        return [{"success": case.error is None} for case in scenarios]
+
+    monkeypatch.setattr(checks, "matching_receipts", AsyncMock())
+    monkeypatch.setattr(checks, "execute_cases", execute)
+    monkeypatch.setattr(checks, "check_state", AsyncMock())
+    monkeypatch.setattr(checks, "transaction_random_checks", AsyncMock(return_value=[]))
+    monkeypatch.setattr(checks, "agreement", AsyncMock())
+    payment = asyncio.run(checks.contract_suite_checks(runner, None))
+    assert set(payment["contracts"]) == {"ledger", "escrow", "router"}
+    full = asyncio.run(checks.contract_suite_checks(runner, None, payment=payment))
+    assert payment["contracts"].items() <= full["contracts"].items()
+    assert sorted(deployed) == sorted(full["contracts"].values())
+    assert set(full["contracts"]) == set(checks.ROLES)
+    assert set(payment["deployments"]).isdisjoint(full["deployments"])
+    checks.transaction_random_checks.assert_awaited_once()
+    assert all(call.kwargs["success"] for call in checks.matching_receipts.await_args_list)
+    assert 0 < payment["expected_failure_count"] < payment["scenario_count"]
+    assert len(labels) == len(set(labels)) > 20
+    runner.fund_wallets.assert_awaited_once()

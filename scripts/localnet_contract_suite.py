@@ -9,8 +9,8 @@ from uuid import uuid4
 from contract_suite_cases import (
     ROLES,
     Case,
+    additional_cases,
     application_cases,
-    cases,
     constructors,
     initial_state,
     select_state,
@@ -96,11 +96,13 @@ async def check_state(runner, session, expected, label):
 # The suite's largest contract deploys for ~8,400 chi on the rev-11 VM.
 
 
-async def deploy_suite(runner, session, names, accounts):
+async def deploy_suite(runner, session, names, accounts, *, existing):
     transactions = {}
     arguments = constructors(accounts)
     async with runner.client(runner.founder_wallet, 0, session) as client:
         for role, source in sources(names).items():
+            if role in existing:
+                continue
             submission = await client.deploy_contract(
                 name=names[role],
                 source=source,
@@ -151,25 +153,32 @@ async def transaction_random_checks(runner, session, names, signer, expected):
     return transactions
 
 
-async def contract_suite_checks(runner, session, *, payments_only=False):
-    roles = ("ledger", "escrow", "router") if payments_only else ROLES
-    prefix = "con_suite_" + uuid4().hex[:12]
-    names = {role: f"{prefix}_{role}" for role in roles}
+async def contract_suite_checks(runner, session, *, payment=None):
     wallets = {
         actor: wallet(runner, "contract-suite-" + actor) for actor in ("alice", "bob", "carol")
     }
     accounts = {actor: value.public_key for actor, value in wallets.items()}
-    funding = await runner.fund_wallets(session, list(wallets.values()), amount=100_000)
-    deployments = await deploy_suite(runner, session, names, accounts)
-    scenarios = (
-        application_cases(names, accounts)
-        if payments_only
-        else cases(names, accounts, wallets["alice"].sign_msg("contract-suite authorization"))
-    )
+    prefix = "con_suite_" + uuid4().hex[:12]
+    if payment is None:
+        existing = {}
+        names = {role: f"{prefix}_{role}" for role in ("ledger", "escrow", "router")}
+        funding = await runner.fund_wallets(session, list(wallets.values()), amount=100_000)
+        scenarios = application_cases(names, accounts)
+    else:
+        # Host checks inspect the balances left by the shared payment phase.
+        existing = payment["contracts"]
+        names = {role: f"{prefix}_{role}" for role in ROLES} | existing
+        funding = payment["funding"]
+        scenarios = additional_cases(
+            names, accounts, wallets["alice"].sign_msg("contract-suite authorization")
+        )
+    deployments = await deploy_suite(runner, session, names, accounts, existing=existing)
     expected = initial_state(names, accounts, scenarios)
+    if payment is not None:
+        expected.update(payment["final_state"])
     await check_state(runner, session, expected, "constructors")
     transactions = await execute_cases(runner, session, names, wallets, scenarios, expected)
-    if not payments_only:
+    if payment is not None:
         transactions.extend(
             await transaction_random_checks(runner, session, names, wallets["alice"], expected)
         )

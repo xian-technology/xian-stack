@@ -6,7 +6,15 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from contract_suite_cases import ROLES, cases, constructors, initial_state, select_state, sources
+from contract_suite_cases import (
+    ROLES,
+    additional_cases,
+    application_cases,
+    constructors,
+    initial_state,
+    select_state,
+    sources,
+)
 from localnet_e2e_support import normalize_value
 
 
@@ -24,7 +32,9 @@ def test_native_contract_suite(tmp_path):
     }
     accounts = {role: wallet.public_key for role, wallet in wallets.items()}
     names = {role: "con_suite_" + role for role in ROLES}
-    scenarios = cases(names, accounts, wallets["alice"].sign_msg("contract-suite authorization"))
+    scenarios = application_cases(names, accounts) + additional_cases(
+        names, accounts, wallets["alice"].sign_msg("contract-suite authorization")
+    )
     client = ContractingClient(
         storage_home=tmp_path, vm_profile="xian_vm_v2", signer=accounts["alice"]
     )

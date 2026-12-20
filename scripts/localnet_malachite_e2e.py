@@ -297,18 +297,14 @@ class MalachiteE2EMixin:
         finally:
             await self.database.restart()
 
-    async def bds_catchup_phase(self, session):
-        catchup = await self.bds_chain_continuity_phase(session)
-        # Seed more than one page of committed keys for the following retrieval checks.
-        claims = [
-            await self._send_retrieval_trigger(session, self.founder_wallet) for _ in range(2)
-        ]
-        return {**catchup, "indexed_claims": claims}
-
     def bds_database_container(self):
         return self.database.container
 
     async def retrieval_phase(self, session):
+        # Seed more than one page of committed keys for the following retrieval checks.
+        claims = [
+            await self._send_retrieval_trigger(session, self.founder_wallet) for _ in range(2)
+        ]
         surfaces = await super().retrieval_phase(session)
         checkpoint = min(await asyncio.gather(*(height(session, node) for node in self.nodes))) - 1
         cursor = max(0, checkpoint - 1)
@@ -337,6 +333,7 @@ class MalachiteE2EMixin:
         )
         return {
             **surfaces,
+            "indexed_claims": claims,
             "native_certificate": {
                 "checkpoint": checkpoint,
                 "block_id": entry["block_id"],
@@ -366,9 +363,6 @@ class MalachiteE2EMixin:
         from localnet_malachite_recovery import sync_observer
 
         return await sync_observer(self, session, "native-catchup-observer")
-
-    async def fresh_node_phase(self, session):
-        return await self.observer_catchup_phase(session)
 
     async def block_limits_phase(self, session):
         from localnet_execution_checks import limits_workload
