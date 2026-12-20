@@ -5,20 +5,31 @@ umask 077
 home=${XIAN_VALIDATOR_HOME:-/var/lib/xian/malachite}
 config="$home/node.json"
 app="$home/app"
+operation=${1:-}
 
-case "${1:-}" in
-    init)
+case "$operation" in
+    init | init-snapshot | inspect-app)
         if (( $# != 1 )); then
-            echo "init takes no arguments" >&2
+            echo "$operation takes no arguments" >&2
             exit 2
         fi
-        exec xian-replay init "$home/genesis.json" "$app"
+        if [[ "$operation" == inspect-app ]]; then
+            exec xian-replay --inspect-malachite-lmdb "$app/xian/lmdb"
+        fi
+        exec xian-replay "$operation" "$home/genesis.json" "$app"
         ;;
     keygen | peer-keygen | signer-keygen | signer-init | signer-serve)
         exec xian-malachite "$@"
         ;;
     check-config | inspect-store | checkpoint-export | snapshot-witness)
         exec xian-malachite --config "$config" "$@"
+        ;;
+    snapshot-export | snapshot-restore)
+        shift
+        # Check the native genesis pin without opening or creating a store.
+        xian-replay check-home "$app"
+        exec xian-malachite --config "$config" "$operation" \
+            --app-home "$app" --app-bin xian-replay "$@"
         ;;
     checkpoint-restore)
         # Verification needs a private temporary copy even with a read-only root.

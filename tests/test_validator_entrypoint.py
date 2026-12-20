@@ -40,6 +40,8 @@ def run(*args):
     "operation",
     [
         "init",
+        "init-snapshot",
+        "inspect-app",
         "keygen",
         "peer-keygen",
         "signer-keygen",
@@ -53,10 +55,13 @@ def run(*args):
 )
 def test_one_shot(home, operation):
     code = "import json, sys\nprint(json.dumps(sys.argv[1:]))"
-    if operation == "init":
+    if operation in {"init", "init-snapshot", "inspect-app"}:
         executable(home / "xian-replay", code)
-        result = run("init")
-        expected = ["init", str(home / "genesis.json"), str(home / "app")]
+        result = run(operation)
+        if operation == "inspect-app":
+            expected = ["--inspect-malachite-lmdb", str(home / "app/xian/lmdb")]
+        else:
+            expected = [operation, str(home / "genesis.json"), str(home / "app")]
     else:
         executable(home / "xian-malachite", code)
         expected = [operation, "--output", "a b"]
@@ -68,11 +73,48 @@ def test_one_shot(home, operation):
 
 
 @pytest.mark.parametrize(
-    "args", [("init", "extra"), ("snapshot-export",), ("snapshot-restore",), ("unknown",)]
+    "args", [("init", "extra"), ("init-snapshot", "extra"), ("inspect-app", "extra"), ("unknown",)]
 )
 def test_unsupported_commands(home, args):
     result = run(*args)
     assert result.returncode == 2 and result.stderr
+
+
+@pytest.mark.parametrize(
+    ("operation", "args"),
+    [
+        ("snapshot-export", ["--output", "a b", "--witness", "w"]),
+        ("snapshot-restore", ["--archive", "a b", "--height", "30"]),
+    ],
+)
+def test_snapshot_checks_home_before_running_node(home, monkeypatch, operation, args):
+    executable(
+        home / "xian-replay",
+        """
+        import os, sys
+        from pathlib import Path
+        app = Path(os.environ["XIAN_VALIDATOR_HOME"]) / "app"
+        assert sys.argv[1:] == ["check-home", str(app)]
+        sys.exit(int(os.environ.get("HOME_STATUS", "0")))
+        """,
+    )
+    executable(home / "xian-malachite", "import json, sys\nprint(json.dumps(sys.argv[1:]))")
+    result = run(operation, *args)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == [
+        "--config",
+        str(home / "node.json"),
+        operation,
+        "--app-home",
+        str(home / "app"),
+        "--app-bin",
+        "xian-replay",
+        *args,
+    ]
+    monkeypatch.setenv("HOME_STATUS", "16")
+    refused = run(operation, *args)
+    assert refused.returncode == 16
+    assert not refused.stdout
 
 
 @pytest.fixture

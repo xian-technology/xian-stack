@@ -47,7 +47,10 @@ recovery run outside the containers. The harness verifies paid simulation
 and execution, certificates, receipt agreement, voting by all five nodes,
 proposer coverage, a full restart and catch-up after a forced stop.
 MatRiCT also exercises a recovered wallet, withdrawal, escrow accounting
-and rejection of a repeated spend. Each profile prints a JSON report.
+and rejection of a repeated spend. The final drill replaces one stopped
+validator with a fresh non-signing replica, restores a witnessed snapshot
+and checks a payment committed during its absence. Each profile prints
+a JSON report.
 The harness cleans up the temporary homes, volumes, containers and bridge.
 
 ## Transfer the image
@@ -119,7 +122,7 @@ container. Do not initialize again. Check height progression, signing
 status and a common certified checkpoint with peers before declaring
 recovery complete.
 
-## Offline recovery
+## Recovery by checkpoint replay
 
 With the source node stopped and its full history retained, export a
 certified checkpoint to a new filename in the writable home.
@@ -146,6 +149,51 @@ docker run --rm --network none "${options[@]}" "$image" checkpoint-restore \
 
 Check the returned report against the trusted checkpoint. A restored
 replica does not recreate signing history. Keep it separate from a validator
-identity. Full-store snapshot export and restore still depend on the Python
-LMDB inspector and are unavailable in this image. The checkpoint flow,
-`inspect-store`, `snapshot-witness` and `prune-history` use the Rust tools.
+identity.
+
+## Recovery from a certified snapshot
+
+A snapshot copies retained history and the application database. Use
+`init-snapshot` on a fresh replica for this path. Ordinary `init` creates
+an empty database for genesis or checkpoint replay and blocks snapshot
+installation.
+
+1. Stop the donor after a committed block. Inspect its application to
+   obtain height H. Keep both services stopped throughout export.
+2. Let a separate archival node commit through H + 1 and stop it. Run the
+   witness command there with its own home mounted. Copy just the witness
+   file to the donor, then export there.
+3. Transfer just the archive to a fresh replica prepared with the same
+   genesis, its own peer credentials and no validator or signer settings.
+   Supply any approved patches before startup. Obtain the expected archive
+   digest and checkpoint values independently. Rebuild `options` for the
+   correct home at each step. Use absolute container paths for artifacts.
+
+```bash
+# Stopped donor
+docker run --rm --network none "${options[@]}" "$image" inspect-app
+
+# Stopped archival witness with the signed successor
+docker run --rm --network none "${options[@]}" "$image" snapshot-witness \
+    --snapshot-height "$HEIGHT" --output "$home/witness"
+
+# Stopped donor after witness transfer
+docker run --rm --network none "${options[@]}" "$image" snapshot-export \
+    --witness "$home/witness" --output "$home/snapshot"
+
+# Fresh non-signing replica after archive transfer
+docker run --rm --network none "${options[@]}" "$image" check-config
+docker run --rm --network none "${options[@]}" "$image" init-snapshot
+docker run --rm --network none "${options[@]}" "$image" snapshot-restore \
+    --archive "$home/snapshot" --height "$HEIGHT" --block-hash "$BLOCK_HASH" \
+    --app-hash "$APP_HASH" --sha256 "$ARCHIVE_SHA256"
+docker run --rm --network none "${options[@]}" "$image" inspect-app
+```
+
+Compare the report and inspected head with the trusted values. After a
+successful restore, start the replica and verify catch-up against its peers.
+If interrupted, keep the replica stopped and repeat only `snapshot-restore`
+with the same inputs. Conflicting existing files are never replaced. Use
+a fresh replica directory if an old restore left a hard-linked database.
+Allow space for the staged stores on their destination filesystems. They
+must support atomic rename without replacement.
