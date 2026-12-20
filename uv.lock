@@ -716,7 +716,7 @@ requires-dist = [
     { name = "cryptography", marker = "extra == 'hybrid'", specifier = ">=50,<51" },
     { name = "eth-account", marker = "extra == 'eth'", specifier = ">=0.13.7,<0.14" },
     { name = "eth-utils", marker = "extra == 'eth'", specifier = ">=6.0.0,<7" },
-    { name = "fastapi", marker = "extra == 'app'", specifier = ">=0.136.1,<0.137" },
+    { name = "fastapi", marker = "extra == 'app'", specifier = ">=0.168.3,<0.169" },
     { name = "mnemonic", marker = "extra == 'hd'", specifier = ">=0.21,<0.22" },
     { name = "pynacl", specifier = ">=1.5.0,<2" },
     { name = "uvicorn", marker = "extra == 'app'", specifier = ">=0.46.0,<0.47" },
