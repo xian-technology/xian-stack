@@ -9,10 +9,10 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-from release_manifest import COMETBFT_BUILD_FIELDS, MALACHITE_BUILD_FIELDS, consensus_engine
+from release_manifest import MALACHITE_BUILD_FIELDS, consensus_engine
 
 SUPPORTED_PLATFORMS = ("linux/amd64", "linux/arm64")
-SUPPORTED_TARGETS = ("integrated", "split")
+SUPPORTED_TARGETS = ("integrated",)
 
 
 class ReproducibilityMismatch(Exception):
@@ -212,7 +212,7 @@ def build_platform_archive(
     archive_path: Path,
 ) -> None:
     build = manifest["build"]
-    engine = consensus_engine(manifest)
+    consensus_engine(manifest)
     labels = expected_image_labels(image_release)[target]
     stack_root = workspace_root / "xian-stack"
     command = [
@@ -223,7 +223,7 @@ def build_platform_archive(
         "--file",
         str(stack_root / "docker" / "xian-node.Dockerfile"),
         "--target",
-        "integrated-malachite" if target == "integrated" and engine == "malachite" else target,
+        "integrated-malachite",
         "--platform",
         platform,
         "--build-context",
@@ -255,11 +255,7 @@ def build_platform_archive(
         "--output",
         f"type=oci,dest={archive_path},rewrite-timestamp=true",
     ]
-    if engine == "malachite":
-        engine_build_fields = MALACHITE_BUILD_FIELDS
-    else:
-        engine_build_fields = (*COMETBFT_BUILD_FIELDS, "cometbft_abci_flush_patch_sha256")
-    for field in engine_build_fields:
+    for field in MALACHITE_BUILD_FIELDS:
         command.extend(["--build-arg", f"{field.upper()}={build.get(field, '')}"])
     for label in labels:
         command.extend(["--label", label])

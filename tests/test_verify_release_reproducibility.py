@@ -15,7 +15,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import verify_release_reproducibility as repro
 from verify_release_reproducibility import (
     expected_image_labels,
-    expected_platform_digests,
     expected_platform_refs,
     mismatch_reasons,
     normalized_image_config,
@@ -36,27 +35,6 @@ class VerifyReleaseReproducibilityTests(unittest.TestCase):
                 }
             }
         }
-
-    def test_expected_platform_digests_includes_both_historical_targets(self) -> None:
-        payload = {
-            "images": {
-                "integrated": {
-                    "platform_digests": {
-                        "linux/amd64": "sha256:" + "1" * 64,
-                        "linux/arm64": "sha256:" + "2" * 64,
-                    }
-                },
-                "split": {
-                    "platform_digests": {
-                        "linux/amd64": "sha256:" + "3" * 64,
-                        "linux/arm64": "sha256:" + "4" * 64,
-                    }
-                },
-            }
-        }
-        resolved = expected_platform_digests(payload)
-        self.assertEqual(resolved[("integrated", "linux/amd64")], "sha256:" + "1" * 64)
-        self.assertEqual(resolved[("split", "linux/arm64")], "sha256:" + "4" * 64)
 
     def test_reproducibility_rebuilds_both_platforms_of_the_integrated_image(self) -> None:
         payload = self._single_platform_release()
@@ -91,7 +69,7 @@ class VerifyReleaseReproducibilityTests(unittest.TestCase):
         payload["images"]["integrated"]["platform_digests"]["linux/arm64"] = "sha256:" + "2" * 64
         with self.assertRaisesRegex(ValueError, "targets.*release manifest"):
             repro.verify_reproducibility(
-                manifest={"images": {"integrated": "xian-node", "split": "xian-node-split"}},
+                manifest={"images": {"integrated": "xian-node", "unknown": "unsupported"}},
                 image_release=payload,
                 workspace_root=Path("/workspace"),
             )
@@ -108,23 +86,12 @@ class VerifyReleaseReproducibilityTests(unittest.TestCase):
                         "linux/arm64": "sha256:" + "2" * 64,
                     },
                 },
-                "split": {
-                    "repository": "ghcr.io/xian-technology/xian-node-split",
-                    "platform_digests": {
-                        "linux/amd64": "sha256:" + "3" * 64,
-                        "linux/arm64": "sha256:" + "4" * 64,
-                    },
-                },
             }
         }
         resolved = expected_platform_refs(payload)
         self.assertEqual(
             resolved[("integrated", "linux/amd64")],
             "ghcr.io/xian-technology/xian-node@sha256:" + "1" * 64,
-        )
-        self.assertEqual(
-            resolved[("split", "linux/arm64")],
-            "ghcr.io/xian-technology/xian-node-split@sha256:" + "4" * 64,
         )
 
     def test_oci_manifest_digest_reads_single_manifest_archive(self) -> None:
@@ -168,17 +135,10 @@ class VerifyReleaseReproducibilityTests(unittest.TestCase):
                         "io.xian.release.manifest-sha=" + "a" * 64,
                     ]
                 },
-                "split": {
-                    "labels": [
-                        "org.opencontainers.image.title=Xian Node Split Runtime",
-                        "io.xian.release.manifest-sha=" + "b" * 64,
-                    ]
-                },
             }
         }
         resolved = expected_image_labels(payload)
         self.assertEqual(resolved["integrated"][0], "org.opencontainers.image.title=Xian Node")
-        self.assertEqual(resolved["split"][1], "io.xian.release.manifest-sha=" + "b" * 64)
 
     def test_normalized_image_config_ignores_history(self) -> None:
         payload = {

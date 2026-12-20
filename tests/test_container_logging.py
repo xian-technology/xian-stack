@@ -1,37 +1,10 @@
 from __future__ import annotations
 
-import importlib.util
-import json
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
 ROOT = Path(__file__).absolute().parents[1]
-SPEC = importlib.util.spec_from_file_location("logging_localnet", ROOT / "scripts/localnet-init.py")
-localnet = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(localnet)
-
-
-def test_generated_localnet_bounds_every_container(tmp_path):
-    with patch.object(localnet, "STACK_DIR", tmp_path):
-        localnet.write_compose_file(
-            [{"index": 0, "moniker": "node-0"}],
-            bds_enabled=True,
-            bds_node_index=0,
-            profiling_enabled=False,
-            profiling_recent_blocks=20,
-        )
-    services = json.loads((tmp_path / "docker-compose-localnet.yml").read_text())["services"]
-    for service in services.values():
-        assert service["logging"] == {
-            "driver": "local",
-            "options": {
-                "max-size": "${XIAN_DOCKER_LOG_MAX_FILE_MB:-50}m",
-                "max-file": "${XIAN_DOCKER_LOG_MAX_FILES:-5}",
-                "mode": "blocking",
-            },
-        }
 
 
 @pytest.mark.parametrize("setting", ["XIAN_DOCKER_LOG_MAX_FILE_MB", "XIAN_DOCKER_LOG_MAX_FILES"])

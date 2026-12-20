@@ -79,7 +79,6 @@ def _key_args(**overrides) -> SimpleNamespace:
     values = {
         "deployer_key_file": None,
         "rpc_url": None,
-        "validator_key_path": Path("/nonexistent/priv_validator_key.json"),
     }
     return SimpleNamespace(**{**values, **overrides})
 
@@ -492,76 +491,16 @@ def test_seed_demo_pool_does_not_register_an_lp_token_twice(monkeypatch) -> None
     assert "registerLpToken" not in sent
 
 
-def _validator_key_file(tmp_path, seed: bytes) -> Path:
-    import base64
-    import json
-
-    path = tmp_path / "priv_validator_key.json"
-    path.write_text(
-        json.dumps(
-            {
-                "priv_key": {
-                    "type": "tendermint/PrivKeyEd25519",
-                    "value": base64.b64encode(seed + b"\x00" * 32).decode(),
-                }
-            }
-        )
-    )
-    return path
-
-
-def test_a_single_node_rpc_uses_its_validator_key_before_the_localnet_founder(
-    monkeypatch, tmp_path
-) -> None:
+def test_native_localnet_uses_founder_only_for_its_own_rpc(monkeypatch, tmp_path):
     monkeypatch.delenv("XIAN_DEX_DEPLOYER_PRIVATE_KEY", raising=False)
-    args = _key_args(
-        rpc_url="http://node:26657", validator_key_path=_validator_key_file(tmp_path, b"\x11" * 32)
-    )
-
-    assert (
-        bootstrap.resolve_deployer_private_key(args=args, network={"founder_key": "ff" * 32})
-        == "11" * 32
-    )
-
-
-def test_the_localnet_founder_key_is_used_without_an_rpc_url(monkeypatch, tmp_path) -> None:
-    monkeypatch.delenv("XIAN_DEX_DEPLOYER_PRIVATE_KEY", raising=False)
-    args = _key_args(validator_key_path=_validator_key_file(tmp_path, b"\x11" * 32))
-
-    assert (
-        bootstrap.resolve_deployer_private_key(args=args, network={"founder_key": "ff" * 32})
-        == "ff" * 32
-    )
-
-
-def test_the_validator_key_is_the_last_resort_and_its_absence_is_refused(
-    monkeypatch, tmp_path
-) -> None:
-    monkeypatch.delenv("XIAN_DEX_DEPLOYER_PRIVATE_KEY", raising=False)
-    found = _key_args(validator_key_path=_validator_key_file(tmp_path, b"\x22" * 32))
-    assert bootstrap.resolve_deployer_private_key(args=found, network=None) == "22" * 32
-
-    with pytest.raises(bootstrap.DexBootstrapError, match="pass --deployer-key-file"):
-        bootstrap.resolve_deployer_private_key(args=_key_args(), network=None)
-
-
-def test_pq_validator_is_never_used_as_a_deployer(tmp_path):
-    import base64
-    import json
-
-    path = tmp_path / "priv_validator_key.json"
-    path.write_text(
-        json.dumps(
-            {
-                "priv_key": {
-                    "type": "tendermint/PrivKeyMLDSA65",
-                    "value": base64.b64encode(bytes(4032)).decode(),
-                }
-            }
-        )
-    )
-    with pytest.raises(bootstrap.DexBootstrapError, match="deployer"):
-        bootstrap.private_key_from_validator_key(path)
+    args = _key_args(network_path=tmp_path / "network.json")
+    (tmp_path / "founder.key").write_text("ff" * 32)
+    network = {"nodes": [{"rpc_port": 37000}]}
+    assert bootstrap.localnet_rpc_url(network) == "http://127.0.0.1:37000"
+    assert bootstrap.resolve_deployer_private_key(args=args, network=network) == "ff" * 32
+    args.rpc_url = "http://127.0.0.1:37001"
+    with pytest.raises(bootstrap.DexBootstrapError, match="deployer-key-file"):
+        bootstrap.resolve_deployer_private_key(args=args, network=network)
 
 
 def test_hybrid_deployer_rejects_explicit_legacy_file(monkeypatch, tmp_path):

@@ -206,9 +206,13 @@ def test_native_release_advances_executable_source_and_lock_together(
     tmp_path, release_repo, monkeypatch
 ):
     repo_root = Path(__file__).resolve().parents[1]
-    legacy = (repo_root / "release-manifest.cometbft.json").read_text()
-    (tmp_path / "release-manifest.cometbft.json").write_text(legacy)
-    candidate = malachite_candidate(json.loads(legacy), "a" * 40, "0.1.0", "b" * 64, "native")
+    candidate = malachite_candidate(
+        json.loads((repo_root / "release-manifest.json").read_text()),
+        "a" * 40,
+        "0.1.0",
+        "b" * 64,
+        "native",
+    )
     recipe = tmp_path / "release-manifest.json"
     recipe.write_text(json.dumps(candidate))
     revised_ref = "c" * 40
@@ -233,7 +237,6 @@ def test_native_release_advances_executable_source_and_lock_together(
     assert revised["components"]["xian-abci"]["ref"] == revised_ref
     assert revised["build"]["malachite_version"] == "0.1.1"
     assert revised["build"]["malachite_cargo_lock_sha256"] == "d" * 64
-    assert (tmp_path / "release-manifest.cometbft.json").read_text() == legacy
 
 
 def test_native_release_locks_the_vm_version_at_the_selected_commit(

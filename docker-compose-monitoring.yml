@@ -16,23 +16,25 @@ services:
   prometheus:
     logging: *x-logging
     profiles: ["monitoring"]
-    image: ${XIAN_PROMETHEUS_IMAGE}
+    image: ${XIAN_PROMETHEUS_IMAGE:-prom/prometheus:v3.12.0}
     restart: always
     hostname: xian-stack-prometheus
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     command:
       [
         "--config.file=/etc/prometheus/prometheus.yml",
         "--storage.tsdb.path=/prometheus",
       ]
     volumes:
-      - ${XIAN_PROMETHEUS_CONFIG}:/etc/prometheus/prometheus.yml:ro
+      - ${XIAN_PROMETHEUS_CONFIG:-./monitoring/prometheus/integrated.yml}:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/prometheus/rules:/etc/prometheus/rules:ro
     networks:
       - xian-net
     ports:
       - target: 9090
-        published: "${XIAN_PROMETHEUS_PORT}"
-        host_ip: "${XIAN_PROMETHEUS_HOST}"
+        published: "${XIAN_PROMETHEUS_PORT:-9090}"
+        host_ip: "127.0.0.1"
         protocol: tcp
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/-/ready >/dev/null 2>&1 || exit 1"]
@@ -48,7 +50,7 @@ services:
   node-exporter:
     logging: *x-logging
     profiles: ["monitoring"]
-    image: ${XIAN_NODE_EXPORTER_IMAGE}
+    image: ${XIAN_NODE_EXPORTER_IMAGE:-prom/node-exporter:v1.12.1}
     restart: always
     hostname: xian-stack-node-exporter
     command: ["--path.rootfs=/host"]
@@ -60,7 +62,7 @@ services:
   grafana:
     logging: *x-logging
     profiles: ["monitoring"]
-    image: ${XIAN_GRAFANA_IMAGE}
+    image: ${XIAN_GRAFANA_IMAGE:-grafana/grafana:12.4.5}
     restart: always
     hostname: xian-stack-grafana
     depends_on:
@@ -79,6 +81,6 @@ services:
       - xian-net
     ports:
       - target: 3000
-        published: "${XIAN_GRAFANA_PORT}"
-        host_ip: "${XIAN_GRAFANA_HOST}"
+        published: "${XIAN_GRAFANA_PORT:-3000}"
+        host_ip: "127.0.0.1"
         protocol: tcp

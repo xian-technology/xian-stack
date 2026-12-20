@@ -5158,7 +5158,7 @@ class ApplicationChecks:
                     "jsonrpc": "2.0",
                     "method": "subscribe",
                     "id": "1",
-                    "params": {"query": "tm.event='Tx'"},
+                    "params": {"query": "xian.event='Tx'"},
                 }
             )
             expected_slot = None

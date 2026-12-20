@@ -36,3 +36,6 @@ dist
 # Companion-tool workers and coverage are never image inputs.
 target
 coverage.json
+
+# Never send local validator homes or credentials to a build context.
+.*

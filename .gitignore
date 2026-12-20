@@ -1,20 +1,10 @@
 .pytest_cache
 __pycache__
 .DS_Store
-.cometbft*
-.smoke/
-.smoke-cli/
 .artifacts/
-.bds.db
-.localnet/
 .malachite-localnet/
 .malachite-node/
 .mcp-local/
-.stack-secrets.env
-.stack-secrets.env.lock
-.stack-bds-password
-.venv-localnet/
-docker-compose-localnet.yml
 /contracts/*
 graphify-out/
 
@@ -26,3 +16,11 @@ graphify-out/
 .coverage
 coverage.json
 target/
+
+# Local credentials and generated development state must stay private.
+.stack-*
+.smoke*/
+.localnet/
+.venv-localnet/
+.bds.db
+docker-compose-localnet.yml

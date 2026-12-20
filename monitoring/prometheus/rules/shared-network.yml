@@ -25,15 +25,15 @@ groups:
         annotations:
           summary: Xian node info metric is missing
           description: The Xian app metrics exporter is reachable, but xian_node_info has not been observed for more than two minutes.
-      - alert: XianCometBftTargetDown
-        expr: up{job="xian_cometbft"} == 0
+      - alert: XianMalachiteTargetDown
+        expr: up{job="xian_malachite"} == 0
         for: 2m
         labels:
           severity: critical
           profile: shared_network
         annotations:
-          summary: CometBFT metrics target is down
-          description: The CometBFT metrics endpoint has been unreachable for more than two minutes.
+          summary: Malachite metrics target is down
+          description: The Malachite metrics endpoint has been unreachable for more than two minutes.
       - alert: XianSharedNetworkBlockProgressStalled
         expr: increase(xian_current_block_height[15m]) < 1
         for: 15m
@@ -44,41 +44,23 @@ groups:
           summary: Block progress appears stalled
           description: Block height has not advanced over the last fifteen minutes on a shared-network posture.
       - alert: XianNoPeers
-        expr: cometbft_p2p_peers == 0
+        expr: malachitebft_core_consensus_connected_peers == 0
         for: 2m
         labels:
           severity: critical
           profile: shared_network
         annotations:
           summary: The node has no peers
-          description: CometBFT has had zero connected peers for two minutes; the node cannot receive blocks or votes and, as a validator, cannot sign.
+          description: Malachite has had zero connected peers for two minutes; the node cannot receive blocks or votes and, as a validator, cannot sign.
       - alert: XianPeersLow
-        expr: cometbft_p2p_peers < 2
+        expr: malachitebft_core_consensus_connected_peers < 2
         for: 10m
         labels:
           severity: warning
           profile: shared_network
         annotations:
           summary: The node has fewer than two peers
-          description: CometBFT has had fewer than two connected peers for ten minutes; losing one more peer isolates the node.
-      # CometBFT exports both validator series only for this node's own key.
-      - alert: XianValidatorNotSigning
-        expr: cometbft_consensus_latest_block_height - on (job, instance, chain_id) group_right cometbft_consensus_validator_last_signed_height > 10
-        for: 2m
-        labels:
-          severity: critical
-          profile: shared_network
-        annotations:
-          summary: This validator has stopped signing
-          description: This node's validator last signed more than ten blocks below the committed height for two minutes. If the validator left the set on purpose, restart the node to drop the stale series.
-      - alert: XianValidatorMissedBlocks
-        expr: delta(cometbft_consensus_validator_missed_blocks[10m]) >= 5
-        labels:
-          severity: warning
-          profile: shared_network
-        annotations:
-          summary: This validator is missing blocks
-          description: This node's validator key was absent from at least five commits in the last ten minutes.
+          description: Malachite has had fewer than two connected peers for ten minutes; losing one more peer isolates the node.
       - alert: XianDiskSpaceCritical
         expr: xian:filesystem_avail:ratio < 0.05
         for: 5m

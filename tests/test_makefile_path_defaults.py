@@ -9,28 +9,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def dry_run(target, **environment):
-    return subprocess.run(
-        ["make", "--no-print-directory", "-n", target],
-        cwd=ROOT,
-        env={**os.environ, **environment},
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-
-
-def test_wipe_bds_with_empty_data_dir_targets_the_stack_default_not_root():
-    assert dry_run("cometbft-wipe-bds", XIAN_BDS_DATA_DIR="").strip() == (
-        f'rm -rf "{ROOT / ".bds.db"}"/*'
-    )
-
-
 @pytest.mark.parametrize(
     "variable, default",
     [
-        ("XIAN_COMETBFT_HOME", ".cometbft"),
-        ("XIAN_BDS_DATA_DIR", ".bds.db"),
         ("XIAN_CONTRACTS_DIR", "contracts"),
     ],
 )

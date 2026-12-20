@@ -42,4 +42,4 @@ if [[ "${repo_validation}" == "1" ]]; then
 fi
 
 run_step "Run the five-validator Malachite release suite" \
-  make localnet-e2e LOCALNET_E2E_ENGINE=malachite LOCALNET_E2E_SUITE=full
+  make localnet-e2e LOCALNET_E2E_SUITE=full

@@ -105,12 +105,14 @@ def _rpc_base_url(rpc_status_url: str) -> str:
 def _intentkit_rpc_url(
     rpc_status_url: str,
     *,
-    stack_rpc_url: str = "http://abci:26657",
+    stack_rpc_url: str | None = None,
 ) -> str:
     parsed = urlsplit(_rpc_base_url(rpc_status_url))
     hostname = parsed.hostname or "127.0.0.1"
     if is_loopback_host(hostname) or hostname in {"0.0.0.0", "::"}:
-        return stack_rpc_url
+        if stack_rpc_url:
+            return stack_rpc_url
+        hostname = "host.docker.internal"
     netloc = url_host(hostname)
     if parsed.port is not None:
         netloc = f"{netloc}:{parsed.port}"
@@ -200,7 +202,7 @@ def _derived_env_values(
     source_env: dict[str, str],
 ) -> dict[str, str]:
     prefix = _network_env_prefix(network_id)
-    stack_rpc_url = source_env.get("XIAN_INTENTKIT_RPC_URL", "http://abci:26657")
+    stack_rpc_url = source_env.get("XIAN_INTENTKIT_RPC_URL")
     derived = {
         "ENV": source_env.get("XIAN_INTENTKIT_ENV", "local"),
         "DEBUG": source_env.get("XIAN_INTENTKIT_DEBUG", "true"),

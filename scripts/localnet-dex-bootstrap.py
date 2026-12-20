@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import contextlib
 import json
 import os
@@ -27,9 +26,13 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 STACK_DIR = SCRIPT_DIR.parent
 ROOT_DIR = STACK_DIR.parent
 WORKLOADS_DIR = STACK_DIR / "workloads"
-NETWORK_PATH = STACK_DIR / ".localnet" / "network.json"
+NETWORK_PATH = (
+    Path(
+        os.getenv("XIAN_MALACHITE_LOCALNET_HOME") or STACK_DIR / ".malachite-localnet"
+    ).expanduser()
+    / "network.json"
+)
 DEFAULT_DEX_BUNDLE_PATH = ROOT_DIR / "xian-dex" / "contract-bundle.json"
-DEFAULT_VALIDATOR_KEY_PATH = STACK_DIR / ".cometbft" / "config" / "priv_validator_key.json"
 XIAN_CLI_SRC = ROOT_DIR / "xian-cli" / "src"
 
 sys.path.insert(0, str(XIAN_CLI_SRC))
@@ -64,22 +67,9 @@ def localnet_rpc_url(network: dict[str, Any]) -> str:
     nodes = network.get("nodes")
     if not isinstance(nodes, list) or not nodes:
         raise DexBootstrapError("localnet metadata has no node entries")
-    return f"http://127.0.0.1:{nodes[0]['host_rpc_port']}"
-
-
-def private_key_from_validator_key(path: Path) -> str | None:
-    if not path.exists():
-        return None
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    value = payload.get("priv_key", {}).get("value")
-    if not isinstance(value, str) or not value:
-        return None
-    if payload["priv_key"].get("type") != "tendermint/PrivKeyEd25519":
-        raise DexBootstrapError("provide a separate deployer key for this validator type")
-    raw = base64.b64decode(value, validate=True)
-    if len(raw) != 64:
-        raise DexBootstrapError(f"expected a 64-byte Ed25519 validator key at {path}")
-    return raw[:32].hex()
+    node = nodes[0]
+    port = node.get("rpc_port") or node["host_rpc_port"]
+    return f"http://127.0.0.1:{port}"
 
 
 def private_key_from_key_file(path: Path) -> str:
@@ -101,23 +91,13 @@ def resolve_deployer_private_key(
     if explicit:
         return explicit
 
-    if args.rpc_url:
-        validator_key = private_key_from_validator_key(args.validator_key_path)
-        if validator_key is not None:
-            return validator_key
-
-    if network is not None and network.get("founder_key"):
-        return str(network["founder_key"])
-
-    validator_key = private_key_from_validator_key(args.validator_key_path)
-    if validator_key is not None:
-        return validator_key
-
-    raise DexBootstrapError(
-        "no deployer private key found; pass --deployer-key-file, set "
-        "XIAN_DEX_DEPLOYER_PRIVATE_KEY, or run against a local stack with "
-        f"{args.validator_key_path}"
-    )
+    if network and not args.rpc_url:
+        if network.get("founder_key"):
+            return str(network["founder_key"])
+        founder = args.network_path.parent / "founder.key"
+        if founder.is_file():
+            return private_key_from_key_file(founder)
+    raise DexBootstrapError("pass --deployer-key-file or set XIAN_DEX_DEPLOYER_PRIVATE_KEY")
 
 
 def resolve_deployer_wallet(*, args, network):
@@ -791,16 +771,6 @@ def parse_args() -> argparse.Namespace:
         help=(
             "file holding the deployer's hex private key; otherwise "
             "XIAN_DEX_DEPLOYER_PRIVATE_KEY or the local stack keys are used"
-        ),
-    )
-    parser.add_argument(
-        "--validator-key-path",
-        type=Path,
-        default=Path(
-            os.environ.get(
-                "XIAN_DEX_VALIDATOR_KEY_PATH",
-                DEFAULT_VALIDATOR_KEY_PATH,
-            )
         ),
     )
     parser.add_argument(

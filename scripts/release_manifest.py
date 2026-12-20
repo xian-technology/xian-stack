@@ -27,29 +27,8 @@ SHARED_BUILD_FIELDS = (
     "wheel_version",
     "maturin_version",
 )
-COMETBFT_BUILD_FIELDS = (
-    "go_image",
-    "s6_overlay_version",
-    "s6_overlay_noarch_sha256",
-    "s6_overlay_x86_64_sha256",
-    "s6_overlay_aarch64_sha256",
-    "cometbft_version",
-    "cometbft_source_url",
-    "cometbft_source_sha256",
-    "cometbft_source_commit",
-)
 MALACHITE_BUILD_FIELDS = ("malachite_version", "malachite_cargo_lock_sha256")
 REQUIRED_IMAGE_FIELDS = ("integrated",)
-COMETBFT_FLUSH_PATCH = Path(__file__).resolve().parents[1] / "docker/cometbft-abci-flush-2ms.patch"
-COMETBFT_FLUSH_BASE_COMMIT = "0880b4d378f347ab16e54ec677ff50d803f37d62"
-COMETBFT_FLUSH_BASE_ARCHIVE = "c421c1461494d4e1e922a334f1899aab2f638e990a465316ed6e2437a8d71a66"
-
-
-def cometbft_build_id(build: dict) -> str:
-    commit = build["cometbft_source_commit"]
-    if "cometbft_abci_flush_patch_sha256" in build:
-        return f"{commit}.xian.{build['cometbft_abci_flush_patch_sha256']}"
-    return commit
 
 
 def load_manifest(path: Path) -> dict:
@@ -91,30 +70,26 @@ def validate_string_fields(values: dict, names: tuple[str, ...], prefix: str) ->
 def validate_manifest(data: dict) -> None:
     if not isinstance(data, dict):
         raise SystemExit("release manifest must be an object")
-    engine = consensus_engine(data)
+    consensus_engine(data)
     components = manifest_object(data, "components")
     validate_components(components)
     build = manifest_object(data, "build")
     images = manifest_object(data, "images")
     validate_string_fields(build, SHARED_BUILD_FIELDS, "build")
     validate_string_fields(images, REQUIRED_IMAGE_FIELDS, "images")
-    if engine == "malachite":
-        validate_malachite_pins(components, build)
-        if re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", images["integrated"]) is None:
-            raise SystemExit("images.integrated must be a container repository name")
-    else:
-        validate_string_fields(build, COMETBFT_BUILD_FIELDS, "build")
-        validate_cometbft_pins(build)
+    validate_malachite_pins(components, build)
+    if (
+        set(images) != {"integrated"}
+        or re.fullmatch(r"[a-z0-9]+(?:[._-][a-z0-9]+)*", images["integrated"]) is None
+    ):
+        raise SystemExit("images.integrated must be a container repository name")
 
 
 def consensus_engine(data: dict) -> str:
     version = data.get("schema_version")
-    if type(version) is int:
-        if version == 1 and "consensus" not in data:
-            return "cometbft"
-        if version == 2 and data.get("consensus") == {"engine": "malachite"}:
-            return "malachite"
-    raise SystemExit("release manifest requires schema_version 1 (CometBFT) or 2 (Malachite)")
+    if type(version) is int and version == 2 and data.get("consensus") == {"engine": "malachite"}:
+        return "malachite"
+    raise SystemExit("release manifest requires schema_version 2 and Malachite consensus")
 
 
 def validate_immutable_components(components: dict) -> None:
@@ -143,33 +118,6 @@ def validate_malachite_pins(components: dict, build: dict) -> None:
     validate_immutable_components(components)
 
 
-def validate_cometbft_pins(build: dict) -> None:
-    for name, digits in (
-        ("cometbft_source_commit", 40),
-        ("cometbft_source_sha256", 64),
-    ):
-        if re.fullmatch(r"[0-9a-f]{" + str(digits) + r"}", build[name]) is None:
-            raise SystemExit(f"build.{name} must be a full lowercase hexadecimal digest")
-    if build["cometbft_version"] != "0.40.0":
-        raise SystemExit("build.cometbft_version must identify pinned upstream release 0.40.0")
-    expected_url = (
-        "https://codeload.github.com/cometbft/cometbft/tar.gz/" + build["cometbft_source_commit"]
-    )
-    if build["cometbft_source_url"] != expected_url:
-        raise SystemExit("build.cometbft_source_url must identify the pinned source commit")
-    if any(name.startswith(("cometbft_patch", "cometbft_history")) for name in build):
-        raise SystemExit("Unsupported CometBFT history or patch input")
-    if "cometbft_abci_flush_patch_sha256" in build:
-        expected_digest = hashlib.sha256(COMETBFT_FLUSH_PATCH.read_bytes()).hexdigest()
-        if build["cometbft_abci_flush_patch_sha256"] != expected_digest:
-            raise SystemExit("Unrecognized build.cometbft_abci_flush_patch_sha256")
-        if (
-            build["cometbft_source_commit"] != COMETBFT_FLUSH_BASE_COMMIT
-            or build["cometbft_source_sha256"] != COMETBFT_FLUSH_BASE_ARCHIVE
-        ):
-            raise SystemExit("The CometBFT timer patch requires its exact reviewed base archive")
-
-
 def validated_manifest(path: Path) -> dict:
     data = load_manifest(path)
     validate_manifest(data)
@@ -195,7 +143,7 @@ def flatten_outputs(data: dict) -> dict[str, str]:
     engine = consensus_engine(data)
     outputs = {
         "consensus_engine": engine,
-        "integrated_target": "integrated-malachite" if engine == "malachite" else "integrated",
+        "integrated_target": "integrated-malachite",
     }
     for name, component in data["components"].items():
         prefix = name.replace("-", "_")

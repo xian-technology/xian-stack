@@ -142,14 +142,8 @@ class ReleaseManifestTests(unittest.TestCase):
         del manifest["components"]["xian-js"]
         validate_manifest(manifest)  # Historical release with no wallet phase.
 
-    def test_validate_manifest_rejects_missing_go_image(self) -> None:
-        manifest = load_manifest(ROOT / "release-manifest.cometbft.json")
-        manifest["build"].pop("go_image")
-        with self.assertRaisesRegex(SystemExit, "build.go_image"):
-            validate_manifest(manifest)
-
     def test_malachite_release_binds_locked_node_and_selects_native_target(self) -> None:
-        manifest = load_manifest(ROOT / "release-manifest.cometbft.json")
+        manifest = load_manifest(ROOT / "release-manifest.json")
         candidate = malachite_candidate(
             manifest, "b" * 40, "0.1.0", "a" * 64, "xian-native", py_ref="c" * 40
         )
@@ -157,11 +151,9 @@ class ReleaseManifestTests(unittest.TestCase):
         self.assertEqual(outputs["consensus_engine"], "malachite")
         self.assertEqual(outputs["integrated_target"], "integrated-malachite")
         self.assertEqual(outputs["malachite_cargo_lock_sha256"], "a" * 64)
-        self.assertNotIn("cometbft_source_url", outputs)
-        self.assertNotIn("go_image", outputs)
         self.assertEqual(outputs["xian_abci_ref"], "b" * 40)
         self.assertEqual(outputs["xian_py_ref"], "c" * 40)
-        self.assertEqual(manifest["schema_version"], 1)
+        self.assertEqual(manifest["schema_version"], 2)
 
         with self.assertRaisesRegex(SystemExit, "malachite_cargo_lock_sha256"):
             malachite_candidate(manifest, "b" * 40, "0.1.0", "a" * 63, "xian-native")
@@ -171,3 +163,30 @@ class ReleaseManifestTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_release_requires_explicit_native_consensus():
+    with pytest.raises(SystemExit, match="schema_version"):
+        consensus_engine({"schema_version": 1})
+
+
+@pytest.mark.parametrize(
+    "version,consensus",
+    [
+        (True, {"engine": "malachite"}),
+        (2.0, {"engine": "malachite"}),
+        (2, {}),
+        (2, {"engine": "unknown"}),
+        (2, {"engine": "malachite", "other": True}),
+    ],
+)
+def test_release_rejects_ambiguous_consensus(version, consensus):
+    with pytest.raises(SystemExit, match="schema_version"):
+        consensus_engine({"schema_version": version, "consensus": consensus})
+
+
+def test_release_has_one_integrated_image():
+    recipe = load_manifest(ROOT / "release-manifest.json")
+    recipe["images"]["other"] = "unused"
+    with pytest.raises(SystemExit, match="images.integrated"):
+        validate_manifest(recipe)

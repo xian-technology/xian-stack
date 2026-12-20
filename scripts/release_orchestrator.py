@@ -15,7 +15,6 @@ from pathlib import Path
 import release_inputs as inputs
 from release_manifest import (
     active_manifest_path,
-    consensus_engine,
     malachite_source_inputs,
     release_component_names,
     validate_manifest,
@@ -1070,7 +1069,7 @@ def _sync_stack(repo_path: Path, plans_by_key: dict[str, ReleasePlan], refs=None
         manifest_updates = {name: refs[name] for name in manifest["components"]}
     for component, ref in manifest_updates.items():
         manifest["components"][component]["ref"] = ref
-    if consensus_engine(manifest) == "malachite" and "xian-abci" in manifest_updates:
+    if "xian-abci" in manifest_updates:
         version, lock = malachite_source_inputs(
             REPOS["xian-abci"].path, manifest_updates["xian-abci"]
         )

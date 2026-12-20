@@ -10,12 +10,12 @@ scrape_configs:
   - job_name: xian_abci
     static_configs:
       - targets:
-          - abci:9108
+          - host.docker.internal:9108
 
-  - job_name: xian_cometbft
+  - job_name: xian_malachite
     static_configs:
       - targets:
-          - abci:26660
+          - host.docker.internal:26660
 
   - job_name: xian_node
     static_configs:

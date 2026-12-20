@@ -70,7 +70,7 @@ class Validator:
             "name": node.name,
             "account_public_key": self.member,
             "validator_public_key_hex": self.public_key,
-            "validator_key_type": self.suite.comet_name,
+            "validator_key_type": self.suite.key_type,
         }
 
 

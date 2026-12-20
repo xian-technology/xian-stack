@@ -97,15 +97,15 @@ class IntentKitBackendTests(unittest.TestCase):
             intentkit_backend._intentkit_rpc_url("http://[2001:db8::1]:26657/status"),
         )
 
-    def test_intentkit_rpc_url_maps_ipv6_loopback_to_stack_service(self) -> None:
+    def test_intentkit_rpc_url_maps_ipv6_loopback_to_native_host(self) -> None:
         self.assertEqual(
-            "http://abci:26657",
+            "http://host.docker.internal:26657",
             intentkit_backend._intentkit_rpc_url("http://[::1]:26657/status"),
         )
 
-    def test_intentkit_rpc_url_maps_wildcard_to_stack_service(self) -> None:
+    def test_intentkit_rpc_url_maps_wildcard_to_native_host(self) -> None:
         self.assertEqual(
-            "http://abci:26657",
+            "http://host.docker.internal:26657",
             intentkit_backend._intentkit_rpc_url("http://0.0.0.0:26657/status"),
         )
 
@@ -148,7 +148,7 @@ class IntentKitBackendTests(unittest.TestCase):
             content = env_file.read_text(encoding="utf-8")
             self.assertIn("APP_BASE_URL=http://127.0.0.1:39000", content)
             self.assertIn("AWS_S3_CDN_URL=http://127.0.0.1:39001/static", content)
-            self.assertIn("XIAN_LOCALNET_RPC_URL=http://abci:26657", content)
+            self.assertIn("XIAN_LOCALNET_RPC_URL=http://host.docker.internal:26657", content)
             self.assertEqual("http://127.0.0.1:39001/static", result["intentkit_static"])
 
     def test_ensure_env_does_not_preserve_stale_derived_only_values(self) -> None:

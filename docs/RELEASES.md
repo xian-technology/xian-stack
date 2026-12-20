@@ -383,8 +383,7 @@ See `release/rust-inputs/README.md` for preparation and provenance.
 
 An approved network manifest can pin the published image digest and the
 reviewed native release recipe. Provision those pins in the deployment
-inventory before using the fresh-chain procedure. Historical diagnostics still
-accept an explicit immutable CometBFT release tag and source run.
+inventory before using the fresh-chain procedure.
 
 Use normal tags such as `v0.1.0` for stable image releases and prerelease tags
 such as `v0.1.0-alpha.1` while the node image line is still maturing. Tags that

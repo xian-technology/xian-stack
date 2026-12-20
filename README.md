@@ -116,18 +116,11 @@ separately from other five-validator runs.
   recipe binds the native node version and the exact `Cargo.lock` digest.
 - Keep runtime-local paths and configurable ports private by default. Local
   tool commands must preserve existing homes when initializing another chain.
-- Keep historical CometBFT workflows explicit. `release-manifest.cometbft.json`
-  preserves the former active recipe byte-for-byte, and `cometbft-` Make targets
-  identify operations on historical checkouts. Replay CI requires a prior
-  corpus pinned to its original source revisions. Compare old TPS baselines
-  only with the corresponding historical runtime.
 
 ## Key Directories
 
-- `docker/`: native image and entrypoint, sidecar images, and archived image
-  inputs used to reproduce earlier releases.
-- `scripts/`: backend commands, native E2E and release validation, artifact
-  filtering, and historical replay tooling.
+- `docker/`: native node and sidecar images.
+- `scripts/`: backend commands, native E2E and release validation.
 - `release/rust-inputs/`: reviewed Rust wheel dependency locks per pinned
   component source revision.
 - `tests/`: backend, security policy, and release validation tests.
@@ -144,7 +137,6 @@ make smoke
 ```
 
 The DEX automation backend tests use the sibling checkout’s locked environment.
-The archived ML-DSA localnet test also requires `xian-validator-key` on `PATH`.
 `make smoke` builds the native executables and checks transaction relay and
 restart without an existing localnet.
 
@@ -152,7 +144,6 @@ restart without an existing localnet.
 
 - [Repository guidelines](AGENTS.md)
 - [Architecture](docs/ARCHITECTURE.md)
-- [Native account and validator evidence](docs/ACCOUNT_BENCHMARK.md)
 - [Private payment validation](docs/MATRICT_LOCALNET.md)
 - [Stack scripts](scripts/README.md)
 - [Linux deployment](../xian-deploy/README.md)

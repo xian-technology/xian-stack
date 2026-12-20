@@ -1,5 +1,0 @@
-#!/command/with-contenv sh
-set -eu
-exec 2>&1
-rpc_address=$(xian-comet-rpc-address)
-exec cometbft node --rpc.laddr "$rpc_address"

@@ -7,8 +7,6 @@ They are the next release-engineering hardening phase.
 
 - Done: OCI base images are now digest-pinned in Dockerfiles and release manifests.
 - Done: the Rust build toolchain now comes from a digest-pinned Rust base image.
-- Done: CometBFT release builds now use a checksum-pinned source archive.
-- Done: s6-overlay archives are now verified against manifest-pinned SHA256 values.
 - Done: node image Python runtime installs now come from a hash-pinned requirements export derived from `xian-abci/uv.lock`.
 - Done: Python wheel archives now use a manifest-pinned `SOURCE_DATE_EPOCH` plus pinned `pip` / `wheel` / `maturin` tool versions.
 - Done: release image `apt-get update` runs against a manifest-pinned Debian
@@ -33,7 +31,7 @@ They are the next release-engineering hardening phase.
 
 ## Reproducibility
 
-- Base images, uv, Debian packages, Python tools, CometBFT and s6-overlay are
+- Base images, uv, Debian packages, Python tools and the Rust toolchain are
   pinned. v0.3.8 exposed a remaining gap: untracked Cargo locks allowed a new
   transitive crate between publication and verification. Restored Rust locks
   now cover that input; full original-image verification remains the acceptance

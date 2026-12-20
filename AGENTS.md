@@ -14,7 +14,7 @@
 ## Project Layout
 - `Makefile`: native image build, `node-*` and `localnet-*` development runtime
   operations, and validation entrypoints.
-- `docker/`: native image and runtime definitions, plus archived release inputs.
+- `docker/`: native image and runtime definitions, and sidecar images.
 - `scripts/malachite_localnet*.py` and `scripts/localnet_malachite_*.py`:
   development supervision and native end-to-end validation.
 - `contracts/`: runtime-local contract mount/data directory.
@@ -27,9 +27,7 @@
   `xian node malachite prepare` to prepare a reviewed home for `xian-deploy`.
   Reserve direct `make node-*` and `make localnet-*` commands for backend
   validation and development.
-- Use `release-manifest.json` for active signed builds. Only archived release
-  reproduction, replay, and maintenance use the explicit CometBFT recipe or
-  `cometbft-` runtime targets.
+- Use `release-manifest.json` for signed Malachite builds.
 - Prefer path-driven integration over copying code into images. The containers should consume mounted repos from the shared workspace.
 - Keep runtime images on supported LTS toolchains. Do not reintroduce the deprecated NodeSource 16 install path.
 - Keep the PostGraphile service on the stable v5 line once validated here.
@@ -43,14 +41,11 @@
 - Lint and tests (CI runs them): `uv sync --locked --group dev`, then
   `uv run --locked ruff check .`, `uv run --locked ruff format --check .` and
   `uv run --locked pytest -q`. Sync the `xian-dex-automation` sibling for the
-  automation backend tests. The historical ML-DSA test runs when its
-  `xian-validator-key` executable is available.
+  automation backend tests.
 - Native runtime smoke: `make smoke`
 - Five-validator validation: `make localnet-e2e LOCALNET_E2E_SUITE=full`
 - Inspect resolved paths: `make print-env`
 - Validate the smallest affected runtime flow after preflight.
-- Preferred operator smoke path lives in `xian-cli`; this repo validates the
-  backend those commands call.
 - Common paths:
   - `make abci-build`
   - `make localnet-build`
@@ -63,8 +58,6 @@
 - This repo now has a real smoke harness for the base ABCI path. Keep it green when changing Dockerfiles, compose files, or backend lifecycle targets.
 - `make node-status` is part of the backend contract consumed by `xian-cli`.
   Keep it emitting machine-readable JSON.
-- The stack mounts `xian-configs` into the ABCI container so canonical chain
-  fixtures can live outside `xian-abci`.
 
 ## Shared Agent Practices
 - Keep changes clean, modular, and professional. Prefer small, cohesive modules, clear naming, explicit boundaries, and tests over quick patches.

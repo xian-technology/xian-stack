@@ -347,7 +347,7 @@ def test_strict_genesis_profiles_use_hybrid_custody_and_ml_dsa(tmp_path, monkeyp
         local_home = home / validator["name"]
         key = bytes.fromhex((local_home / "validator.key").read_text().strip())
         pub_key = MLDSA65PrivateKey.from_seed_bytes(key).public_key().public_bytes_raw()
-        assert validator["pub_key"]["type"] == "cometbft/PubKeyMlDsa65"
+        assert validator["pub_key"]["type"] == "ml_dsa_65"
         assert base64.b64decode(validator["pub_key"]["value"], validate=True) == pub_key
         operator = json.loads((local_home / "operator-account.json").read_bytes())
         assert operator["record"] == entries[f"_accounts.records:{operator['sender']}"]
@@ -368,7 +368,7 @@ def test_strict_profiles_reject_free_fees_before_creating_the_home(tmp_path, mon
     [
         ("FAKE_XIAN_CHAIN_ID", "different-chain"),
         ("FAKE_XIAN_PEER_ID", "different-peer"),
-        ("FAKE_XIAN_VERSION", "cometbft/0.40.0"),
+        ("FAKE_XIAN_VERSION", "unsupported/0.0.0"),
     ],
 )
 def test_failed_readiness_stops_the_processes(network, monkeypatch, field, value):
