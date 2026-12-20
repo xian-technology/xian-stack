@@ -64,3 +64,23 @@ def test_shared_dashboard_distinguishes_validators_and_reports_signer_health():
             metric in target["expr"] and "{{instance}}" in target.get("legendFormat", "")
             for target in targets
         ), metric
+
+
+def test_monitoring_uses_native_batch_timings_and_follower_backlog():
+    import json
+
+    dashboards = ROOT / "monitoring/grafana/dashboards"
+    for name in ("xian-overview", "xian-bds-recovery"):
+        panels = json.loads((dashboards / f"{name}.json").read_text())["panels"]
+        queries = [target["expr"] for panel in panels for target in panel["targets"]]
+        assert any("spool_pending_count|height_lag" in query for query in queries)
+        assert not any("queue_depth" in query or "last_enqueue_error" in query for query in queries)
+        if name == "xian-overview":
+            assert any("tx_native_execute" in query for query in queries)
+        else:
+            assert 'min(xian_bds_metric{field="retained_history_margin_blocks"})' in queries
+            margin = next(panel for panel in panels if "History Margin" in panel["title"])
+            assert margin["fieldConfig"]["defaults"]["thresholds"]["steps"] == [
+                {"color": "red", "value": None},
+                {"color": "green", "value": 0},
+            ]

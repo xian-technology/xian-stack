@@ -192,7 +192,7 @@
       "id": 5,
       "targets": [
         {
-          "expr": "xian_perf_global_metric{stat=\"avg_ms\",metric=~\"tx_execute|tx_process_total|finalize_block\"}",
+          "expr": "xian_perf_global_metric{stat=\"avg_ms\",metric=~\"tx_native_execute|tx_process_total|finalize_block\"}",
           "legendFormat": "{{metric}}",
           "refId": "A"
         }
@@ -220,12 +220,12 @@
       "id": 6,
       "targets": [
         {
-          "expr": "xian_bds_metric{field=~\"queue_depth|spool_pending_count|height_lag\"}",
+          "expr": "xian_bds_metric{field=~\"spool_pending_count|height_lag\"}",
           "legendFormat": "{{field}}",
           "refId": "A"
         }
       ],
-      "title": "BDS Queue and Lag",
+      "title": "BDS Spool and Height Lag",
       "type": "timeseries"
     }
   ],
@@ -246,6 +246,6 @@
   "timezone": "browser",
   "title": "Xian Overview",
   "uid": "xian-overview",
-  "version": 1,
+  "version": 2,
   "weekStart": ""
 }

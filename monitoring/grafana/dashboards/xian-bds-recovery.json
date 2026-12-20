@@ -320,12 +320,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "red",
                 "value": null
               },
               {
-                "color": "red",
-                "value": 1
+                "color": "green",
+                "value": 0
               }
             ]
           }
@@ -355,11 +355,11 @@
       },
       "targets": [
         {
-          "expr": "sum(xian_bds_metric{field=\"last_enqueue_error_present\"})",
+          "expr": "min(xian_bds_metric{field=\"retained_history_margin_blocks\"})",
           "refId": "A"
         }
       ],
-      "title": "Nodes With Enqueue Errors",
+      "title": "Minimum Retained History Margin (blocks)",
       "type": "stat"
     },
     {
@@ -410,12 +410,12 @@
       "id": 10,
       "targets": [
         {
-          "expr": "xian_bds_metric{field=~\"queue_depth|spool_pending_count|height_lag\"}",
+          "expr": "xian_bds_metric{field=~\"spool_pending_count|height_lag\"}",
           "legendFormat": "{{instance}} {{field}}",
           "refId": "A"
         }
       ],
-      "title": "Queue, Spool, and Lag",
+      "title": "Pending Spool Files and Height Lag",
       "type": "timeseries"
     },
     {
@@ -520,6 +520,6 @@
   "timezone": "browser",
   "title": "Xian BDS Recovery",
   "uid": "xian-bds-recovery",
-  "version": 1,
+  "version": 2,
   "weekStart": ""
 }
