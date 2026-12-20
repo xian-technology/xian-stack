@@ -24,6 +24,7 @@ from localnet_chain_checks import (
     query,
     receipt,
     require,
+    require_observer,
     rpc,
     wait_height,
     wallet,
@@ -166,11 +167,7 @@ async def make_observer(runner, label):
 
 async def check_observer(runner, session, observer, target):
     started = await wait_height(session, observer, target, timeout=runner.args.rpc_timeout_seconds)
-    status = await rpc(session, observer, "status")
-    require(
-        not (status.get("validator_info") or {}).get("address"),
-        "fresh replica started in a signing role",
-    )
+    require_observer(await rpc(session, observer, "status"))
     h = min(started, await height(session, runner.nodes[0]))
     expected, actual = await asyncio.gather(
         rpc(session, runner.nodes[0], "block", height=h),
@@ -211,23 +208,31 @@ async def running_observer(runner, observer):
 
 async def export_checkpoint(runner, session, path):
     donor = runner.nodes[-1]
+    config = runner.socket_home / f"{donor.moniker}.json"
+    node = [runner.native.node_bin, "--config", config]
     await runner.stop_node_runtime(donor)
     try:
-        config = runner.socket_home / f"{donor.moniker}.json"
+        store = json.loads(await command(*node, "inspect-store"))
+        if store["pending"]:
+            # Startup finishes an interrupted decision. Isolate the donor so no new
+            # block can arrive between recovery and the second stop.
+            async with runner.peer_partition([donor]):
+                try:
+                    await runner.start_node_runtime(
+                        session, donor, target_height=store["height"] + 1
+                    )
+                finally:
+                    await runner.stop_node_runtime(donor)
+            store = json.loads(await command(*node, "inspect-store"))
+            require(not store["pending"], "checkpoint donor still has a pending decision")
         exported = json.loads(
-            await command(
-                runner.native.node_bin,
-                "--config",
-                config,
-                "checkpoint-export",
-                "--output",
-                path,
-                timeout=180,
-            )
+            await command(*node, "checkpoint-export", "--output", path, timeout=180)
         )
+        for field in ("chain_id", "height", "block_hash", "app_hash"):
+            require(exported[field] == store[field], f"checkpoint disagrees with donor {field}")
+        return exported
     finally:
         await runner.start_node_runtime(session, donor)
-    return exported
 
 
 async def restore_checkpoint(runner, observer, archive, expected):

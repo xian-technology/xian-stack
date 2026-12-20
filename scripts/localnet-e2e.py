@@ -4759,7 +4759,7 @@ class ApplicationChecks:
         }
 
     async def bds_chain_continuity_phase(self, session: aiohttp.ClientSession) -> dict[str, Any]:
-        from localnet_chain_checks import agreement
+        from localnet_chain_checks import agreement, retention_watermark
         from localnet_contract_suite import matching_receipts
 
         service = self.bds_node
@@ -4768,11 +4768,13 @@ class ApplicationChecks:
         contract, expected = await deploy_bds_set_fixture(self, session)
         timeout = self.args.rpc_timeout_seconds
         async with self.client(self.founder_wallet, service.index, session) as bds:
+            before = await latest_height(session, service.rpc_url)
             await wait_for_bds_recovered(
                 bds,
-                target_height=await latest_height(session, service.rpc_url),
+                target_height=before,
                 timeout_seconds=timeout,
             )
+            watermarks = {"before": await retention_watermark(session, service, target=before)}
             async with self.bds_outage():
                 entry = (service.index + 1) % len(self.nodes)
                 async with self.client(self.founder_wallet, entry, session) as client:
@@ -4784,10 +4786,12 @@ class ApplicationChecks:
                 backlog = await wait_for_bds_backlog(
                     bds, target_height=height, timeout_seconds=30.0
                 )
+                watermarks["outage"] = await retention_watermark(session, service, target=0)
                 consensus = await agreement(session, self.nodes, window=self.args.app_hash_window)
             recovered = await wait_for_bds_recovered(
                 bds, target_height=height, timeout_seconds=timeout
             )
+            watermarks["recovered"] = await retention_watermark(session, service, target=height)
             tx_hash = receipt["tx_hash"]
             indexed = await wait_for_bds_indexed_tx(bds, tx_hash, timeout_seconds=timeout)
             sql = typed_set_storage_query(expected, tx_hash)
@@ -4806,6 +4810,7 @@ class ApplicationChecks:
         return {
             "receipt": receipt,
             "consensus": consensus,
+            "retention_watermarks": watermarks,
             "backlog": backlog,
             "recovered": recovered,
             "indexed_transaction": indexed,

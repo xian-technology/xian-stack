@@ -69,6 +69,31 @@ async def query(session, node, path):
         return raw.decode("utf-8")
 
 
+async def retention_watermark(session, node, *, target):
+    """Zero means the live index is unavailable and pruning must stop."""
+    policy = await query(session, node, "/retention_policy")
+    indexed = policy.get("indexed_height")
+    require(type(indexed) is int, f"missing BDS retention watermark: {policy}")
+    if target == 0:
+        require(indexed == 0, f"retention allowed during BDS outage: {policy}")
+    else:
+        require(target <= indexed <= int(policy["height"]), f"retention missed {target}: {policy}")
+    return indexed
+
+
+def require_observer(status):
+    # A configured signer outside the current validator set also has null validator_info.
+    signing = status["signing"]
+    require(
+        status["validator_info"] is None
+        and signing["mode"] == "replica"
+        and signing["expected"] is False
+        and signing["session_up"] is False
+        and signing["last_prevote_height"] == signing["last_precommit_height"] == 0,
+        f"replica has a signing role or vote activity: {signing}",
+    )
+
+
 async def wait_height(session, node, target, timeout=180):
     end = time.monotonic() + timeout
     current = None

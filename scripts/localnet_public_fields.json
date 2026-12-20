@@ -184,6 +184,7 @@
       "receipt",
       "indexed_transaction",
       "typed_sets",
+      "retention_watermarks",
       "backlog",
       "recovered",
       "consensus"
@@ -192,6 +193,7 @@
       "receipt",
       "indexed_transaction",
       "typed_sets",
+      "retention_watermarks",
       "backlog",
       "recovered",
       "consensus",

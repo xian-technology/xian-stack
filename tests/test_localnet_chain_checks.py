@@ -118,3 +118,95 @@ def test_sized_probe_respects_the_fee_policy_and_transport_limit():
         payload = json.loads(tx.json_bytes)["payload"]
         assert payload["nonce"] == 0 and payload["chi_supplied"] == policy.max_tx_chi
         assert policy.minimum_chi(size) <= policy.max_tx_chi
+
+
+@pytest.mark.parametrize(
+    ("indexed", "target"),
+    [(None, 0), (False, 0), (1, 0), (0, 7), (6, 7), (9, 7)],
+)
+def test_retention_rejects_unprotected_outage_or_unverified_catchup(indexed, target):
+    policy = {"height": "8", "indexed_height": indexed}
+    with (
+        patch.object(checks, "query", AsyncMock(return_value=policy)),
+        pytest.raises(E2EError, match="retention"),
+    ):
+        asyncio.run(checks.retention_watermark(None, None, target=target))
+
+
+@pytest.mark.parametrize(("indexed", "target"), [(0, 0), (7, 7), (8, 7)])
+def test_retention_checks_the_outage_transaction_even_as_the_head_advances(indexed, target):
+    policy = {"height": "8", "indexed_height": indexed}
+    with patch.object(checks, "query", AsyncMock(return_value=policy)) as query:
+        assert asyncio.run(checks.retention_watermark("session", "bds", target=target)) == indexed
+    query.assert_awaited_once_with("session", "bds", "/retention_policy")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {},
+        {"mode": "local"},
+        {"expected": True},
+        {"session_up": True},
+        {"last_precommit_height": 1},
+        {"last_prevote_height": 1},
+    ],
+)
+def test_observer_cannot_sign_even_if_absent_from_the_active_set(change):
+    signing = {
+        "mode": "replica",
+        "expected": False,
+        "session_up": False,
+        "last_precommit_height": 0,
+        "last_prevote_height": 0,
+    }
+    status = {"validator_info": None, "signing": signing | change}
+    if not change:
+        checks.require_observer(status)
+        status["validator_info"] = {"address": "active"}
+    with pytest.raises(E2EError, match="signing"):
+        checks.require_observer(status)
+
+
+@pytest.mark.parametrize(
+    "failure", [None, "pending", "height", "block_hash", "app_hash", "chain_id"]
+)
+def test_checkpoint_uses_the_clean_donor_after_an_interrupted_decision(tmp_path, failure):
+    import json
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+
+    import localnet_malachite_recovery as recovery
+
+    nodes = [SimpleNamespace(moniker=f"node-{i}") for i in range(5)]
+    donor = nodes[-1]
+    runner = SimpleNamespace(
+        nodes=nodes,
+        native=SimpleNamespace(node_bin="node"),
+        socket_home=tmp_path,
+        start_node_runtime=AsyncMock(),
+        stop_node_runtime=AsyncMock(),
+        peer_partition=Mock(return_value=nullcontext()),
+    )
+    checkpoint = {"height": 9, "chain_id": "test", "block_hash": "ab", "app_hash": "cd"}
+    first = dict(checkpoint, height=8, pending=True)
+    clean = dict(checkpoint, pending=failure == "pending")
+    exported = dict(checkpoint, sha256="ef")
+    if failure in checkpoint:
+        exported[failure] = "changed"
+    commands = AsyncMock(side_effect=[json.dumps(x) for x in (first, clean, exported)])
+    with patch.object(recovery, "command", commands):
+        attempt = recovery.export_checkpoint(runner, "session", tmp_path / "archive")
+        if failure:
+            with pytest.raises(E2EError, match="checkpoint"):
+                asyncio.run(attempt)
+        else:
+            assert asyncio.run(attempt) == exported
+    expected = ["inspect-store", "inspect-store"]
+    if failure != "pending":
+        expected.append("checkpoint-export")
+    assert [call.args[3] for call in commands.await_args_list] == expected
+    runner.peer_partition.assert_called_once_with([donor])
+    runner.start_node_runtime.assert_any_await("session", donor, target_height=9)
+    runner.start_node_runtime.assert_awaited_with("session", donor)
+    assert runner.stop_node_runtime.await_count == 2

@@ -284,3 +284,13 @@ def test_runtime_only_secret_is_removed_without_bootstrap_phase(tmp_path):
     assert "runtime-only-secret" not in text and exporter.REDACTED in text
     manifest = json.loads((out / "manifest.json").read_text())
     assert type(manifest["schema_version"]) is int and manifest["schema_version"] == 1
+
+
+@pytest.mark.parametrize("name", ["09-bds-chain-continuity", "09-bds-catchup"])
+def test_bds_proof_includes_retention_heights(tmp_path, name):
+    root, out = tmp_path / "raw", tmp_path / "public"
+    path = Path("20261116T000000Z") / f"{name}.json"
+    heights = {"before": 5, "outage": 0, "recovered": 8}
+    write(root / path, phase(name, {"retention_watermarks": heights, "raw_policy": {}}))
+    exporter.export_proof(root, out, kind="e2e", network=None)
+    assert exporter.read_json(out / path)["details"] == {"retention_watermarks": heights}
