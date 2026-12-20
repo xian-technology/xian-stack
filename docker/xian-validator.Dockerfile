@@ -20,5 +20,10 @@ FROM ${RUNTIME_IMAGE} AS validator
 COPY --from=builder /out/ /usr/local/bin/
 COPY --chmod=0755 docker/malachite/run-validator.sh /usr/local/bin/xian-validator
 RUN install -d -m 0700 -o 10001 -g 10001 /var/lib/xian/malachite
+ARG VALIDATOR_MANIFEST_SHA256
+RUN test "${#VALIDATOR_MANIFEST_SHA256}" -eq 64
+LABEL org.xian.consensus.engine=malachite \
+    io.xian.runtime=native \
+    io.xian.release.manifest-sha=${VALIDATOR_MANIFEST_SHA256}
 USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/xian-validator"]

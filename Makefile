@@ -171,10 +171,10 @@ abci-build:
 		-t xian-node-malachite:local -f docker/xian-node.Dockerfile .
 
 validator-build:
-	docker buildx build --load --target validator \
-		--build-context "xian-abci=$(XIAN_ABCI_DIR)" \
-		--build-context "xian-contracting=$(XIAN_CONTRACTING_DIR)" \
-		-t "$(VALIDATOR_IMAGE)" -f docker/xian-validator.Dockerfile .
+	python3 scripts/validator_manifest.py build --image "$(VALIDATOR_IMAGE)" \
+		--xian-abci="$(XIAN_ABCI_DIR)" --xian-contracting="$(XIAN_CONTRACTING_DIR)" \
+		--dockerfile docker/xian-validator.Dockerfile \
+		$(if $(filter 1,$(VALIDATOR_STRICT)),--strict) $(if $(VALIDATOR_MANIFEST),--manifest "$(VALIDATOR_MANIFEST)")
 
 validator-e2e: validator-build matrict-localnet-inputs
 	uv run --locked python ./scripts/validator_rehearsal.py \
