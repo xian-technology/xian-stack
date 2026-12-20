@@ -71,6 +71,7 @@ APP_HOME = ["--app-home", "/var/lib/xian/malachite/app"]
         ),
         ("snapshot-restore", ["--archive", "/archive/a b.bin"], NODE_CONFIG, APP_HOME),
         ("snapshot-witness", ["--snapshot-height", "42"], NODE_CONFIG, []),
+        ("inspect-store", [], NODE_CONFIG, []),
         ("signer-keygen", ["--home", "/signer/private"], [], []),
         ("signer-init", ["--home", "/signer/private"], [], []),
         ("signer-serve", ["--home", "/signer/private"], [], []),
@@ -478,6 +479,25 @@ def verify_payment(urls, chain_id, tx_hash, height, recipient, amount):
     return hashes.pop()
 
 
+def verify_operator_observations(urls):
+    # The five equal-power validators can finalize without every vote.
+    voters = 0
+    for url in urls:
+        signing = rpc(url, "status")["signing"]
+        assert signing["mode"] == "local" and signing["session_up"]
+        assert signing["failures_total"] == 0
+        if signing["last_precommit_height"] > 0:
+            voters += 1
+        response = rpc(url, "abci_query?path=%2Fretention_policy")["response"]
+        assert response["code"] == 0
+        policy = json.loads(base64.b64decode(response["value"], validate=True))
+        assert policy["indexed_height"] is None
+        height = int(policy["height"])
+        block = rpc(url, f"block?height={height}")
+        assert policy["block_hash"] == block["block_id"]["hash"].lower()
+    assert voters * 3 > len(urls) * 2
+
+
 def test_native_malachite_relay_and_restart(tmp_path):
     from xian_py import Wallet
 
@@ -506,10 +526,12 @@ def test_native_malachite_relay_and_restart(tmp_path):
         transaction, height, amount = relay_payment(started, recipient)
         app_hash = verify_payment(urls, chain_id, transaction, height, recipient, amount)
 
+        verify_operator_observations(urls)
         assert payload("stop", home)["running"] is False
         restarted = payload("start", home, *start_args, timeout=80)
         wait_for_height(urls, max(node["height"] for node in restarted["nodes"]) + 2)
         assert verify_payment(urls, chain_id, transaction, height, recipient, amount) == app_hash
+        verify_operator_observations(urls)
     finally:
         payload("stop", home)
 

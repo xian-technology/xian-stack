@@ -12,7 +12,7 @@ node_pid=
 case "$operation" in
     "" | checkpoint-restore | prune-history)
         ;;
-    checkpoint-export | snapshot-witness)
+    checkpoint-export | snapshot-witness | inspect-store)
         exec xian-malachite --config "$config" "$@"
         ;;
     snapshot-export | snapshot-restore)
