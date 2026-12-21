@@ -382,7 +382,7 @@ def host_cases(n, a, signature):
             inspector,
             "forbidden_write",
             {"account": carol},
-            error="subscript assignment is not supported",
+            error="foreign hashes are read-only",
         ),
         Case(
             "mirror-clear",
