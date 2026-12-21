@@ -27,7 +27,6 @@ from xian_py.x402 import (
     PAYMENT_RESPONSE_HEADER,
     PAYMENT_SIGNATURE_HEADER,
     XianX402Facilitator,
-    verify_xian_x402_payment,
     xian_network_id,
 )
 
@@ -35,7 +34,8 @@ REQUIRED_CONFIG_FIELDS = (
     "rpc_url",
     "chain_id",
     "settlement_contract",
-    "buyer_private_key",
+    "buyer_backup",
+    "backup_password",
     "seller_private_key",
     "facilitator_private_key",
     "run_id",
@@ -99,13 +99,6 @@ class X402SellerService:
             )
 
         payload = XianX402PaymentPayload.from_header(payment_header)
-        verification = verify_xian_x402_payment(payload, self.requirement)
-        if not verification.valid:
-            return web.json_response(
-                {"error": verification.error or "invalid payment"},
-                status=400,
-            )
-
         async with XianAsync(
             node_url=self.rpc_url,
             chain_id=self.chain_id,
@@ -157,8 +150,9 @@ async def run_smoke(args: argparse.Namespace) -> dict[str, Any]:
     from intentkit.models.x402_order import X402Order
     from intentkit.tools.base import IntentKitTool
     from intentkit.tools.x402.pay import X402Pay
+    from xian_py.hybrid import HybridWallet, decrypt_backup
 
-    buyer = Wallet(private_key=args.buyer_private_key)
+    buyer = HybridWallet(decrypt_backup(args.buyer_backup, args.backup_password))
     seller = Wallet(private_key=args.seller_private_key)
     facilitator = Wallet(private_key=args.facilitator_private_key)
     resource_path = f"/x402/{args.run_id}/data"
@@ -276,7 +270,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--rpc-url")
     parser.add_argument("--chain-id")
     parser.add_argument("--settlement-contract")
-    parser.add_argument("--buyer-private-key")
+    parser.set_defaults(buyer_backup=None, backup_password=None)
     parser.add_argument("--seller-private-key")
     parser.add_argument("--facilitator-private-key")
     parser.add_argument("--run-id")
@@ -322,7 +316,8 @@ def resolve_args(args: argparse.Namespace) -> argparse.Namespace:
         "agent_id",
         "amount",
         "asset",
-        "buyer_private_key",
+        "buyer_backup",
+        "backup_password",
         "chain_id",
         "chat_id",
         "facilitator_private_key",

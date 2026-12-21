@@ -99,19 +99,35 @@ class MalachiteE2EMixin:
             self.args.malachite_app_bin, Path(sys.executable).with_name("xian-abci"), "xian-abci"
         )
         home = self.output_dir / "malachite"
-        await command(
-            sys.executable,
-            STACK / "scripts/backend.py",
-            "malachite-localnet-init",
-            "--home",
+        from localnet_e2e_phases import phase_names
+        from malachite_localnet import GenesisProfile
+        from malachite_localnet_init import initialize, rpc_ports
+        from xian_py.account_master import account_backup_from_master, create_account_master
+        from xian_py.hybrid import HybridWallet
+
+        chain = "xian-malachite-e2e"
+        # Disposable registered payers coexist with the suite's Ed25519 validators.
+        self.permit_buyers = {}
+        phases = phase_names(self.args.suite)
+        for label, phase in (
+            ("allowance", "03-contract-orchestration"),
+            ("x402", "03-x402-exact"),
+            ("intentkit", "03-intentkit-x402"),
+        ):
+            if phase not in phases or (label == "intentkit" and not self.args.intentkit_x402):
+                continue
+            active = account_backup_from_master(
+                create_account_master(chain, policy_version=1), "active"
+            )
+            self.permit_buyers[label] = HybridWallet(active)
+        await asyncio.to_thread(
+            initialize,
             home,
-            "--nodes",
-            VALIDATORS,
-            "--port-offset",
-            self.args.port_offset,
-            "--chain-id",
-            "xian-malachite-e2e",
-            timeout=240,
+            chain,
+            rpc_ports(VALIDATORS, self.args.port_offset),
+            Path(os.environ.get("XIAN_CONFIGS_DIR", STACK.parent / "xian-configs")),
+            GenesisProfile.STANDARD,
+            permit_records={w.public_key: w.public_record for w in self.permit_buyers.values()},
         )
         network = Localnet.load(home)
         password_file = self.socket_home / "database-password"

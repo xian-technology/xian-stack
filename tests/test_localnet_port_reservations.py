@@ -6,7 +6,6 @@ import socket
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 from test_malachite_localnet import free_port_offset
@@ -40,9 +39,10 @@ def test_bootstrap_protects_native_ports_during_dynamic_allocation(tmp_path, mon
         bds_node_index=0,
         log_level="INFO",
         suite="full",
+        intentkit_x402=False,
     )
     runner.output_dir = runner.socket_home = tmp_path
-    monkeypatch.setattr(e2e, "command", AsyncMock())
+    monkeypatch.setattr("malachite_localnet_init.initialize", lambda *args, **kwargs: None)
     monkeypatch.setattr(e2e, "find_binary", lambda *_: None)
     monkeypatch.setattr(e2e.Localnet, "load", lambda home: network)
     monkeypatch.setattr(e2e, "configure_apps", lambda *args, **kwargs: None)

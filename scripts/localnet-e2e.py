@@ -322,36 +322,6 @@ async def wait_for_abci_query_responsive(
     raise E2EError(f"node {rpc_url} did not answer ABCI queries; last={last_error}")
 
 
-def construct_token_permit_message(
-    *,
-    token_contract: str,
-    owner: str,
-    spender: str,
-    value: int | float,
-    deadline: str,
-    authorizer_contract: str,
-    chain_id: str,
-    nonce: int,
-) -> str:
-    amount = Decimal(str(value))
-    amount_text = format(amount.normalize(), "f")
-    if "." in amount_text:
-        amount_text = amount_text.rstrip("0").rstrip(".")
-    return "\n".join(
-        [
-            "xian-permit-v2",
-            f"chain_id:{chain_id}",
-            f"authorizer:{authorizer_contract}",
-            f"token_contract:{token_contract}",
-            f"owner:{owner}",
-            f"spender:{spender}",
-            f"amount:{amount_text}",
-            f"deadline:{deadline}",
-            f"nonce:{int(nonce)}",
-        ]
-    )
-
-
 def tx_amount_from_decimal(value: Decimal) -> int | ContractingDecimal:
     if value == value.to_integral_value():
         return int(value)
@@ -2779,6 +2749,7 @@ class ApplicationChecks:
     ) -> dict[str, Any]:
         operator = derive_wallet(self.seed, "contract-orchestration-operator")
         spender = derive_wallet(self.seed, "contract-orchestration-spender")
+        permit_owner = self.permit_buyers["allowance"]
         permit_spender = derive_wallet(self.seed, "contract-orchestration-permit-spender")
         invalid_permit_spender = derive_wallet(
             self.seed, "contract-orchestration-invalid-permit-spender"
@@ -2795,6 +2766,7 @@ class ApplicationChecks:
             [
                 operator,
                 spender,
+                permit_owner,
                 permit_spender,
                 invalid_permit_spender,
                 duplicate_sender,
@@ -3207,17 +3179,12 @@ class ApplicationChecks:
         permit_deadline = (
             datetime.now(UTC).replace(microsecond=0) + timedelta(minutes=10)
         ).strftime("%Y-%m-%d %H:%M:%S")
-        permit_msg = construct_token_permit_message(
-            token_contract="currency",
-            owner=operator.public_key,
+        permit_signature = permit_owner.sign_permit(
             spender=permit_spender.public_key,
-            value=permit_allowance,
+            amount=permit_allowance,
             deadline=permit_deadline,
-            authorizer_contract="permit_authorizer",
-            chain_id=self.network["chain_id"],
             nonce=0,
         )
-        permit_signature = operator.sign_msg(permit_msg)
 
         async with (
             self.client(operator, 0, session) as owner_client,
@@ -3280,13 +3247,12 @@ class ApplicationChecks:
 
             permit_receipt = ensure_positive_submission(
                 await permit_spender_client.send_tx(
-                    "permit_authorizer",
+                    "currency",
                     "permit",
                     {
-                        "token_contract": "currency",
-                        "owner": operator.public_key,
+                        "owner": permit_owner.public_key,
                         "spender": permit_spender.public_key,
-                        "value": permit_allowance,
+                        "amount": permit_allowance,
                         "deadline": permit_deadline,
                         "nonce": 0,
                         "signature": permit_signature,
@@ -3300,7 +3266,7 @@ class ApplicationChecks:
                 self.nodes,
                 contract="currency",
                 variable="approvals",
-                keys=[operator.public_key, permit_spender.public_key],
+                keys=[permit_owner.public_key, permit_spender.public_key],
                 expected=permit_allowance,
                 label="permit allowance state",
                 timeout_seconds=min(self.args.rpc_timeout_seconds, 30.0),
@@ -3312,7 +3278,7 @@ class ApplicationChecks:
                     {
                         "amount": permit_spend,
                         "to": permit_recipient.public_key,
-                        "main_account": operator.public_key,
+                        "main_account": permit_owner.public_key,
                     },
                     wait_for_tx=True,
                 ),
@@ -3323,7 +3289,7 @@ class ApplicationChecks:
                 self.nodes,
                 contract="currency",
                 variable="approvals",
-                keys=[operator.public_key, permit_spender.public_key],
+                keys=[permit_owner.public_key, permit_spender.public_key],
                 expected=permit_allowance - permit_spend,
                 label="permit remaining allowance",
                 timeout_seconds=min(self.args.rpc_timeout_seconds, 30.0),
@@ -3342,27 +3308,21 @@ class ApplicationChecks:
             expired_deadline = (
                 datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=5)
             ).strftime("%Y-%m-%d %H:%M:%S")
-            expired_signature = operator.sign_msg(
-                construct_token_permit_message(
-                    token_contract="currency",
-                    owner=operator.public_key,
-                    spender=invalid_permit_spender.public_key,
-                    value=77,
-                    deadline=expired_deadline,
-                    authorizer_contract="permit_authorizer",
-                    chain_id=self.network["chain_id"],
-                    nonce=1,
-                )
+            expired_signature = permit_owner.sign_permit(
+                spender=invalid_permit_spender.public_key,
+                amount=77,
+                deadline=expired_deadline,
+                nonce=1,
             )
+
             expired_permit_receipt = ensure_failed_submission(
                 await invalid_permit_client.send_tx(
-                    "permit_authorizer",
+                    "currency",
                     "permit",
                     {
-                        "token_contract": "currency",
-                        "owner": operator.public_key,
+                        "owner": permit_owner.public_key,
                         "spender": invalid_permit_spender.public_key,
-                        "value": 77,
+                        "amount": 77,
                         "deadline": expired_deadline,
                         "nonce": 1,
                         "signature": expired_signature,
@@ -3377,7 +3337,7 @@ class ApplicationChecks:
                 self.nodes,
                 contract="currency",
                 variable="approvals",
-                keys=[operator.public_key, invalid_permit_spender.public_key],
+                keys=[permit_owner.public_key, invalid_permit_spender.public_key],
                 expected=None,
                 label="expired permit allowance remains zero",
                 timeout_seconds=min(self.args.rpc_timeout_seconds, 30.0),
@@ -3386,27 +3346,21 @@ class ApplicationChecks:
             invalid_signature_deadline = (
                 datetime.now(UTC).replace(microsecond=0) + timedelta(minutes=10)
             ).strftime("%Y-%m-%d %H:%M:%S")
-            wrong_signature = operator.sign_msg(
-                construct_token_permit_message(
-                    token_contract="currency",
-                    owner=operator.public_key,
-                    spender=permit_spender.public_key,
-                    value=88,
-                    deadline=invalid_signature_deadline,
-                    authorizer_contract="permit_authorizer",
-                    chain_id=self.network["chain_id"],
-                    nonce=1,
-                )
+            wrong_signature = permit_owner.sign_permit(
+                spender=permit_spender.public_key,
+                amount=88,
+                deadline=invalid_signature_deadline,
+                nonce=1,
             )
+
             invalid_signature_receipt = ensure_failed_submission(
                 await invalid_permit_client.send_tx(
-                    "permit_authorizer",
+                    "currency",
                     "permit",
                     {
-                        "token_contract": "currency",
-                        "owner": operator.public_key,
+                        "owner": permit_owner.public_key,
                         "spender": invalid_permit_spender.public_key,
-                        "value": 88,
+                        "amount": 88,
                         "deadline": invalid_signature_deadline,
                         "nonce": 1,
                         "signature": wrong_signature,
@@ -3414,14 +3368,14 @@ class ApplicationChecks:
                     wait_for_tx=True,
                 ),
                 label="currency-permit-invalid-signature",
-                expected_message_fragment="Invalid signature.",
+                expected_message_fragment="Invalid account permit.",
             )
             invalid_signature_allowance_state = await self.wait_for_uniform_node_state(
                 session,
                 self.nodes,
                 contract="currency",
                 variable="approvals",
-                keys=[operator.public_key, invalid_permit_spender.public_key],
+                keys=[permit_owner.public_key, invalid_permit_spender.public_key],
                 expected=None,
                 label="invalid signature allowance remains zero",
                 timeout_seconds=min(self.args.rpc_timeout_seconds, 30.0),
@@ -3429,13 +3383,12 @@ class ApplicationChecks:
 
             replay_permit_receipt = ensure_failed_submission(
                 await permit_spender_client.send_tx(
-                    "permit_authorizer",
+                    "currency",
                     "permit",
                     {
-                        "token_contract": "currency",
-                        "owner": operator.public_key,
+                        "owner": permit_owner.public_key,
                         "spender": permit_spender.public_key,
-                        "value": permit_allowance,
+                        "amount": permit_allowance,
                         "deadline": permit_deadline,
                         "nonce": 0,
                         "signature": permit_signature,
@@ -3450,7 +3403,7 @@ class ApplicationChecks:
                 self.nodes,
                 contract="currency",
                 variable="approvals",
-                keys=[operator.public_key, permit_spender.public_key],
+                keys=[permit_owner.public_key, permit_spender.public_key],
                 expected=permit_allowance - permit_spend,
                 label="replayed permit allowance unchanged",
                 timeout_seconds=min(self.args.rpc_timeout_seconds, 30.0),
@@ -3895,7 +3848,7 @@ class ApplicationChecks:
         self,
         session: aiohttp.ClientSession,
     ) -> dict[str, Any]:
-        buyer = derive_wallet(self.seed, "x402-exact-buyer")
+        buyer = self.permit_buyers["x402"]
         seller = derive_wallet(self.seed, "x402-exact-seller")
         facilitator = derive_wallet(self.seed, "x402-exact-facilitator")
         buyer_funding = await self.fund_wallets(session, [buyer], amount=100)
@@ -3970,7 +3923,9 @@ class ApplicationChecks:
                 payment_id=payment_id,
                 deadline=deadline,
             )
-            verification = verify_xian_x402_payment(payload, requirement)
+            verification = verify_xian_x402_payment(
+                payload, requirement, account_record=buyer.public_record
+            )
             if not verification.valid:
                 raise E2EError(f"x402 verification failed: {verification.error}")
 
@@ -3985,6 +3940,7 @@ class ApplicationChecks:
             invalid_verification = verify_xian_x402_payment(
                 payload,
                 invalid_requirement,
+                account_record=buyer.public_record,
             )
             if invalid_verification.valid:
                 raise E2EError("tampered x402 requirement unexpectedly verified")
@@ -4148,7 +4104,7 @@ class ApplicationChecks:
         if not contract_name:
             raise E2EError("x402 settlement contract is not available")
 
-        buyer = derive_wallet(self.seed, "intentkit-x402-buyer")
+        buyer = self.permit_buyers["intentkit"]
         seller = derive_wallet(self.seed, "intentkit-x402-seller")
         facilitator = derive_wallet(self.seed, "intentkit-x402-facilitator")
         buyer_funding = await self.fund_wallets(session, [buyer], amount=100)
@@ -4186,13 +4142,17 @@ class ApplicationChecks:
         env["XIAN_LOCALNET_CHAIN_ID"] = self.network["chain_id"]
         env["XIAN_INTENTKIT_DIR"] = str(INTENTKIT_DIR)
 
+        import secrets
+
+        password = secrets.token_hex(32)
         smoke_config_path = self.output_dir / ".intentkit-x402-smoke-config.json"
         write_private_json(
             smoke_config_path,
             {
                 "agent_id": "localnet-intentkit-x402-agent",
                 "amount": str(X402_PAYMENT_AMOUNT),
-                "buyer_private_key": buyer.private_key,
+                "buyer_backup": buyer.export_active_backup(password),
+                "backup_password": password,
                 "chain_id": self.network["chain_id"],
                 "chat_id": f"localnet-intentkit-x402-{short_hash(self.run_id)}",
                 "facilitator_private_key": facilitator.private_key,
@@ -4216,6 +4176,8 @@ class ApplicationChecks:
                     str(INTENTKIT_DIR),
                     "--python",
                     CURRENT_UV_PYTHON,
+                    "--with-editable",
+                    f"{STACK_DIR.parent / 'xian-py'}[hybrid]",
                     "python3",
                     str(INTENTKIT_X402_SMOKE_SCRIPT),
                     "--config",

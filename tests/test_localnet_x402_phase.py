@@ -169,7 +169,8 @@ class LocalnetX402PhaseTests(unittest.TestCase):
             config_path.write_text(
                 json.dumps(
                     {
-                        "buyer_private_key": "buyer-test-key",
+                        "buyer_backup": "buyer-test-backup",
+                        "backup_password": "test",
                         "chain_id": "xian-localnet-1",
                         "facilitator_private_key": "facilitator-test-key",
                         "rpc_url": "http://127.0.0.1:26657",
@@ -185,7 +186,7 @@ class LocalnetX402PhaseTests(unittest.TestCase):
                 intentkit_x402_smoke.build_parser().parse_args(["--config", str(config_path)])
             )
 
-        self.assertEqual("buyer-test-key", args.buyer_private_key)
+        self.assertEqual("buyer-test-backup", args.buyer_backup)
         self.assertEqual("http://127.0.0.1:26657", args.rpc_url)
         self.assertEqual(1, args.max_value)
 

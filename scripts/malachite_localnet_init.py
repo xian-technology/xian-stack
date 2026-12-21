@@ -181,7 +181,13 @@ def localnet_fee_policy(profile: GenesisProfile, validator_count: int) -> dict[s
 
 
 def initialize(
-    home: Path, chain_id: str, ports: range, configs: Path, profile: GenesisProfile
+    home: Path,
+    chain_id: str,
+    ports: range,
+    configs: Path,
+    profile: GenesisProfile,
+    *,
+    permit_records: dict | None = None,
 ) -> dict:
     if not chain_id or chain_id.strip() != chain_id:
         raise ValueError("a nonempty chain ID without surrounding whitespace is required")
@@ -206,6 +212,13 @@ def initialize(
         )
         network = Localnet(home, chain_id, nodes, profile)
         settings, founder_account = genesis_profile_inputs(network, founder, validators)
+        if permit_records:
+            if profile is not GenesisProfile.STANDARD:
+                raise ValueError("the mixed permit fixture requires standard localnet validators")
+            settings.update(
+                account_policy={"version": 1, "enrollment_open": False, "transition_chi": 4096},
+                account_records=permit_records,
+            )
         genesis = build_local_network_genesis(
             chain_id=network.chain_id,
             founder_private_key=founder.private_key,
