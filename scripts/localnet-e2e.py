@@ -3896,7 +3896,7 @@ class ApplicationChecks:
                 "initial_holder": buyer.public_key,
                 "enable_permits": True,
             },
-            label="create XSC-006 payment token",
+            label="create XSC-002 payment token",
         )
         native = await self.x402_purchase(
             session, contract_name, buyer, seller, facilitator, "currency"
