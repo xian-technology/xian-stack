@@ -273,3 +273,162 @@ tests:
             exp_annotations:
               summary: The host clock is not synchronised
               description: The kernel has reported the clock as unsynchronised for fifteen minutes, so nothing corrects its drift. Check the time service (NTP or chrony).
+
+  - name: exporter outages and partial clock scrapes are distinct and recover
+    interval: 1m
+    input_series:
+      - series: 'up{job="xian_node",instance="offline"}'
+        values: '0x3 1x3'
+      - series: 'up{job="xian_node",instance="partial"}'
+        values: '1x7'
+      - series: 'up{job="xian_node",instance="healthy"}'
+        values: '1x7'
+      - series: 'node_timex_offset_seconds{job="xian_node",instance="healthy"}'
+        values: '0x7'
+      - series: 'node_timex_sync_status{job="xian_node",instance="healthy"}'
+        values: '1x7'
+      - series: 'node_timex_offset_seconds{job="xian_node",instance="partial"}'
+        values: '0x7'
+      - series: 'node_timex_sync_status{job="xian_node",instance="partial"}'
+        values: '_ _ _ _ 1x3'
+      - series: 'node_timex_offset_seconds{job="xian_node",instance="offline"}'
+        values: '_ _ _ _ 0x3'
+      - series: 'node_timex_sync_status{job="xian_node",instance="offline"}'
+        values: '_ _ _ _ 1x3'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: XianNodeExporterDown
+      - eval_time: 1m
+        alertname: XianClockMetricsMissing
+      - eval_time: 3m
+        alertname: XianNodeExporterDown
+        exp_alerts:
+          - exp_labels: {job: xian_node, instance: offline, severity: warning, profile: shared_network}
+            exp_annotations:
+              summary: Node exporter is unreachable
+              description: Host disk and clock monitoring have been unavailable for two minutes. Check the exporter and scrape target.
+      - eval_time: 3m
+        alertname: XianClockMetricsMissing
+        exp_alerts:
+          - exp_labels: {job: xian_node, instance: partial, severity: warning, profile: shared_network}
+            exp_annotations:
+              summary: Clock metrics are incomplete
+              description: Node exporter has omitted clock offset or sync status for two minutes. Check the timex collector.
+      - eval_time: 7m
+        alertname: XianNodeExporterDown
+      - eval_time: 7m
+        alertname: XianClockMetricsMissing
+
+  - name: BDS alerts retain the target and cannot pool time across instances
+    interval: 1m
+    input_series:
+      - series: 'xian_bds_alert{job="xian_abci",instance="a",kind="lag",severity="warning"}'
+        values: '1x3 0x6'
+      - series: 'xian_bds_alert{job="xian_abci",instance="b",kind="lag",severity="warning"}'
+        values: '0x3 1x6'
+      - series: 'xian_bds_alert{job="xian_abci",instance="b",kind="db",severity="critical"}'
+        values: '0x3 1x6'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: XianBdsAlertsPresent
+      - eval_time: 10m
+        alertname: XianBdsAlertsPresent
+        exp_alerts:
+          - exp_labels: {job: xian_abci, instance: b, severity: warning, profile: shared_network}
+            exp_annotations:
+              summary: The node is reporting active BDS alerts
+              description: One or more BDS alerts have remained active for at least five minutes.
+
+  - name: application and consensus outages fire separately and clear on recovery
+    interval: 1m
+    input_series:
+      - series: 'up{job="xian_abci",instance="a"}'
+        values: '0x3 1x3'
+      - series: 'up{job="xian_malachite",instance="b"}'
+        values: '0x3 1x3'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: XianAbciTargetDown
+        exp_alerts:
+          - exp_labels: {job: xian_abci, instance: a, severity: critical, profile: shared_network}
+            exp_annotations:
+              summary: Xian ABCI metrics target is down
+              description: The Xian ABCI metrics endpoint has been unreachable for more than two minutes.
+      - eval_time: 3m
+        alertname: XianMalachiteTargetDown
+        exp_alerts:
+          - exp_labels: {job: xian_malachite, instance: b, severity: critical, profile: shared_network}
+            exp_annotations:
+              summary: Malachite metrics target is down
+              description: The Malachite metrics endpoint has been unreachable for more than two minutes.
+      - eval_time: 5m
+        alertname: XianAbciTargetDown
+      - eval_time: 5m
+        alertname: XianMalachiteTargetDown
+
+  - name: a stalled follower near the pruning boundary catches up and clears its alerts
+    interval: 1m
+    input_series:
+      - series: 'xian_bds_metric{job="xian_abci",instance="a",field="height_lag"}'
+        values: '9x20 0x5'
+      - series: 'xian_bds_metric{job="xian_abci",instance="a",field="retained_history_margin_blocks"}'
+        values: '5x25'
+      - series: 'xian_bds_metric{job="xian_abci",instance="a",field="catching_up"}'
+        values: '1x20 0x5'
+      - series: 'xian_bds_metric{job="xian_abci",instance="a",field="indexed_height"}'
+        values: '100x20 109x5'
+      - series: 'xian_bds_metric{job="xian_abci",instance="a",field="refresh_success"}'
+        values: '0x20 1x5'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: XianBdsRetainedHistoryLow
+        exp_alerts:
+          - exp_labels: {job: xian_abci, instance: a, field: retained_history_margin_blocks, severity: warning, profile: shared_network}
+            exp_annotations:
+              summary: BDS is close to the start of retained history
+              description: The next block BDS needs is within five heights of the oldest retained block or has already been pruned.
+      - eval_time: 20m
+        alertname: XianBdsLagHigh
+        exp_alerts:
+          - exp_labels: {job: xian_abci, instance: a, field: height_lag, severity: warning, profile: shared_network}
+            exp_annotations:
+              summary: BDS indexing lag is elevated
+              description: BDS height lag has stayed above five blocks for ten minutes.
+      - eval_time: 20m
+        alertname: XianBdsRecoveryStalled
+        exp_alerts:
+          - exp_labels: {job: xian_abci, instance: a, field: catching_up, severity: warning, profile: shared_network}
+            exp_annotations:
+              summary: BDS catch-up appears stalled
+              description: BDS is still reporting catch-up activity, but indexed height has not advanced over the last fifteen minutes.
+      - eval_time: 20m
+        alertname: XianBdsMetricsRefreshFailed
+        exp_alerts:
+          - exp_labels: {job: xian_abci, instance: a, field: refresh_success, severity: warning, profile: shared_network}
+            exp_annotations:
+              summary: BDS status refresh is failing
+              description: The node has not refreshed its BDS monitoring snapshot successfully for at least five minutes.
+      - eval_time: 22m
+        alertname: XianBdsRetainedHistoryLow
+      - eval_time: 22m
+        alertname: XianBdsLagHigh
+      - eval_time: 22m
+        alertname: XianBdsRecoveryStalled
+      - eval_time: 22m
+        alertname: XianBdsMetricsRefreshFailed
+
+  - name: prolonged loss of block progress resolves when the chain advances
+    interval: 1m
+    input_series:
+      - series: 'xian_current_block_height{job="xian_abci",instance="a"}'
+        values: '100x35 101+1x5'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: XianSharedNetworkBlockProgressStalled
+        exp_alerts:
+          - exp_labels: {job: xian_abci, instance: a, severity: critical, profile: shared_network}
+            exp_annotations:
+              summary: Block progress appears stalled
+              description: Block height has not advanced over the last fifteen minutes on a shared-network posture.
+      - eval_time: 38m
+        alertname: XianSharedNetworkBlockProgressStalled

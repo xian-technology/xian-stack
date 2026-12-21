@@ -90,6 +90,26 @@ groups:
         annotations:
           summary: Disk is filling up
           description: At the rate of the last six hours the filesystem at {{ $labels.mountpoint }} runs out of space within a day.
+      - alert: XianNodeExporterDown
+        expr: up{job="xian_node"} == 0
+        for: 2m
+        labels:
+          severity: warning
+          profile: shared_network
+        annotations:
+          summary: Node exporter is unreachable
+          description: Host disk and clock monitoring have been unavailable for two minutes. Check the exporter and scrape target.
+      - alert: XianClockMetricsMissing
+        expr: |
+          (up{job="xian_node"} == 1) unless on (job, instance)
+          (node_timex_offset_seconds and on (job, instance) node_timex_sync_status)
+        for: 2m
+        labels:
+          severity: warning
+          profile: shared_network
+        annotations:
+          summary: Clock metrics are incomplete
+          description: Node exporter has omitted clock offset or sync status for two minutes. Check the timex collector.
       # Peers refuse a proposal timed more than five seconds ahead
       # (MAX_CLOCK_DRIFT); a validator behind stalls the rounds it leads.
       - alert: XianClockDrift
@@ -129,7 +149,7 @@ groups:
           summary: BDS indexing lag is elevated
           description: BDS height lag has stayed above five blocks for ten minutes.
       - alert: XianBdsAlertsPresent
-        expr: sum(xian_bds_alert) > 0
+        expr: sum without (kind, severity) (xian_bds_alert) > 0
         for: 5m
         labels:
           severity: warning
