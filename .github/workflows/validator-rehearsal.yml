@@ -1,0 +1,67 @@
+name: Validator Rehearsal
+
+# Build the packaged validator image from the release-manifest pins and qualify
+# it on a five-validator network, once with the standard and once with the
+# MatRiCT genesis profile (scripts/validator_rehearsal.py).
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to main supersedes a running main rehearsal; tag runs always finish.
+concurrency:
+  group: xian-stack-validator-rehearsal-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+jobs:
+  validator-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+
+    steps:
+      - name: Check out xian-stack
+        uses: actions/checkout@v7
+        with:
+          path: xian-stack
+
+      - name: Check out pinned validator dependencies
+        uses: ./xian-stack/.github/actions/checkout-localnet
+        with:
+          wallet: 'true'
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Install uv
+        run: python -m pip install uv
+
+      # The docker-container builder can export image layers to the Actions cache.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Expose the Actions cache to buildx
+        uses: crazy-max/ghaction-github-runtime@v3
+
+      - name: Build the validator image and rehearse both genesis profiles
+        working-directory: xian-stack
+        env:
+          XIAN_VALIDATOR_CACHE_FROM: type=gha,scope=xian-validator
+          XIAN_VALIDATOR_CACHE_TO: type=gha,mode=max,scope=xian-validator
+        run: |
+          set -o pipefail
+          mkdir -p .artifacts
+          make validator-e2e VALIDATOR_STRICT=1 2>&1 | tee .artifacts/validator-rehearsal.log
+
+      - name: Upload the rehearsal log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: xian-stack-validator-rehearsal
+          path: xian-stack/.artifacts/validator-rehearsal.log
+          if-no-files-found: warn

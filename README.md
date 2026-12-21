@@ -117,6 +117,9 @@ Localnet Safety runs core on pull requests targeting `main`, and full on
 every push to `main` and daily at 02:17 UTC. Select either suite manually
 in Actions. Local runs default to core and manual CI runs default to full.
 Release tags matching `v*` require full qualification before publication.
+Validator Rehearsal builds the validator image from the release-manifest pins
+and runs `make validator-e2e` on every push to `main`, on `v*` tags and on
+manual runs, reusing image layers from the Actions cache.
 
 Full runs each of the 12 core phases once in the same relative order, with
 additional checks between them. Register new core phases in

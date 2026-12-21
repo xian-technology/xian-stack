@@ -157,6 +157,19 @@ def cargo_jobs_argument():
     return ["--build-arg", f"CARGO_BUILD_JOBS={jobs}"] if jobs else []
 
 
+def layer_cache_arguments():
+    """Pass the caller's buildx layer cache (for example type=gha in CI), if one is set."""
+    return [
+        argument
+        for flag, name in (
+            ("--cache-from", "XIAN_VALIDATOR_CACHE_FROM"),
+            ("--cache-to", "XIAN_VALIDATOR_CACHE_TO"),
+        )
+        if (value := os.environ.get(name))
+        for argument in (flag, value)
+    ]
+
+
 def build(directory, image, manifest):
     subprocess.run(
         [
@@ -173,6 +186,7 @@ def build(directory, image, manifest):
             "--build-arg",
             f"VALIDATOR_MANIFEST_SHA256={sha(manifest)}",
             *cargo_jobs_argument(),
+            *layer_cache_arguments(),
             "-t",
             image,
             "-f",

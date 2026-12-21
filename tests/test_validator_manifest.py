@@ -221,6 +221,28 @@ def test_build_forwards_the_cargo_job_limit(roots, monkeypatch, image, jobs):
     assert "\nARG CARGO_BUILD_JOBS\n" in builder
 
 
+@pytest.mark.parametrize("cache", [False, True])
+def test_build_forwards_the_buildx_layer_cache(roots, monkeypatch, image, cache):
+    commands = []
+    monkeypatch.setattr(subprocess, "run", lambda command, cwd, check: commands.append(command))
+    for name in ("XIAN_VALIDATOR_CACHE_FROM", "XIAN_VALIDATOR_CACHE_TO"):
+        monkeypatch.delenv(name, raising=False)
+    if cache:
+        monkeypatch.setenv("XIAN_VALIDATOR_CACHE_FROM", "type=gha,scope=validator")
+        monkeypatch.setenv("XIAN_VALIDATOR_CACHE_TO", "type=gha,mode=max,scope=validator")
+    run(monkeypatch, "build", "--image", "candidate")
+    pairs = list(zip(commands[0], commands[0][1:]))
+    cached = [pair for pair in pairs if pair[0] in ("--cache-from", "--cache-to")]
+    assert cached == (
+        [
+            ("--cache-from", "type=gha,scope=validator"),
+            ("--cache-to", "type=gha,mode=max,scope=validator"),
+        ]
+        if cache
+        else []
+    )
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [
