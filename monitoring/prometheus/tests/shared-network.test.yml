@@ -213,3 +213,63 @@ tests:
               description: The application is reachable but has omitted node information or committed height for two minutes.
           - exp_labels: {job: xian_abci, instance: no_info, severity: critical, profile: shared_network}
             exp_annotations: *incomplete
+
+  # Peers refuse a proposal timed more than 5 s ahead (MAX_CLOCK_DRIFT); a
+  # validator behind stalls rounds it should lead.
+  - name: a synchronised clock within a second raises no clock alert
+    interval: 1m
+    input_series:
+      - series: 'node_timex_offset_seconds{job="xian_node",instance="node-exporter:9100"}'
+        values: '0.02 -0.4 0.9 -0.99 0.3x26'
+      - series: 'node_timex_sync_status{job="xian_node",instance="node-exporter:9100"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: XianClockDrift
+      - eval_time: 30m
+        alertname: XianClockDriftCritical
+      - eval_time: 30m
+        alertname: XianClockUnsynchronised
+
+  - name: clock offset warns above one second and is critical above five
+    interval: 1m
+    input_series:
+      - series: 'node_timex_offset_seconds{job="xian_node",instance="ahead:9100"}'
+        values: '2x20'
+      - series: 'node_timex_offset_seconds{job="xian_node",instance="behind:9100"}'
+        values: '-6x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: XianClockDrift
+      - eval_time: 3m
+        alertname: XianClockDriftCritical
+        exp_alerts:
+          - exp_labels: {job: xian_node, instance: "behind:9100", severity: critical, profile: shared_network}
+            exp_annotations:
+              summary: Clock offset exceeds five seconds
+              description: The clock at behind:9100 is -6s off. Peers refuse proposals timed more than five seconds ahead, and a clock behind stalls the rounds this validator leads. Check the time service now.
+      - eval_time: 10m
+        alertname: XianClockDrift
+        exp_alerts:
+          - exp_labels: {job: xian_node, instance: "ahead:9100", severity: warning, profile: shared_network}
+            exp_annotations: &drift
+              summary: Clock offset exceeds one second
+              description: The host clock has been more than one second off for five minutes. Check the time service (NTP or chrony) before the offset reaches five seconds.
+          - exp_labels: {job: xian_node, instance: "behind:9100", severity: warning, profile: shared_network}
+            exp_annotations: *drift
+
+  - name: a clock the time service no longer disciplines warns
+    interval: 1m
+    input_series:
+      - series: 'node_timex_sync_status{job="xian_node",instance="node-exporter:9100"}'
+        values: '1x5 0x25'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: XianClockUnsynchronised
+      - eval_time: 25m
+        alertname: XianClockUnsynchronised
+        exp_alerts:
+          - exp_labels: {job: xian_node, instance: "node-exporter:9100", severity: warning, profile: shared_network}
+            exp_annotations:
+              summary: The host clock is not synchronised
+              description: The kernel has reported the clock as unsynchronised for fifteen minutes, so nothing corrects its drift. Check the time service (NTP or chrony).

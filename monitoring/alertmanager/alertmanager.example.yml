@@ -55,3 +55,8 @@ inhibit_rules:
     target_matchers:
       - alertname=~"XianDiskSpaceLow|XianDiskFillingUp"
     equal: ["instance", "mountpoint"]
+  - source_matchers:
+      - alertname="XianClockDriftCritical"
+    target_matchers:
+      - alertname="XianClockDrift"
+    equal: ["instance"]

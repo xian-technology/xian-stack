@@ -42,6 +42,8 @@ access to the host filesystem and publishes no port.
 | `XianPeersLow` | fewer than 2 peers for 10 minutes | warning |
 | `XianDiskSpaceCritical` / `XianDiskSpaceLow` | a real filesystem has less than 5% (5 min) / 15% (10 min) free | critical / warning |
 | `XianDiskFillingUp` | under 25% free and empty within 24 hours at the 6-hour rate | warning |
+| `XianClockDrift` / `XianClockDriftCritical` | node-exporter's kernel clock offset beyond ±1 s for 5 minutes / ±5 s for 1 minute; peers refuse proposals timed more than 5 s ahead | warning / critical |
+| `XianClockUnsynchronised` | the kernel reports the clock unsynchronised for 15 minutes | warning |
 
 `./scripts/test-monitoring-rules.sh` (part of `make validate`) runs
 `promtool check` and the unit tests in `prometheus/tests/`, and checks the

@@ -90,6 +90,35 @@ groups:
         annotations:
           summary: Disk is filling up
           description: At the rate of the last six hours the filesystem at {{ $labels.mountpoint }} runs out of space within a day.
+      # Peers refuse a proposal timed more than five seconds ahead
+      # (MAX_CLOCK_DRIFT); a validator behind stalls the rounds it leads.
+      - alert: XianClockDrift
+        expr: node_timex_offset_seconds{job="xian_node"} > 1 or node_timex_offset_seconds{job="xian_node"} < -1
+        for: 5m
+        labels:
+          severity: warning
+          profile: shared_network
+        annotations:
+          summary: Clock offset exceeds one second
+          description: The host clock has been more than one second off for five minutes. Check the time service (NTP or chrony) before the offset reaches five seconds.
+      - alert: XianClockDriftCritical
+        expr: node_timex_offset_seconds{job="xian_node"} > 5 or node_timex_offset_seconds{job="xian_node"} < -5
+        for: 1m
+        labels:
+          severity: critical
+          profile: shared_network
+        annotations:
+          summary: Clock offset exceeds five seconds
+          description: The clock at {{ $labels.instance }} is {{ $value }}s off. Peers refuse proposals timed more than five seconds ahead, and a clock behind stalls the rounds this validator leads. Check the time service now.
+      - alert: XianClockUnsynchronised
+        expr: node_timex_sync_status{job="xian_node"} == 0
+        for: 15m
+        labels:
+          severity: warning
+          profile: shared_network
+        annotations:
+          summary: The host clock is not synchronised
+          description: The kernel has reported the clock as unsynchronised for fifteen minutes, so nothing corrects its drift. Check the time service (NTP or chrony).
       - alert: XianBdsLagHigh
         expr: xian_bds_metric{field="height_lag"} > 5
         for: 10m
