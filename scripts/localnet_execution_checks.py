@@ -22,6 +22,7 @@ from localnet_chain_checks import (
     wait_height,
     wallet,
 )
+from localnet_common import fetch_json
 from xian.fee_policy import TxFeePolicy
 
 
@@ -50,23 +51,31 @@ async def nonce_phase(runner, session):
         require("nonce" in result.get("log", "").lower(), f"Unexpected rejection: {result}")
         return result
 
-    higher = transfer(7, 1)
-    lower = transfer(0, 70)
-    duplicate_nonce = transfer(7, 71)
+    pending = {"higher": (7, 1), "lower": (0, 70)}
+    higher, lower = (transfer(*pending[name]) for name in pending)
     checks = {}
     async with runner.peer_partition(runner.nodes[3:]):
-        # The connected validators lack quorum. Both gaps and competing
-        # pending transactions can be admitted without advancing chain state.
+        # The connected validators lack quorum. Gaps can be admitted without
+        # advancing chain state; a second payment for a pending nonce cannot.
         await asyncio.sleep(3)
         checks["gap_admitted"] = await broadcast(session, ingress, higher)
         checks["excessive_first_nonce_rejected"] = await reject_jump(1024)
         checks["lower_after_higher_admitted"] = await broadcast(session, ingress, lower)
-        checks["same_pending_nonce_admitted"] = await broadcast(session, ingress, duplicate_nonce)
+        checks["same_pending_nonce_refused"] = await broadcast(
+            session, ingress, transfer(7, 71), accepted=False
+        )
+        require(
+            checks["same_pending_nonce_refused"].get("codespace") == "mempool"
+            and "already pending" in checks["same_pending_nonce_refused"].get("log", ""),
+            f"Unexpected pending-nonce refusal: {checks['same_pending_nonce_refused']}",
+        )
         require(
             await query(session, ingress, next_nonce_path) == 0, "Pending tx advanced chain nonce"
         )
 
-    checks["first_receipt"] = await receipt(session, ingress, higher)
+    async with asyncio.timeout(runner.args.rpc_timeout_seconds):
+        while await query(session, ingress, next_nonce_path) < 8:
+            await asyncio.sleep(0.4)
     checks["consumed_nonce_rejected"] = await broadcast(
         session, ingress, transfer(7, 2), accepted=False
     )
@@ -89,15 +98,49 @@ async def nonce_phase(runner, session):
     await broadcast(session, ingress, after)
     await receipt(session, ingress, after)
     consensus = await agreement(session, runner.nodes)
+    receipts = {
+        name: await committed(session, ingress, tx)
+        for name, tx in zip(pending, (higher, lower), strict=True)
+    }
+    checks["pending_receipts"] = receipts
+    amounts = {name: amount for name, (_, amount) in pending.items()}
+    expected = pending_nonce_total(receipts, amounts) + 1
     for node in runner.nodes:
         require(
             await query(session, node, next_nonce_path) == 1037, "Committed nonce did not converge"
         )
         balance = await query(session, node, f"/get/currency.balances:{recipient.public_key}")
-        require(balance == 2, "Superseded transactions changed the recipient balance")
+        require(balance == expected, "Pending payments changed the recipient balance")
         mempool = await rpc(session, node, "num_unconfirmed_txs")
         require(int(mempool["n_txs"]) == 0, "Rechecks left superseded transactions queued")
     return {"checks": checks, "zero_chi_rejection": zero_chi, "consensus": consensus}
+
+
+async def committed(session, node, tx):
+    payload = await fetch_json(
+        session, f"{node.rpc_url}/tx", params={"hash": "0x" + tx.tx_hash, "prove": "false"}
+    )
+    return payload.get("result")
+
+
+def pending_nonce_total(receipts, amounts):
+    """Total moved by pending same-sender payments; each nonce executes once, in order.
+
+    A proposer that holds both pending payments orders them by nonce. One that
+    holds only the gap commits it and supersedes the lower nonce.
+    """
+    higher, lower = receipts["higher"], receipts["lower"]
+    require(higher is not None, "The pending gap payment did not execute")
+    if lower is not None:
+        require(
+            block_position(lower) < block_position(higher),
+            "A lower nonce executed after a higher nonce",
+        )
+    return sum(amounts[name] for name, result in receipts.items() if result is not None)
+
+
+def block_position(result):
+    return int(result["height"]), int(result["index"])
 
 
 def admitted_size(max_tx, policy):
