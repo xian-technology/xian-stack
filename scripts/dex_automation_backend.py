@@ -15,8 +15,6 @@ from stack_backend.net import display_host, http_url
 
 STACK_DIR = Path(__file__).resolve().parent.parent
 STACK_UV_PYTHON = "3.14"
-DEFAULT_DEX_AUTOMATION_PORT = 38280
-DEFAULT_DEX_AUTOMATION_HOST = "127.0.0.1"
 _PROCESS_DIR = STACK_DIR / ".artifacts" / "dex-automation"
 _PID_PATH = _PROCESS_DIR / "dex-automation.pid"
 _LOG_PATH = _PROCESS_DIR / "dex-automation.log"

@@ -11,9 +11,9 @@ from collections.abc import Mapping
 
 SUPPORTED_TX_FEE_MODES = ("free_metered", "paid_metered")
 FEE_POLICY_ENVIRONMENT = (
-    ("XIAN_TX_FEE_MODE", "tx_fee_mode", "--tx-fee-mode"),
-    ("XIAN_MAX_TX_CHI", "max_tx_chi", "--max-tx-chi"),
-    ("XIAN_MAX_BLOCK_CHI", "max_block_chi", "--max-block-chi"),
+    ("XIAN_TX_FEE_MODE", "tx_fee_mode"),
+    ("XIAN_MAX_TX_CHI", "max_tx_chi"),
+    ("XIAN_MAX_BLOCK_CHI", "max_block_chi"),
 )
 
 
@@ -30,7 +30,7 @@ def _positive_int(name: str, value: str) -> int:
 def genesis_fee_policy(environment: Mapping[str, str]) -> dict[str, object]:
     """Explicitly set fee policy fields; an unset field takes the node's genesis default."""
     policy: dict[str, object] = {}
-    for variable, field, _ in FEE_POLICY_ENVIRONMENT:
+    for variable, field in FEE_POLICY_ENVIRONMENT:
         value = environment.get(variable, "").strip()
         if not value:
             continue
@@ -41,13 +41,3 @@ def genesis_fee_policy(environment: Mapping[str, str]) -> dict[str, object]:
         else:
             policy[field] = _positive_int(variable, value)
     return policy
-
-
-def genesis_fee_policy_arguments(environment: Mapping[str, str]) -> list[str]:
-    policy = genesis_fee_policy(environment)
-    return [
-        argument
-        for _, field, option in FEE_POLICY_ENVIRONMENT
-        if field in policy
-        for argument in (option, str(policy[field]))
-    ]

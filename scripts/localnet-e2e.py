@@ -79,7 +79,6 @@ STACK_DIR = SCRIPT_DIR.parent
 ROOT_DIR = STACK_DIR.parent
 WORKLOADS_DIR = STACK_DIR / "workloads"
 OUTPUT_ROOT = STACK_DIR / ".artifacts" / "localnet-e2e"
-CONTRACTS_DIR = ROOT_DIR / "xian-contracts" / "contracts"
 XIAN_CONTRACTING_SRC = ROOT_DIR / "xian-contracting" / "src"
 XIAN_ABCI_SRC = ROOT_DIR / "xian-abci" / "src"
 INTENTKIT_DIR = (
