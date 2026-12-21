@@ -6,23 +6,23 @@
   "components": {
     "xian-abci": {
       "repository": "xian-technology/xian-abci",
-      "ref": "977bdb0a88fb3246ab9c1b1df8ca7b9cf2004698"
+      "ref": "6f2c6359f676ee802f4aceeafc8c40a69f42c159"
     },
     "xian-configs": {
       "repository": "xian-technology/xian-configs",
-      "ref": "301088069fc3af4240ef0247e3c4db77cd9b3b90"
+      "ref": "af163b6b5201cf0e05c71a38d7c62f080153464e"
     },
     "xian-contracting": {
       "repository": "xian-technology/xian-contracting",
-      "ref": "0f5a48a7a8dac25d0fac710ccf56c8db4e1fe7d1"
+      "ref": "a0278b5ce1425570b6bcf51cf5d5135d872ba308"
     },
     "xian-py": {
       "repository": "xian-technology/xian-py",
-      "ref": "bef952b3a89419cc5495777e2979faba91274a17"
+      "ref": "5414255edf5fd58b8300deaeab24d944ec2050e2"
     },
     "xian-js": {
       "repository": "xian-technology/xian-js",
-      "ref": "124ce2b965121428bf10d16059fd4bb72a52acf7"
+      "ref": "7fdce7b14e6a015ebddb991dfb029c236240c43c"
     }
   },
   "build": {
@@ -36,7 +36,7 @@
     "wheel_version": "0.47.0",
     "maturin_version": "1.14.1",
     "malachite_version": "0.1.0",
-    "malachite_cargo_lock_sha256": "27112ddd3fad823433f13b0c916f956be2348b72361a7847aca6aa3cbc9e8442"
+    "malachite_cargo_lock_sha256": "0bf84021c317494da3db3e9ef7e79f5be42b4db1cb0728469358acf636af923b"
   },
   "images": {
     "integrated": "xian-node-malachite"
