@@ -27,7 +27,7 @@
       },
       "id": 1,
       "options": {
-        "colorMode": "value",
+        "colorMode": "none",
         "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
@@ -68,7 +68,7 @@
       },
       "id": 2,
       "options": {
-        "colorMode": "value",
+        "colorMode": "none",
         "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
@@ -83,12 +83,13 @@
       },
       "targets": [
         {
-          "expr": "count(xian_node_info{execution_mode=~\"xian_vm_v[12]\"})",
+          "expr": "count(xian_perf_global_metric{job=\"xian_abci\",metric=\"finalize_block\",stat=\"avg_ms\"}) or vector(0)",
           "refId": "A"
         }
       ],
-      "title": "Runtime Nodes",
-      "type": "stat"
+      "title": "Nodes Reporting Finalize Timings",
+      "type": "stat",
+      "description": "Enable XIAN_PERF_ENABLED on the application to report block timings."
     }
   ],
   "refresh": "10s",
@@ -108,5 +109,5 @@
   "timezone": "browser",
   "title": "Xian VM Runtime",
   "uid": "xian-vm-runtime",
-  "version": 1
+  "version": 2
 }

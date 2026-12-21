@@ -43,13 +43,15 @@ def test_monitoring_release_bundle_is_reproducible_and_contains_canonical_assets
             )
 
 
-def test_shared_dashboard_distinguishes_validators_and_reports_signer_health():
+def test_shared_dashboard_distinguishes_validator_signing_and_clock_metrics_by_instance():
     import json
 
     dashboard = ROOT / "monitoring/grafana/dashboards/xian-shared-network.json"
     panels = json.loads(dashboard.read_text())["panels"]
     targets = [target for panel in panels for target in panel["targets"]]
     for metric in (
+        "node_timex_offset_seconds",
+        "node_timex_sync_status",
         "xian:validator_precommit_lag:blocks",
         "xian_validator_head_height",
         "xian_validator_last_prevote_height",
@@ -84,3 +86,32 @@ def test_monitoring_uses_native_batch_timings_and_follower_backlog():
                 {"color": "red", "value": None},
                 {"color": "green", "value": 0},
             ]
+
+
+def test_vm_dashboard_distinguishes_nodes_from_timing_coverage():
+    import json
+
+    dashboard = ROOT / "monitoring/grafana/dashboards/xian-vm-runtime.json"
+    panels = json.loads(dashboard.read_text())["panels"]
+    queries = [target["expr"] for panel in panels for target in panel["targets"]]
+    assert any("xian_node_info" in query for query in queries)
+    assert any(
+        "xian_perf_global_metric" in query and "finalize_block" in query for query in queries
+    )
+
+
+def test_stat_colors_require_explicit_health_thresholds():
+    import json
+
+    for dashboard in (ROOT / "monitoring/grafana/dashboards").glob("*.json"):
+        for panel in json.loads(dashboard.read_text())["panels"]:
+            if panel["type"] != "stat":
+                continue
+            defaults = panel["fieldConfig"]["defaults"]
+            if panel["title"].endswith("Target Up"):
+                assert defaults["thresholds"]["steps"] == [
+                    {"color": "red", "value": None},
+                    {"color": "green", "value": 1},
+                ]
+            elif "thresholds" not in defaults:
+                assert panel["options"]["colorMode"] == "none", panel["title"]

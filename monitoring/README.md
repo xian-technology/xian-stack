@@ -26,6 +26,17 @@ docker compose --profile monitoring -f docker-compose-monitoring.yml down
 Prometheus and Grafana publish on loopback. Node exporter has read-only
 access to the host filesystem and publishes no port.
 
+Open [Grafana](http://127.0.0.1:3000/dashboards) and select the Xian folder.
+Check [Prometheus targets](http://127.0.0.1:9090/targets) first if a panel
+is empty. Xian Overview and Xian Shared Network need `XIAN_PERF_ENABLED=true`
+on the application for block timings. Xian VM Runtime counts nodes reporting
+those timings alongside VM nodes. Xian BDS Recovery needs an enabled indexer.
+The alert kinds panel only has samples when BDS reports alerts.
+
+The clock charts on Xian Shared Network show the kernel seen by node
+exporter. On Docker Desktop this is the Linux VM. Monitor the validator
+host directly when it runs outside that VM.
+
 ## Alerts
 
 | Alert | Fires when | Severity |
@@ -42,6 +53,9 @@ access to the host filesystem and publishes no port.
 | `XianPeersLow` | fewer than 2 peers for 10 minutes | warning |
 | `XianDiskSpaceCritical` / `XianDiskSpaceLow` | a real filesystem has less than 5% (5 min) / 15% (10 min) free | critical / warning |
 | `XianDiskFillingUp` | under 25% free and empty within 24 hours at the 6-hour rate | warning |
+| `XianNodeExporterDown` | node exporter is unreachable for two minutes | warning |
+| `XianClockMetricsMissing` | a reachable exporter omits clock offset or sync status for two minutes | warning |
+| `XianBdsAlertsPresent` | the same target reports active BDS alerts for five minutes | warning |
 | `XianClockDrift` / `XianClockDriftCritical` | node-exporter's kernel clock offset beyond ±1 s for 5 minutes / ±5 s for 1 minute; peers refuse proposals timed more than 5 s ahead | warning / critical |
 | `XianClockUnsynchronised` | the kernel reports the clock unsynchronised for 15 minutes | warning |
 
