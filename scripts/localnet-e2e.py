@@ -3860,33 +3860,6 @@ class ApplicationChecks:
 
         contract_name = f"con_x402_{short_hash(f'{self.run_id}:x402')}"
         self.contracts["x402_settlement"] = contract_name
-        resource = f"https://e2e.xian.local/x402/{self.run_id}/data"
-        payment_id = f"pay_{short_hash(f'{self.run_id}:x402:payment')}{'0' * 16}"
-        deadline = (datetime.now(UTC).replace(microsecond=0) + timedelta(minutes=15)).strftime(
-            "%Y-%m-%d %H:%M:%S"
-        )
-
-        buyer_balance_before = Decimal(
-            str(
-                await fetch_abci_query(
-                    session,
-                    self.nodes[0].rpc_url,
-                    f"/get/currency.balances:{buyer.public_key}",
-                )
-                or 0
-            )
-        )
-        seller_balance_before = Decimal(
-            str(
-                await fetch_abci_query(
-                    session,
-                    self.nodes[0].rpc_url,
-                    f"/get/currency.balances:{seller.public_key}",
-                )
-                or 0
-            )
-        )
-
         async with self.client(facilitator, 0, session) as client:
             existing_contract = await client.get_contract_source(contract_name)
             if existing_contract is None:
@@ -3908,9 +3881,70 @@ class ApplicationChecks:
                     "contract": contract_name,
                 }
 
+        token = f"con_shop_{short_hash(self.run_id)}"
+        creation = await self.submit_contract_call(
+            session,
+            wallet=facilitator,
+            node_index=0,
+            contract="token_factory",
+            function="create_token",
+            kwargs={
+                "token_contract": token,
+                "token_name": "Shop",
+                "token_symbol": "SHOP",
+                "initial_supply": 10,
+                "initial_holder": buyer.public_key,
+                "enable_permits": True,
+            },
+            label="create XSC-006 payment token",
+        )
+        native = await self.x402_purchase(
+            session, contract_name, buyer, seller, facilitator, "currency"
+        )
+        custom = await self.x402_purchase(session, contract_name, buyer, seller, facilitator, token)
+        return {
+            **native,
+            "funding": {
+                "buyer": buyer_funding,
+                "facilitator": facilitator_funding,
+            },
+            "deployment": deployment,
+            "token_creation": creation,
+            "token_payment": custom,
+        }
+
+    async def x402_purchase(self, session, contract_name, buyer, seller, facilitator, asset):
+        resource = f"https://e2e.xian.local/x402/{self.run_id}/data"
+        payment_id = f"pay_{short_hash(f'{self.run_id}:x402:{asset}:payment')}{'0' * 16}"
+        deadline = (datetime.now(UTC).replace(microsecond=0) + timedelta(minutes=15)).strftime(
+            "%Y-%m-%d %H:%M:%S"
+        )
+
+        buyer_balance_before = Decimal(
+            str(
+                await fetch_abci_query(
+                    session,
+                    self.nodes[0].rpc_url,
+                    f"/get/{asset}.balances:{buyer.public_key}",
+                )
+                or 0
+            )
+        )
+        seller_balance_before = Decimal(
+            str(
+                await fetch_abci_query(
+                    session,
+                    self.nodes[0].rpc_url,
+                    f"/get/{asset}.balances:{seller.public_key}",
+                )
+                or 0
+            )
+        )
+
+        async with self.client(facilitator, 0, session) as client:
             requirement = XianX402PaymentRequirement(
                 network=xian_network_id(self.network["chain_id"]),
-                asset="currency",
+                asset=asset,
                 amount=X402_PAYMENT_AMOUNT,
                 pay_to=seller.public_key,
                 resource=resource,
@@ -3985,14 +4019,14 @@ class ApplicationChecks:
             "pay_to": seller.public_key,
             "payer": buyer.public_key,
             "resource": resource,
-            "token_contract": "currency",
+            "token_contract": asset,
         }
         payment_state = await self.wait_for_uniform_node_state(
             session,
             self.nodes,
             contract=contract_name,
             variable="payments",
-            keys=[payload.payment_id],
+            keys=[asset, payload.payment_id],
             expected=expected_payment_state,
             label="x402 payment state",
             timeout_seconds=min(self.args.rpc_timeout_seconds, 30.0),
@@ -4000,7 +4034,7 @@ class ApplicationChecks:
         allowance_state = await self.wait_for_uniform_node_state(
             session,
             self.nodes,
-            contract="currency",
+            contract=asset,
             variable="approvals",
             keys=[buyer.public_key, contract_name],
             expected="0",
@@ -4010,7 +4044,7 @@ class ApplicationChecks:
         buyer_balance = await self.wait_for_uniform_node_state(
             session,
             self.nodes,
-            contract="currency",
+            contract=asset,
             variable="balances",
             keys=[buyer.public_key],
             expected=buyer_balance_before - X402_PAYMENT_AMOUNT,
@@ -4020,7 +4054,7 @@ class ApplicationChecks:
         seller_balance = await self.wait_for_uniform_node_state(
             session,
             self.nodes,
-            contract="currency",
+            contract=asset,
             variable="balances",
             keys=[seller.public_key],
             expected=seller_balance_before + X402_PAYMENT_AMOUNT,
@@ -4063,11 +4097,6 @@ class ApplicationChecks:
 
         return {
             "contract": contract_name,
-            "funding": {
-                "buyer": buyer_funding,
-                "facilitator": facilitator_funding,
-            },
-            "deployment": deployment,
             "payment": payload.to_dict(),
             "verification": verification.to_dict(),
             "tampered_verification": invalid_verification.to_dict(),
@@ -4246,7 +4275,7 @@ class ApplicationChecks:
             self.nodes,
             contract=contract_name,
             variable="payments",
-            keys=[payment_id],
+            keys=["currency", payment_id],
             expected=expected_payment_state,
             label="intentkit x402 payment state",
             timeout_seconds=min(self.args.rpc_timeout_seconds, 30.0),
