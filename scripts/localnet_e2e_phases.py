@@ -59,6 +59,9 @@ PHASE_SPECS: tuple[PhaseSpec, ...] = (
 )
 
 
+# Opt-in only: it needs a test-protocols vm-core build (localnet_protocol_upgrade.py).
+UPGRADE_PHASE = PhaseSpec("28-protocol-upgrade", "protocol_upgrade_phase")
+
 DEFAULT_SUITE = "core"
 FULL_PHASES = {phase.name: phase for phase in PHASE_SPECS}
 
@@ -94,6 +97,7 @@ SUITES = {
         *STARTUP_PHASES,
         *full_phases("03-x402-exact", "03-intentkit-x402"),
     ),
+    "upgrade": (*STARTUP_PHASES, UPGRADE_PHASE),
     "load": (
         *STARTUP_PHASES,
         *full_phases(

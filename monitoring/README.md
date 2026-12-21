@@ -58,6 +58,16 @@ host directly when it runs outside that VM.
 | `XianBdsAlertsPresent` | the same target reports active BDS alerts for five minutes | warning |
 | `XianClockDrift` / `XianClockDriftCritical` | node-exporter's kernel clock offset beyond ±1 s for 5 minutes / ±5 s for 1 minute; peers refuse proposals timed more than 5 s ahead | warning / critical |
 | `XianClockUnsynchronised` | the kernel reports the clock unsynchronised for 15 minutes | warning |
+| `XianProtocolUpgradeUnsupported` | the schedule's next protocol upgrade is one this build does not implement, for 5 minutes | warning |
+| `XianProtocolUpgradeImminent` | that unsupported upgrade activates within 10,000 blocks of the local head | critical |
+
+The protocol alerts read Malachite's `xian_protocol`, `xian_protocol_upgrade_height`
+and `xian_protocol_upgrade_supported` gauges (`/status` shows the same values in
+`protocol_info`). A node without a release for the scheduled protocol stops after
+the height before it, exits with code 86 and logs `protocol stop:`; its restart
+policy restarts it into the same stop until the binary is upgraded. Install a
+release that supports the protocol before the activation height, as described in
+the docs site's node upgrade guide.
 
 `./scripts/test-monitoring-rules.sh` (part of `make validate`) runs
 `promtool check` and the unit tests in `prometheus/tests/`, and checks the

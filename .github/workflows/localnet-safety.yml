@@ -10,7 +10,7 @@ on:
       suite:
         description: Five-validator suite
         type: choice
-        options: [core, full]
+        options: [core, full, upgrade]
         default: full
         required: true
   schedule:
@@ -56,6 +56,13 @@ jobs:
         if: env.SUITE == 'core'
         working-directory: xian-stack
         run: make localnet-e2e LOCALNET_E2E_SUITE=core
+
+      # Opt-in: builds a test-protocols vm-core environment and crosses a
+      # governed protocol upgrade on a disposable chain.
+      - name: Run the five-validator Malachite protocol upgrade suite
+        if: env.SUITE == 'upgrade'
+        working-directory: xian-stack
+        run: make localnet-e2e LOCALNET_E2E_SUITE=upgrade
 
       - name: Run the five-validator Malachite release suite
         if: env.SUITE == 'full'

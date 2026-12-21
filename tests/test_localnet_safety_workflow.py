@@ -76,10 +76,12 @@ def test_localnet_dispatch_covers_main_and_allows_manual_suite_selection():
     assert "  push:\n    branches: [main]" in text
     assert "  pull_request:\n    branches: [main]" in text
     assert 'cron: "17 2 * * *"' in text
-    assert "default: full" in text and "options: [core, full]" in text
+    assert "default: full" in text and "options: [core, full, upgrade]" in text
     assert "github.event_name == 'pull_request' && 'core' || inputs.suite || 'full'" in text
     assert "run: make localnet-e2e LOCALNET_E2E_SUITE=core" in text
     assert "if: env.SUITE == 'core'" in text and "if: env.SUITE == 'full'" in text
+    assert "if: env.SUITE == 'upgrade'" in text
+    assert "run: make localnet-e2e LOCALNET_E2E_SUITE=upgrade" in text
     assert "wallet: 'true'" in text
     assert "products: ${{ env.SUITE == 'full' && 'true' || 'false' }}" in text
 

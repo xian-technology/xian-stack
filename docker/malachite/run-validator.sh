@@ -71,6 +71,7 @@ xian-replay serve "$app" &
 app_pid=$!
 until [[ -S "$socket" && "$(stat "$socket" 2>/dev/null)" != "$previous" ]]; do
     if ! kill -0 "$app_pid" 2>/dev/null; then
+        # set -e exits with a failed application's status (86: protocol stop).
         wait "$app_pid"
         exit 1
     fi
@@ -89,18 +90,33 @@ if (( $# )); then
     exit 0
 fi
 
+# A closed socket ends both processes, usually within a second of each other:
+# consensus can close its socket before reporting a startup failure, and the
+# application closes its socket before it exits. Give the other process up to
+# one second before the EXIT trap stops it. The application's failure wins
+# (86: protocol stop), then the node's.
+app_status=0
+node_status=0
 status=0
 wait -n -p exited || status=$?
-if (( status == 0 )) && [[ "$exited" == "$app_pid" ]]; then
-    # Consensus can close its socket before reporting a startup failure.
-    # Give it up to one second to finish before the EXIT trap stops it.
+if [[ "$exited" == "$app_pid" ]]; then
+    app_status=$status
+    other=$node_pid
+else
+    node_status=$status
+    other=$app_pid
+fi
+if (( app_status == 0 )); then
     for ((attempt = 0; attempt < 10; attempt++)); do
-        kill -0 "$node_pid" 2>/dev/null || break
+        kill -0 "$other" 2>/dev/null || break
         sleep 0.1
     done
-    if ! kill -0 "$node_pid" 2>/dev/null; then
-        wait "$node_pid" || status=$?
+    if ! kill -0 "$other" 2>/dev/null; then
+        status=0
+        wait "$other" || status=$?
+        if [[ "$other" == "$app_pid" ]]; then app_status=$status; else node_status=$status; fi
     fi
 fi
+status=$((app_status ? app_status : node_status ? node_status : 1))
 echo "Unexpected validator process exit (status $status)" >&2
-exit "$((status == 0 ? 1 : status))"
+exit "$status"

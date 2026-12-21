@@ -101,6 +101,7 @@ make localnet-e2e                           # core validation
 make localnet-e2e LOCALNET_E2E_SUITE=full    # full release qualification
 make localnet-e2e LOCALNET_E2E_SUITE=load    # mixed workload and soak checks
 make localnet-e2e LOCALNET_E2E_SUITE=dex     # trading and automation recovery
+make localnet-e2e LOCALNET_E2E_SUITE=upgrade # governed protocol upgrade (opt-in)
 make release-safety
 ```
 
@@ -111,6 +112,20 @@ full suite also uses the sibling contract catalog, DEX, and automation service.
 The full suite also runs a transfer-only chain with short evidence windows
 to test live pruning, archival reads and restart. It reuses the private
 payment network's port range after that network stops.
+
+The opt-in upgrade suite builds a second application environment whose
+vm-core has the `test-protocols` cargo feature, in `.artifacts` with its own
+uv cache so the test wheel never reaches release environments. Pass
+`LOCALNET_E2E_TEST_PROTOCOL_APP_BIN` to reuse one. On a disposable chain with
+a 20-block minimum lead and a 5-block cancel cutoff, four validators run the
+test build and one runs the release build. Governance schedules the test
+protocol, cancels it before the cutoff, schedules it again and has a late
+cancel refused. The release validator must exit with code 86 after the height
+before activation and refuse to restart. The others cross, where the same
+transfer costs one more chi. The stopped validator then restarts on the
+test build and catches up. Run it from Actions by selecting `upgrade` in
+Localnet Safety. Release images refuse a vm-core with test protocols
+(`scripts/release_protocols.py`).
 
 Validate runs smoke checks on branch pushes, pull requests and manual runs.
 Localnet Safety runs core on pull requests targeting `main`, and full on

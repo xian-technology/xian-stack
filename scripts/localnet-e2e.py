@@ -6579,6 +6579,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--malachite-node-bin", type=Path)
     parser.add_argument("--malachite-app-bin", type=Path)
+    parser.add_argument(
+        "--test-protocol-app-bin",
+        type=Path,
+        help="xian-abci of a test-protocols vm-core build for the upgrade suite "
+        "(built for the run when omitted)",
+    )
     parser.add_argument("--xian-js-dir", type=Path, default=ROOT_DIR / "xian-js")
     parser.add_argument("--suite", choices=tuple(SUITES), default=DEFAULT_SUITE)
     parser.add_argument("--build", action=argparse.BooleanOptionalAction, default=True)

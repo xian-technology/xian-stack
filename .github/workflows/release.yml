@@ -131,6 +131,7 @@ jobs:
           cargo test --locked --release --manifest-path "${node_source}/Cargo.toml"
           XIAN_MALACHITE_E2E_NODE_BIN="$(realpath "${node_source}/target/release/xian-malachite")"
           export XIAN_MALACHITE_E2E_NODE_BIN
+          uv run --locked python scripts/release_protocols.py python
           uv run --locked pytest -q tests/test_malachite_localnet.py tests/test_malachite_signer_recovery.py
           LOCALNET_E2E_BUILD=0 ./scripts/release-safety.sh --skip-repo-validation
 

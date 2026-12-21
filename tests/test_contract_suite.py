@@ -125,7 +125,7 @@ def test_native_contract_suite(tmp_path):
 
 
 def test_contract_suite_has_nominal_builtin_coverage():
-    from contracting.compilation.whitelists import ALLOWED_BUILTINS
+    from xian_compiler_core import VM_BUILTIN_CALLABLES
 
     authored = sources({role: "con_suite_" + role for role in ROLES})
     calls = {
@@ -134,7 +134,7 @@ def test_contract_suite_has_nominal_builtin_coverage():
         for node in ast.walk(ast.parse(source))
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
     }
-    assert ALLOWED_BUILTINS - {"True", "False", "None", "import", "float", "round"} - calls == set()
+    assert set(VM_BUILTIN_CALLABLES) - {"round"} - calls == set()
 
 
 def test_followup_set_state_preserves_typed_members():

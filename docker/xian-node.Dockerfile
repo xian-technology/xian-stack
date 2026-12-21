@@ -155,6 +155,10 @@ RUN uv pip install --system --no-cache --no-index --find-links /tmp/wheels --req
     && find /usr/local/lib -name uv_cache.json -delete \
     && find /usr/local/lib -name RECORD -exec sed -i '/uv_cache\.json,/d' {} +
 
+# A release image never carries vm-core's test protocols.
+RUN --mount=type=bind,source=scripts/release_protocols.py,target=/tmp/release_protocols.py \
+    python /tmp/release_protocols.py python
+
 # Isolated simulation workers must not recompile the interpreter and installed
 # packages on every request. Keep runtime cache writes disabled, retain asserts,
 # and use source hashes rather than build timestamps for reproducible bytecode.

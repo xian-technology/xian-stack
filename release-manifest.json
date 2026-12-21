@@ -6,23 +6,23 @@
   "components": {
     "xian-abci": {
       "repository": "xian-technology/xian-abci",
-      "ref": "8b44d1c1cdd21a11e0555ea4bb760421e9f4a368"
+      "ref": "69345d25d9a3219aac82e52e7f8af54f8b768d0a"
     },
     "xian-configs": {
       "repository": "xian-technology/xian-configs",
-      "ref": "83a8b9365b77d2aa8b526dccb62891e2d6135f00"
+      "ref": "62daf83ad209d89dd0125598d452b62586d9ac52"
     },
     "xian-contracting": {
       "repository": "xian-technology/xian-contracting",
-      "ref": "d4aac2f39dccb890ec05bafc6844ba94af39ef32"
+      "ref": "69b28f8bef02b3ffdc8f0b0fa24f6b3b72b50887"
     },
     "xian-py": {
       "repository": "xian-technology/xian-py",
-      "ref": "8fcb632b407468cc1f59bc02e27802c71f77c720"
+      "ref": "fb48282517c57403b6a72cee52d949e66f172c35"
     },
     "xian-js": {
       "repository": "xian-technology/xian-js",
-      "ref": "901efbdc7028fa14312c70ca49c25c970c285be3"
+      "ref": "b7b9af9153a75fb3f767ffe0322ce4b31d33beda"
     }
   },
   "build": {

@@ -47,12 +47,15 @@ class Supervisor:
                 env=env,
             )
 
+    def app_binary(self, node: Node) -> Path:
+        return self.app_bin
+
     def start_app(self, node: Node) -> None:
         self.apps[node] = self.spawn(
             node,
             "app",
             [
-                self.app_bin,
+                self.app_binary(node),
                 "--malachite-home",
                 self.network.node_home(node) / "app",
                 "--socket",

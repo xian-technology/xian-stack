@@ -188,7 +188,7 @@ async def exercise(runner, session, public):
     )
     async with asyncpg.create_pool(**settings, database="xian", min_size=1, max_size=2) as pool:
         require(
-            await pool.fetchval("SELECT value FROM bds_meta WHERE key='schema_version'") == "10",
+            await pool.fetchval("SELECT value FROM bds_meta WHERE key='schema_version'") == "11",
             "unexpected BDS schema",
         )
         # A live session in another database on the very same server cannot attest this index.
@@ -212,7 +212,6 @@ async def exercise(runner, session, public):
         for key, bad in [
             ("schema_version", "9"),
             ("genesis_sha256", "0" * 64),
-            ("execution_policy", "{}"),
         ]:
             original = await pool.fetchval("SELECT value FROM bds_meta WHERE key=$1", key)
             update = "UPDATE bds_meta SET value=$2 WHERE key=$1"

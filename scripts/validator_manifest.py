@@ -10,6 +10,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from release_protocols import check_native_version
+
 DOCKERFILE = "docker/xian-validator.Dockerfile"
 WRAPPER = "docker/malachite/run-validator.sh"
 NODE_LOCK = "malachite-node/Cargo.lock"
@@ -148,6 +150,21 @@ def check_image(image, manifest):
         or config.get("Cmd")
     ):
         raise ValueError("unexpected native validator image configuration")
+    version = subprocess.check_output(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--entrypoint",
+            "/usr/local/bin/xian-replay",
+            image,
+            "--version",
+        ],
+        text=True,
+    )
+    check_native_version(version)
     print(metadata["Id"], sha(manifest))
 
 

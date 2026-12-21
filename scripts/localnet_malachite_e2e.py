@@ -272,7 +272,7 @@ class MalachiteE2EMixin:
         return self.args.port_offset + self.auxiliary_shift()
 
     def extra_ports(self):
-        if self.args.suite not in {"core", "full"}:
+        if self.args.suite not in {"core", "full", "upgrade"}:
             return ()
         network = self.native.network
         start = network.nodes[0].rpc_port + self.auxiliary_shift()
@@ -410,6 +410,11 @@ class MalachiteE2EMixin:
 
         replay = await replay_checkpoint(self, session)
         return {**replay, "certified_snapshot": await check_certified_snapshot(self, session)}
+
+    async def protocol_upgrade_phase(self, session):
+        from localnet_protocol_upgrade import protocol_upgrade
+
+        return await protocol_upgrade(self, session, self.auxiliary_port_offset())
 
     async def live_pruning_phase(self, session):
         from localnet_pruning import live_pruning

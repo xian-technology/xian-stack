@@ -139,6 +139,29 @@ groups:
         annotations:
           summary: The host clock is not synchronised
           description: The kernel has reported the clock as unsynchronised for fifteen minutes, so nothing corrects its drift. Check the time service (NTP or chrony).
+      # Malachite reports the schedule's next protocol upgrade. A node that
+      # does not implement it exits with code 86 after the height before it.
+      - alert: XianProtocolUpgradeUnsupported
+        expr: xian_protocol_upgrade_height and on (job, instance) (xian_protocol_upgrade_supported == 0)
+        for: 5m
+        labels:
+          severity: warning
+          profile: shared_network
+        annotations:
+          summary: The chain schedules a protocol this build does not support
+          description: The chain switches to a protocol this release does not implement at height {{ $value }}. The node stops after the height before it (exit code 86, log line "protocol stop:"). Install a release that supports the scheduled protocol before then.
+      # 10,000 blocks is the public networks' minimum upgrade lead.
+      - alert: XianProtocolUpgradeImminent
+        expr: |
+          (xian_protocol_upgrade_height - on (job, instance) xian_validator_head_height < 10000)
+          and on (job, instance) (xian_protocol_upgrade_supported == 0)
+        for: 1m
+        labels:
+          severity: critical
+          profile: shared_network
+        annotations:
+          summary: An unsupported protocol activates soon
+          description: An upgrade this release does not implement activates in {{ $value }} blocks. The node will stop after the height before it (exit code 86). Install a release that supports the scheduled protocol now.
       - alert: XianBdsLagHigh
         expr: xian_bds_metric{field="height_lag"} > 5
         for: 10m

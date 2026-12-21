@@ -364,6 +364,15 @@
       "post_restart_height",
       "archive_through",
       "consensus"
+    ],
+    "28-protocol-upgrade": [
+      "protocol",
+      "min_lead_blocks",
+      "cancel_cutoff_blocks",
+      "min_upgrade_delay_blocks",
+      "cancel_before_cutoff",
+      "upgrade",
+      "catch_up"
     ]
   }
 }

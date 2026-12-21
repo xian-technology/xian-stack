@@ -126,14 +126,14 @@ def services(home):
     executable(
         home / "xian-replay",
         """
-        import os, signal, socket, sys
+        import os, signal, socket, sys, time
         from pathlib import Path
         _, mode, directory = sys.argv
         assert mode == "serve"
         app = Path(directory)
         (app / "pid").write_text(str(os.getpid()))
         if os.getenv("FAIL_OPEN"):
-            sys.exit(9)
+            sys.exit(int(os.getenv("APP_STATUS", "9")))
         sock = app / "replay.sock"
         if sock.is_socket():
             sock.unlink()
@@ -142,7 +142,13 @@ def services(home):
         listener.listen()
         conn, _ = listener.accept()
         if os.getenv("FAIL_APP"):
-            sys.exit(7)
+            sys.exit(int(os.getenv("APP_STATUS", "7")))
+        if os.getenv("PROTOCOL_STOP"):
+            # A stopping application closes its socket before it exits.
+            conn.close()
+            listener.close()
+            time.sleep(float(os.environ["PROTOCOL_STOP"]))
+            sys.exit(86)
         if os.getenv("STOP_NODE"):
             signal.pause()
         conn.recv(1)
@@ -169,6 +175,9 @@ def services(home):
             sys.exit(int(os.getenv("ADMIN_STATUS", "0")))
         if os.getenv("STOP_NODE"):
             sys.exit(0)
+        if os.getenv("PROTOCOL_STOP"):
+            sock.recv(1)
+            sys.exit(1)
         if os.getenv("DISCONNECT"):
             sock.close()
             if os.environ["DISCONNECT"] == "error":
@@ -216,6 +225,24 @@ def test_failed_service_stops_both(services, failure, code, monkeypatch):
         assert not (services / "app/pid").exists()
     if failure in ("FAIL_CONFIG", "FAIL_OPEN"):
         assert not (services / "pid").exists()
+    check_stopped(services)
+
+
+@pytest.mark.parametrize("failure", ["FAIL_OPEN", "FAIL_APP"])
+def test_protocol_stop_status_is_propagated(services, monkeypatch, failure):
+    monkeypatch.setenv(failure, "1")
+    monkeypatch.setenv("APP_STATUS", "86")
+    result = run()
+    assert result.returncode == 86, result.stderr
+    check_stopped(services)
+
+
+@pytest.mark.parametrize("delay", ["0", "0.3"])
+def test_protocol_stop_wins_over_the_node_status(services, monkeypatch, delay):
+    # With a delay consensus reports its lost connection before the application exits.
+    monkeypatch.setenv("PROTOCOL_STOP", delay)
+    result = run()
+    assert result.returncode == 86, result.stderr
     check_stopped(services)
 
 

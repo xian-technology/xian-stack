@@ -146,7 +146,12 @@ def test_reject_unpinned_builder(roots, generate):
 
 
 @pytest.fixture
-def image(generate, monkeypatch):
+def native_version():
+    return {"text": "xian-replay 0.12.1\nsupported_protocols: [1]\ntest_protocols: []\n"}
+
+
+@pytest.fixture
+def image(generate, monkeypatch, native_version):
     raw = generate()
     digest = hashlib.sha256(raw).hexdigest()
     metadata = {
@@ -163,7 +168,21 @@ def image(generate, monkeypatch):
         },
     }
 
-    def inspect(command):
+    def inspect(command, **options):
+        if command[:2] == ["docker", "run"]:
+            assert command == [
+                "docker",
+                "run",
+                "--rm",
+                "--network",
+                "none",
+                "--entrypoint",
+                "/usr/local/bin/xian-replay",
+                "candidate",
+                "--version",
+            ]
+            assert options == {"text": True}
+            return native_version["text"]
         assert command == ["docker", "image", "inspect", "candidate"]
         return json.dumps([metadata])
 
@@ -268,6 +287,23 @@ def test_verify_matches_exact_metadata(roots, monkeypatch, image, field, value):
         config["Labels"][field] = value
     else:
         config[field] = value
+    with pytest.raises(SystemExit):
+        run(monkeypatch, *command)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["xian-replay 0.12.1\n", "supported_protocols: [1, 2]\ntest_protocols: [2]\n"],
+)
+def test_verify_refuses_a_binary_without_release_protocols(
+    roots, monkeypatch, image, native_version, text
+):
+    raw, _ = image
+    output = roots / "selected.json"
+    output.write_bytes(raw)
+    command = ("verify", "--image", "candidate", "--manifest", output)
+    run(monkeypatch, *command)
+    native_version["text"] = text
     with pytest.raises(SystemExit):
         run(monkeypatch, *command)
 

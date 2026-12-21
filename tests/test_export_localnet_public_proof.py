@@ -314,3 +314,22 @@ def test_pruning_proof_limits_output_to_heights_and_consensus(tmp_path):
     write(root / path, phase(name, {**details, "raw_genesis": "local"}))
     exporter.export_proof(root, out, kind="e2e", network=None)
     assert exporter.read_json(out / path)["details"] == details
+
+
+def test_upgrade_proof_omits_local_build_paths(tmp_path):
+    root, out = tmp_path / "raw", tmp_path / "public"
+    name = "28-protocol-upgrade"
+    path = Path("20261116T000000Z") / f"{name}.json"
+    details = {
+        "protocol": 2,
+        "min_lead_blocks": 20,
+        "cancel_cutoff_blocks": 5,
+        "min_upgrade_delay_blocks": 40,
+        "cancel_before_cutoff": {"upgrade": 1, "cancel": 2, "activation_height": 70},
+        "upgrade": {"activation_height": 140, "transfer_chi": {"before": 140, "after": 141}},
+        "catch_up": {"caught_up_to": 150, "consensus": {"ok": True}},
+    }
+    local = {"release_app": "/home/a/.venv/bin/xian-abci", "test_app": "/home/a/t/xian-abci"}
+    write(root / path, phase(name, {**details, **local}))
+    exporter.export_proof(root, out, kind="e2e", network=None)
+    assert exporter.read_json(out / path)["details"] == details

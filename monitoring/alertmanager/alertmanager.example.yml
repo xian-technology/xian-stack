@@ -60,3 +60,8 @@ inhibit_rules:
     target_matchers:
       - alertname="XianClockDrift"
     equal: ["instance"]
+  - source_matchers:
+      - alertname="XianProtocolUpgradeImminent"
+    target_matchers:
+      - alertname="XianProtocolUpgradeUnsupported"
+    equal: ["instance"]

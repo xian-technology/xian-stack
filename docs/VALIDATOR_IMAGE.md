@@ -147,7 +147,12 @@ docker logs xian-validator
 
 `init` creates `app/` once and refuses an existing application home.
 Startup checks configuration and waits for a new application socket.
-The service stops both children if either exits. Use `docker stop
+The service stops both children if either exits and exits with the
+application's failure status first, then the node's. Exit code 86 means the
+application cannot run the next height: the chain's schedule activates a
+protocol this build does not implement. Its log carries `protocol stop:`
+with the protocol and activation height. Restarting the same image stops
+again; install a release that supports the protocol. Use `docker stop
 xian-validator` and `docker start xian-validator` to restart the same
 container. Do not initialize again. Check height progression, signing
 status and a common certified checkpoint with peers before declaring
