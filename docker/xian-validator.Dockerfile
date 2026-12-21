@@ -2,6 +2,7 @@
 ARG RUST_IMAGE=rust:1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea
 ARG RUNTIME_IMAGE=debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 FROM ${RUST_IMAGE} AS builder
+ARG CARGO_BUILD_JOBS
 WORKDIR /src/xian-abci
 COPY --from=xian-abci --parents protos malachite-node/Cargo.* malachite-node/build.rs malachite-node/src malachite-node/transport malachite-node/patches ./
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \

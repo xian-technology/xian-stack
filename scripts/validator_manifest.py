@@ -151,6 +151,12 @@ def check_image(image, manifest):
     print(metadata["Id"], sha(manifest))
 
 
+def cargo_jobs_argument():
+    """Pass the caller's Cargo job limit into the image build, if one is set."""
+    jobs = os.environ.get("CARGO_BUILD_JOBS")
+    return ["--build-arg", f"CARGO_BUILD_JOBS={jobs}"] if jobs else []
+
+
 def build(directory, image, manifest):
     subprocess.run(
         [
@@ -166,6 +172,7 @@ def build(directory, image, manifest):
             f"xian-contracting={directory / 'xian-contracting'}",
             "--build-arg",
             f"VALIDATOR_MANIFEST_SHA256={sha(manifest)}",
+            *cargo_jobs_argument(),
             "-t",
             image,
             "-f",

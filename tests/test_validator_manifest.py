@@ -206,6 +206,21 @@ def test_build_consumes_exact_snapshot_and_verifies_image(roots, monkeypatch, im
     assert not output.exists()
 
 
+@pytest.mark.parametrize("jobs", [None, "3"])
+def test_build_forwards_the_cargo_job_limit(roots, monkeypatch, image, jobs):
+    commands = []
+    monkeypatch.setattr(subprocess, "run", lambda command, cwd, check: commands.append(command))
+    if jobs is None:
+        monkeypatch.delenv("CARGO_BUILD_JOBS", raising=False)
+    else:
+        monkeypatch.setenv("CARGO_BUILD_JOBS", jobs)
+    run(monkeypatch, "build", "--image", "candidate")
+    arguments = [value for value in commands[0] if value.startswith("CARGO_BUILD_JOBS=")]
+    assert arguments == ([] if jobs is None else [f"CARGO_BUILD_JOBS={jobs}"])
+    builder = (ROOT / "docker/xian-validator.Dockerfile").read_text().split("AS validator")[0]
+    assert "\nARG CARGO_BUILD_JOBS\n" in builder
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [
