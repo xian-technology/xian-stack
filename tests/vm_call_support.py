@@ -17,7 +17,6 @@ def execute_contract(
     """One call by the block executor's rules (``xian_vm_core.execute_tx``)
     on a fork of ``driver``'s state, without fees: the effects are returned,
     not staged."""
-    from contracting.runtime_features import RUNTIME_FEATURE_ZK, runtime_feature_without_state
     from xian_vm_core import execute_tx
 
     environment, overlay = driver.committed_storage()
@@ -31,7 +30,6 @@ def execute_contract(
         context=context,
         meter=meter,
         chi_budget=-(-int(chi_budget_raw) // 1000),
-        zk_enabled_without_state=runtime_feature_without_state(driver, RUNTIME_FEATURE_ZK),
     )
 
 
