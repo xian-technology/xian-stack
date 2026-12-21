@@ -34,17 +34,25 @@ SMOKE_SPEC.loader.exec_module(intentkit_x402_smoke)
 
 class LocalnetBdsTests(unittest.IsolatedAsyncioTestCase):
     async def test_recovery_waits_for_verified_history_and_running_follower(self):
-        def status(ready, running):
+        def status(ready, running, alerts=()):
             return SimpleNamespace(
                 indexed_height=10,
                 spool_pending_count=0,
-                raw={"db_status": "ok", "index_ready": ready, "worker_running": running},
+                raw={
+                    "db_status": "ok",
+                    "index_ready": ready,
+                    "worker_running": running,
+                    "alerts": list(alerts),
+                },
             )
 
+        # Reaching the target height mid-pass still leaves the follower's
+        # error set, and the node refuses a retention watermark until it clears.
+        mid_pass = status(True, True, [{"level": "error", "code": "indexing_failed"}])
         healthy = status(True, True)
         client = SimpleNamespace(
             get_bds_status=AsyncMock(
-                side_effect=[status(False, True), status(True, False), healthy]
+                side_effect=[status(False, True), status(True, False), mid_pass, healthy]
             )
         )
         with patch.object(localnet_e2e.asyncio, "sleep", new_callable=AsyncMock):

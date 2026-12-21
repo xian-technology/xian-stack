@@ -558,6 +558,8 @@ async def wait_for_bds_recovered(
             and str(raw.get("db_status")) == "ok"
             and raw.get("index_ready") is True
             and raw.get("worker_running") is True
+            # The follower clears its error only after a whole catch-up pass.
+            and not any(alert.get("code") == "indexing_failed" for alert in raw.get("alerts") or ())
         )
         if recovered:
             return raw
