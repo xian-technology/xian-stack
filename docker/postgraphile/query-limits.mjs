@@ -14,6 +14,8 @@ const MAX_OFFSET = 10000;
 const MAX_DEPTH = 12;
 const MAX_COST = 20000;
 const AGGREGATE_COST = 200;
+// One full introspection query selects about 240 fields and fragments.
+const INTROSPECTION_COST = 50;
 
 function queryLimit(message) {
   return new GraphQLError(message, { extensions: { code: "QUERY_LIMIT" } });
@@ -35,11 +37,23 @@ function spend(context, cost) {
   if (context.budget < 0) throw queryLimit(`Operation exceeds query budget ${MAX_COST}`);
 }
 
+function definition(context, selection) {
+  return selection.kind === Kind.FRAGMENT_SPREAD
+    ? context.fragments.get(selection.name.value) : selection;
+}
+
+function visitIntrospection(context, selectionSet) {
+  for (const selection of selectionSet?.selections ?? []) {
+    spend(context, INTROSPECTION_COST);
+    visitIntrospection(context, definition(context, selection).selectionSet);
+  }
+}
+
 function visitField(context, selection, { type, depth, count, pageSize }) {
   const name = selection.name.value;
   const field = type.getFields?.()[name];
-  // Schema introspection fields have no backing database collection.
-  if (!field) return;
+  // Introspection reads no table, but every copy of it repeats the whole schema.
+  if (!field) return visitIntrospection(context, selection.selectionSet);
   if (name === "groupedAggregates") {
     throw queryLimit("Grouped aggregates require a private query endpoint");
   }
@@ -67,8 +81,7 @@ function visit(context, selectionSet, scope) {
       visitField(context, selection, childScope);
       continue;
     }
-    const fragment = selection.kind === Kind.FRAGMENT_SPREAD
-      ? context.fragments.get(selection.name.value) : selection;
+    const fragment = definition(context, selection);
     const type = fragment.typeCondition
       ? context.schema.getType(fragment.typeCondition.name.value) : scope.type;
     visit(context, fragment.selectionSet, { ...childScope, type });

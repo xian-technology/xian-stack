@@ -351,6 +351,13 @@ def test_market_history_sdk_paginates_fills_and_candles_independently(native_gra
             "nodes { transactionByTxHash { eventsByTxHash(first: 1000) { totalCount } } } }",
             {},
         ),
+        # The schema answers each copy with 70 KB. 2,000 of them ended the process.
+        pytest.param(
+            "{" + " ".join(f"a{i}: __schema {{ ...Types }}" for i in range(100)) + "} "
+            "fragment Types on __Schema { types { fields { type { fields { name } } } } }",
+            {},
+            id="introspection",
+        ),
     ],
 )
 def test_public_queries_enforce_operation_limits(native_graphql, query, variables):
@@ -366,6 +373,19 @@ def test_public_queries_enforce_operation_limits(native_graphql, query, variable
     with response:
         result = json.load(response)
     assert result["errors"][0]["extensions"]["code"] == "QUERY_LIMIT", result
+
+
+def test_public_schema_introspection_stays_available(native_graphql):
+    """The query of GraphiQL and code generators, in the longest form they send."""
+    script = (
+        'import { getIntrospectionQuery } from "postgraphile/graphql";'
+        "process.stdout.write(getIntrospectionQuery({ specifiedByUrl: true, oneOf: true,"
+        " directiveIsRepeatable: true, schemaDescription: true, inputValueDeprecation: true }));"
+    )
+    query = command(
+        "docker", "exec", native_graphql["server"], "node", "--input-type=module", "-e", script
+    )
+    assert graphql(native_graphql["url"], query)["__schema"]["queryType"]["name"] == "Query"
 
 
 def is_query_literal(node):
