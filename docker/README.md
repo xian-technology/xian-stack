@@ -31,7 +31,7 @@ Without a pin, the proxy still checks that BDS and the node share a genesis.
 Only port 5000 accepts HTTP. The in-process PostGraphile server has no
 separate listener. Use `GET /readyz` for routing. Expect 503 during schema
 construction, lag and outages. Readiness requires a current node and proxy,
-readable relations, a healthy verified index at schema 10 and matching
+readable relations, a healthy verified index at schema 11 and matching
 chain, block height and hash. One fresh challenge after 100 ms allows a
 just-committed block to finish indexing. Both attempts share a 1.5 s deadline.
 Concurrent requests may share an active probe. Completed successes are never
