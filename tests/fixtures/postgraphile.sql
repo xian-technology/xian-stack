@@ -1,5 +1,5 @@
-INSERT INTO blocks(height, block_hash, block_time, block_time_iso, tx_count, app_hash, created_at)
-VALUES (1, 'block-1', 1767225600000000000, '2026-01-01Z', 1, 'app-1', '2026-01-01Z');
+INSERT INTO blocks(height, block_hash, block_time, block_time_iso, tx_count, app_hash, created_at, protocol)
+VALUES (1, 'block-1', 1767225600000000000, '2026-01-01Z', 1, 'app-1', '2026-01-01Z', 1);
 INSERT INTO transactions(hash, block_height, block_hash, block_time, tx_index, sender, nonce,
     contract, function, success, status_code, chi_used, result, payload, envelope, created_at)
 VALUES ('tx-1', 1, 'block-1', 1767225600000000000, 0, 'alice', 1, 'currency', 'transfer',
@@ -36,5 +36,5 @@ VALUES (9007199254740996, 1, 'tx-1', 0, 3, 'con_pairs', 'Swap', 'alice', 'con_de
     '2026-01-01T00:05:00Z'),
     (9007199254740998, 1, 'tx-1', 0, 5, 'con_pairs', 'Sync', 'alice', 'con_dex',
     '{"pair":1}', '{"reserve0":20,"reserve1":{"__fixed__":"30"}}', '2026-01-01T00:05:00Z');
-INSERT INTO blocks(height, block_hash, block_time, block_time_iso, tx_count, app_hash, created_at)
-VALUES (2, 'block-2', 1767225960000000000, '2026-01-01T00:06:00Z', 0, 'app-2', '2026-01-01T00:06:00Z');
+INSERT INTO blocks(height, block_hash, block_time, block_time_iso, tx_count, app_hash, created_at, protocol)
+VALUES (2, 'block-2', 1767225960000000000, '2026-01-01T00:06:00Z', 0, 'app-2', '2026-01-01T00:06:00Z', 1);
