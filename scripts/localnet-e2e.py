@@ -6501,8 +6501,17 @@ class ApplicationChecks:
 
     async def accounting_invariants_phase(self, session):
         from localnet_accounting_checks import accounting_phase
+        from localnet_index_checks import index_matches_chain
 
-        return await accounting_phase(self, session)
+        details = await accounting_phase(self, session)
+        if self.bds_node is not None:
+            query = functools.partial(
+                query_localnet_bds_db_json,
+                label="index comparison",
+                container=self.bds_database_container(),
+            )
+            details["index"] = await index_matches_chain(self, query)
+        return details
 
     async def finalize_summary(self) -> dict[str, Any]:
         summary = {
