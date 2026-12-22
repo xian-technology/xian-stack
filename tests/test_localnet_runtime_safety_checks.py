@@ -134,3 +134,65 @@ def test_zero_chi_probe_accepts_backend_diagnostics_and_reuses_nonce(
     assert client.send_tx.await_args.kwargs["nonce"] == 0
     assert client.send_tx.await_args.kwargs["chi"] > 0
     assert output["recovery_tx"] == "recovery"
+
+
+@pytest.fixture
+def jail_network(monkeypatch):
+    """A validator set that follows the approved votes, with one fault per test."""
+    import localnet_runtime_safety_checks as checks
+
+    members = {f"key-{i}" for i in range(5)}
+    network = SimpleNamespace(active=set(members), jailed=set(), votes=[], fault=None)
+    runner = SimpleNamespace(nodes=[SimpleNamespace(moniker=f"node-{i}") for i in range(5)])
+
+    async def approve(proposer, voters, *, type_of_vote, arg, label_prefix):
+        network.votes.append(type_of_vote)
+        if type_of_vote == network.fault:
+            return
+        if type_of_vote == "jail_member":
+            network.active.discard(arg["member"])
+            network.jailed.add(arg["member"])
+        elif type_of_vote == "unjail_member":
+            network.jailed.discard(arg)
+        else:
+            network.active.add(arg)
+
+    async def rpc(session, node, method):
+        assert method == "validators"
+        return {"validators": [{"address": key} for key in sorted(network.active)]}
+
+    async def height(session, node):
+        return 7
+
+    async def wait_height(session, node, target):
+        assert target == 10  # a validator update takes effect two blocks later
+
+    async def uniform_state(runner, session, expected):
+        for key, value in expected.items():
+            checks.require((key.split(":")[1] in network.jailed) == value, f"state {key}")
+
+    async def agreement(session, nodes, window):
+        return {}
+
+    runner.approve_members_vote = approve
+    for function in (rpc, height, wait_height, uniform_state, agreement):
+        monkeypatch.setattr(checks, function.__name__, function)
+    network.check = lambda: checks.jail_cycle_check(runner, object(), "proposer", [], "key-3")
+    return network
+
+
+def test_jailed_validator_returns_only_after_a_second_decision(jail_network):
+    import asyncio
+
+    assert asyncio.run(jail_network.check()) == {"validator_counts": [4, 4, 5]}
+    assert jail_network.votes == ["jail_member", "unjail_member", "add_member"]
+
+
+@pytest.mark.parametrize("fault", ["jail_member", "unjail_member", "add_member"])
+def test_jail_cycle_reports_a_decision_without_effect(jail_network, fault):
+    import asyncio
+
+    jail_network.fault = fault
+    with pytest.raises(E2EError):
+        asyncio.run(jail_network.check())
+    assert jail_network.votes[-1] == fault

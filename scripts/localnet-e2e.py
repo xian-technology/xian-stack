@@ -5339,7 +5339,7 @@ class ApplicationChecks:
             node3_wallet,
             node4_wallet,
         ) = self.validator_wallets
-        from localnet_runtime_safety_checks import invalid_registration_check
+        from localnet_runtime_safety_checks import invalid_registration_check, jail_cycle_check
 
         invalid_registration = await invalid_registration_check(self, session)
         node3_key = self.nodes[3].account_public_key
@@ -5671,6 +5671,13 @@ class ApplicationChecks:
                     raise E2EError("manual policy restore did not apply")
                 if restored_active_accounts != expected_active_accounts:
                     raise E2EError("manual policy restore did not preserve the 5-node active set")
+                jail_cycle = await jail_cycle_check(
+                    self,
+                    session,
+                    node0,
+                    [("node1", node1), ("node2", node2), ("node4", node4_client)],
+                    node3_key,
+                )
 
         return {
             "node4_outage_during_power_vote": {
@@ -5704,6 +5711,7 @@ class ApplicationChecks:
             "restore_manual_vote": normalize_value(restore_manual_vote),
             "restored_policy": normalize_value(restored_policy),
             "restored_active_validators": normalize_value(restored_active),
+            "jail_cycle": jail_cycle,
         }
 
     async def prepare_patch_voters(self, session, stack):
