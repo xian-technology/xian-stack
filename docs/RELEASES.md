@@ -337,7 +337,7 @@ Use Cosign against the immutable digest, not a floating tag:
 cosign verify \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity-regexp 'https://github.com/xian-technology/xian-stack/.github/workflows/release.yml@refs/tags/.*' \
-  ghcr.io/xian-technology/xian-node@sha256:<digest>
+  ghcr.io/xian-technology/xian-node-malachite@sha256:<digest>
 ```
 
 Use the signed release assets to verify the recorded manifest and digest set:
