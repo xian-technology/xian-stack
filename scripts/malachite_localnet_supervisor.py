@@ -18,6 +18,9 @@ from malachite_localnet import CONTROL, POLL_INTERVAL, Localnet, Node
 
 
 class Supervisor:
+    # Open files every child keeps open for as long as it lives.
+    child_fds: tuple[int, ...] = ()
+
     def __init__(self, network: Localnet, app_bin: Path, node_bin: Path, run_dir: Path):
         self.network = network
         self.app_bin = app_bin
@@ -45,6 +48,7 @@ class Supervisor:
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 env=env,
+                pass_fds=self.child_fds,
             )
 
     def app_binary(self, node: Node) -> Path:
@@ -126,7 +130,7 @@ def stop_processes(processes: Collection[subprocess.Popen]) -> None:
             process.wait()
 
 
-def serve(network: Localnet, app_bin: Path, node_bin: Path) -> None:
+def serve(network: Localnet, app_bin: Path, node_bin: Path, lock: int) -> None:
     # Unix socket names are limited to roughly 100 bytes on Linux and macOS.
     with tempfile.TemporaryDirectory(prefix="xian-mal-", dir="/tmp") as directory:
         run_dir = Path(directory)
@@ -134,13 +138,17 @@ def serve(network: Localnet, app_bin: Path, node_bin: Path) -> None:
         state_file = network.home / CONTROL
         state_tmp = state_file.with_suffix(".tmp")
         supervisor = Supervisor(network, app_bin, node_bin, run_dir)
+        # A killed supervisor cannot stop its children. They hold the lock with
+        # it, so the localnet counts as running and stop can end the group.
+        supervisor.child_fds = (lock,)
         signal.signal(signal.SIGTERM, supervisor.stop)
         signal.signal(signal.SIGINT, supervisor.stop)
         with socket.socket(socket.AF_UNIX) as control:
             control.bind(str(control_path))
             control.listen()
             control.settimeout(POLL_INTERVAL)
-            state_tmp.write_text(json.dumps({"socket": str(control_path)}), encoding="utf-8")
+            state = {"socket": str(control_path), "process_group": os.getpgrp()}
+            state_tmp.write_text(json.dumps(state), encoding="utf-8")
             state_tmp.replace(state_file)
             try:
                 supervisor.run(control)
@@ -154,6 +162,6 @@ def serve(network: Localnet, app_bin: Path, node_bin: Path) -> None:
 if __name__ == "__main__":
     home_arg, app_arg, node_arg, lock_arg = sys.argv[1:]
     try:
-        serve(Localnet.load(Path(home_arg)), Path(app_arg), Path(node_arg))
+        serve(Localnet.load(Path(home_arg)), Path(app_arg), Path(node_arg), int(lock_arg))
     finally:
         os.close(int(lock_arg))

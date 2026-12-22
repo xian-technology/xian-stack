@@ -3,6 +3,7 @@ import json
 import os
 import random
 import shutil
+import signal
 import socket
 import stat
 import subprocess
@@ -231,6 +232,28 @@ def test_backend_shuts_down_the_group_when_the_application_exits(network, monkey
             time.sleep(0.05)
         assert payload("status", home)["running"] is False
         assert "node-0 application exited with status 9" in payload("logs", home)["supervisor"]
+    finally:
+        payload("stop", home)
+
+
+def test_stop_ends_validators_that_outlived_their_supervisor(network):
+    home, _, binaries = network
+    assert payload("start", home, *binaries, "--timeout-seconds", "10")["ready"]
+    supervisors = subprocess.run(
+        ["pgrep", "-f", f"malachite_localnet_supervisor.py {home}"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    assert len(supervisors) == 1
+    os.kill(int(supervisors[0]), signal.SIGKILL)
+
+    assert payload("status", home)["ready"]
+    assert "already running" in backend("start", home, *binaries, check=False).stderr
+    payload("stop", home)
+
+    try:
+        assert payload("start", home, *binaries, "--timeout-seconds", "10")["ready"]
     finally:
         payload("stop", home)
 
