@@ -1,4 +1,4 @@
-"""The opt-in `upgrade` suite: a governed protocol upgrade on a disposable chain.
+"""The `28-protocol-upgrade` phase: a governed protocol upgrade on a disposable chain.
 
 Four validators run an application whose vm-core was built with the
 `test-protocols` cargo feature; the fifth runs the release build. Governance
@@ -110,7 +110,6 @@ async def test_protocol_app(runner) -> Path:
     given = runner.args.test_protocol_app_bin
     if given is not None:
         return Path(given).expanduser().resolve()
-    require(runner.args.build, "the upgrade suite needs --test-protocol-app-bin or --build")
     directory = runner.output_dir / "test-protocols"
     for argv, env in test_protocol_builds(STACK, directory, sys.executable, dict(os.environ)):
         await run_build(argv, env)

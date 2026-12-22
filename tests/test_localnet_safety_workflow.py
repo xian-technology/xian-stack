@@ -86,13 +86,17 @@ def test_localnet_dispatch_covers_main_and_allows_manual_suite_selection():
     assert "products: ${{ env.SUITE == 'full' && 'true' || 'false' }}" in text
 
 
-def test_the_upgrade_suite_runs_daily_apart_from_the_full_suite():
+def test_the_daily_run_is_the_full_suite():
     text = (ROOT / ".github/workflows/localnet-safety.yml").read_text()
-    crons = re.findall(r'^    - cron: "(.+)"$', text, re.MULTILINE)
-    suites = re.findall(r"github\.event\.schedule == '(.+?)' && '(\w+)' \|\| '(\w+)' }}", text)
-    assert crons == ["17 2 * * *", "17 5 * * *"]
-    # A cron that matches no trigger would silently run full twice.
-    assert suites == [(crons[1], "upgrade", "full")]
+    assert re.findall(r'^    - cron: "(.+)"$', text, re.MULTILINE) == ["17 2 * * *"]
+    assert "&& 'core' || inputs.suite || 'full' }}" in text
+
+
+def test_the_release_gate_uses_the_qualified_node_and_can_build_the_test_protocol():
+    gate = job((ROOT / ".github/workflows/release.yml").read_text(), "release-safety")
+    run = "./scripts/release-safety.sh --skip-repo-validation"
+    assert f'LOCALNET_E2E_NODE_BIN="${{XIAN_MALACHITE_E2E_NODE_BIN}}" {run}' in gate
+    assert "LOCALNET_E2E_BUILD=0" not in gate
 
 
 def test_validate_smoke_includes_nested_branch_names():

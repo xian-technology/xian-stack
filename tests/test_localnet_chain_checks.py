@@ -57,7 +57,7 @@ def test_live_agreement_rejects_result_divergence_even_when_app_hashes_match():
 def test_all_lifecycle_phases_are_in_the_regular_e2e_registry():
     from localnet_e2e_phases import phase_names
 
-    assert phase_names()[-8:] == [
+    assert phase_names()[-9:] == [
         "19-crash-recovery",
         "20-quorum-recovery",
         "21-observer-catchup",
@@ -66,6 +66,7 @@ def test_all_lifecycle_phases_are_in_the_regular_e2e_registry():
         "25-block-limits",
         "26-replay-determinism",
         "27-live-pruning",
+        "28-protocol-upgrade",
     ]
 
 

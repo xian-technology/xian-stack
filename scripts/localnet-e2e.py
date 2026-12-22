@@ -6528,6 +6528,7 @@ class ApplicationChecks:
         validate_suite(
             suite,
             intentkit_enabled=self.args.intentkit_x402,
+            test_build=self.args.build or self.args.test_protocol_app_bin is not None,
         )
 
         async with aiohttp.ClientSession(
@@ -6582,7 +6583,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--test-protocol-app-bin",
         type=Path,
-        help="xian-abci of a test-protocols vm-core build for the upgrade suite "
+        help="xian-abci of a test-protocols vm-core build for the upgrade phase "
         "(built for the run when omitted)",
     )
     parser.add_argument("--xian-js-dir", type=Path, default=ROOT_DIR / "xian-js")

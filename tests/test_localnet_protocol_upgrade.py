@@ -2,12 +2,13 @@ import asyncio
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
 import localnet_protocol_upgrade as upgrade
-from localnet_e2e_phases import SUITES, phase_names
+from localnet_e2e_phases import SUITES, phase_names, validate_suite
 from localnet_e2e_support import E2EError
 from malachite_localnet import Localnet, Node
 
@@ -15,8 +16,9 @@ RELEASE_INFO = {"supported_protocols": [1], "test_protocols": []}
 TEST_INFO = {"supported_protocols": [1, 2], "test_protocols": [2]}
 
 
-def test_the_upgrade_runs_only_in_its_own_suite():
-    assert [name for name in SUITES if "28-protocol-upgrade" in phase_names(name)] == ["upgrade"]
+def test_the_upgrade_runs_in_full_and_its_own_suite():
+    suites = [name for name in SUITES if "28-protocol-upgrade" in phase_names(name)]
+    assert suites == ["full", "upgrade"]
     assert phase_names("upgrade") == [
         "00-bootstrap",
         "01-health",
@@ -32,6 +34,25 @@ def test_the_runner_accepts_a_prebuilt_test_protocol_application():
     assert args.test_protocol_app_bin is None
     args = e2e.build_parser().parse_args(["--test-protocol-app-bin", "/opt/test/xian-abci"])
     assert args.test_protocol_app_bin == Path("/opt/test/xian-abci")
+
+
+@pytest.mark.parametrize("suite", ["full", "upgrade"])
+def test_a_run_without_a_test_build_fails_before_bootstrap(tmp_path, monkeypatch, suite):
+    from test_localnet_block_ordering_phase import localnet_e2e as e2e
+
+    monkeypatch.setattr(e2e, "OUTPUT_ROOT", tmp_path)
+    runner = e2e.E2ERunner(e2e.build_parser().parse_args(["--suite", suite, "--no-build"]))
+    runner.bootstrap = AsyncMock()
+    with pytest.raises(E2EError, match="--test-protocol-app-bin or --build"):
+        asyncio.run(runner.run())
+    runner.bootstrap.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("suite", "test_build"), [("full", True), ("upgrade", True), ("core", False), ("load", False)]
+)
+def test_only_suites_with_the_upgrade_need_a_test_build(suite, test_build):
+    validate_suite(suite, intentkit_enabled=False, test_build=test_build)
 
 
 def test_the_test_build_rebuilds_only_vm_core_with_the_feature_in_its_own_cache(tmp_path):
@@ -57,8 +78,8 @@ def test_the_test_protocol_comes_from_the_build():
             upgrade.test_protocol(info)
 
 
-def runner(tmp_path, *, given=None, build=True):
-    args = SimpleNamespace(test_protocol_app_bin=given, build=build)
+def runner(tmp_path, *, given=None):
+    args = SimpleNamespace(test_protocol_app_bin=given)
     return SimpleNamespace(args=args, output_dir=tmp_path)
 
 
@@ -78,8 +99,6 @@ def test_without_a_given_application_the_suite_builds_one(tmp_path, monkeypatch)
     app = asyncio.run(upgrade.test_protocol_app(runner(tmp_path)))
     assert app == tmp_path / "test-protocols/venv/bin/xian-abci"
     assert len(builds) == 2
-    with pytest.raises(E2EError, match="--test-protocol-app-bin or --build"):
-        asyncio.run(upgrade.test_protocol_app(runner(tmp_path, build=False)))
 
 
 def test_a_failed_build_step_reports_its_status_and_output():

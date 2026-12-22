@@ -56,11 +56,8 @@ PHASE_SPECS: tuple[PhaseSpec, ...] = (
     PhaseSpec("25-block-limits", "block_limits_phase"),
     PhaseSpec("26-replay-determinism", "replay_checkpoint_phase"),
     PhaseSpec("27-live-pruning", "live_pruning_phase"),
+    PhaseSpec("28-protocol-upgrade", "protocol_upgrade_phase"),
 )
-
-
-# Opt-in only: it needs a test-protocols vm-core build (localnet_protocol_upgrade.py).
-UPGRADE_PHASE = PhaseSpec("28-protocol-upgrade", "protocol_upgrade_phase")
 
 DEFAULT_SUITE = "core"
 FULL_PHASES = {phase.name: phase for phase in PHASE_SPECS}
@@ -97,7 +94,7 @@ SUITES = {
         *STARTUP_PHASES,
         *full_phases("03-x402-exact", "03-intentkit-x402"),
     ),
-    "upgrade": (*STARTUP_PHASES, UPGRADE_PHASE),
+    "upgrade": (*STARTUP_PHASES, *full_phases("28-protocol-upgrade")),
     "load": (
         *STARTUP_PHASES,
         *full_phases(
@@ -123,11 +120,14 @@ def phase_names(suite: str = "full") -> list[str]:
     return [phase.name for phase in suite_phases(suite)]
 
 
-def validate_suite(suite: str, *, intentkit_enabled: bool) -> None:
+def validate_suite(suite: str, *, intentkit_enabled: bool, test_build: bool) -> None:
     if suite == "intentkit-x402" and not intentkit_enabled:
         raise E2EError("intentkit-x402 suite requires --intentkit-x402")
     if intentkit_enabled and suite not in {"full", "intentkit-x402"}:
         raise E2EError("--intentkit-x402 requires the intentkit-x402 or full suite")
+    # The upgrade needs a test-protocols vm-core build (localnet_protocol_upgrade.py).
+    if "28-protocol-upgrade" in phase_names(suite) and not test_build:
+        raise E2EError(f"the {suite} suite needs --test-protocol-app-bin or --build")
 
 
 def required_phase(name: str, *, suite: str) -> bool:

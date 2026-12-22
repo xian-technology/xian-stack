@@ -101,7 +101,7 @@ make localnet-e2e                           # core validation
 make localnet-e2e LOCALNET_E2E_SUITE=full    # full release qualification
 make localnet-e2e LOCALNET_E2E_SUITE=load    # mixed workload and soak checks
 make localnet-e2e LOCALNET_E2E_SUITE=dex     # trading and automation recovery
-make localnet-e2e LOCALNET_E2E_SUITE=upgrade # governed protocol upgrade (opt-in)
+make localnet-e2e LOCALNET_E2E_SUITE=upgrade # only the governed protocol upgrade
 make release-safety
 ```
 
@@ -113,7 +113,8 @@ The full suite also runs a transfer-only chain with short evidence windows
 to test live pruning, archival reads and restart. It reuses the private
 payment network's port range after that network stops.
 
-The opt-in upgrade suite builds a second application environment whose
+The full suite ends with a governed protocol upgrade; the upgrade suite runs
+only that phase. It builds a second application environment whose
 vm-core has the `test-protocols` cargo feature, in `.artifacts` with its own
 uv cache so the test wheel never reaches release environments. Pass
 `LOCALNET_E2E_TEST_PROTOCOL_APP_BIN` to reuse one. On a disposable chain with
@@ -123,9 +124,8 @@ protocol, cancels it before the cutoff, schedules it again and has a late
 cancel refused. The release validator must exit with code 86 after the height
 before activation and refuse to restart. The others cross, where the same
 transfer costs one more chi. The stopped validator then restarts on the
-test build and catches up. Localnet Safety runs it daily at 05:17 UTC; select
-`upgrade` there to run it by hand. Release images refuse a vm-core with test protocols
-(`scripts/release_protocols.py`).
+test build and catches up. Release images refuse a vm-core with test
+protocols (`scripts/release_protocols.py`).
 
 Validate runs smoke checks on branch pushes, pull requests and manual runs.
 Localnet Safety runs core on pull requests targeting `main`, and full on
@@ -143,8 +143,9 @@ additional checks between them. Register new core phases in
 E2E defaults to ports 27000–27032 (offset `-10000` from 37000). For
 concurrent runs, set `LOCALNET_E2E_PORT_OFFSET` to give each network its
 own range outside the host's dynamic TCP ports. Use an existing
-locally built executable with `LOCALNET_E2E_NODE_BIN=/absolute/path/to/xian-malachite`
-and `LOCALNET_E2E_BUILD=0`. Both Cargo and the harness honor `CARGO_TARGET_DIR`
+locally built executable with `LOCALNET_E2E_NODE_BIN=/absolute/path/to/xian-malachite`.
+`LOCALNET_E2E_BUILD=0` builds nothing, so the full and upgrade suites then need
+`LOCALNET_E2E_TEST_PROTOCOL_APP_BIN`. Both Cargo and the harness honor `CARGO_TARGET_DIR`
 relative to this checkout. Only the sanitized public proof is suitable for CI
 publication.
 

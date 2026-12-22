@@ -15,8 +15,6 @@ on:
         required: true
   schedule:
     - cron: "17 2 * * *"
-    # The upgrade suite; SUITE below matches this exact text.
-    - cron: "17 5 * * *"
 
 permissions:
   contents: read
@@ -31,8 +29,7 @@ jobs:
   release-safety-localnet:
     env:
       SUITE: >-
-        ${{ github.event_name == 'pull_request' && 'core' || inputs.suite ||
-        github.event.schedule == '17 5 * * *' && 'upgrade' || 'full' }}
+        ${{ github.event_name == 'pull_request' && 'core' || inputs.suite || 'full' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
@@ -61,8 +58,7 @@ jobs:
         working-directory: xian-stack
         run: make localnet-e2e LOCALNET_E2E_SUITE=core
 
-      # Daily and on demand: builds a test-protocols vm-core environment and crosses a
-      # governed protocol upgrade on a disposable chain.
+      # On demand: only the protocol upgrade phase, which full also runs.
       - name: Run the five-validator Malachite protocol upgrade suite
         if: env.SUITE == 'upgrade'
         working-directory: xian-stack
