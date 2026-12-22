@@ -123,13 +123,13 @@ protocol, cancels it before the cutoff, schedules it again and has a late
 cancel refused. The release validator must exit with code 86 after the height
 before activation and refuse to restart. The others cross, where the same
 transfer costs one more chi. The stopped validator then restarts on the
-test build and catches up. Run it from Actions by selecting `upgrade` in
-Localnet Safety. Release images refuse a vm-core with test protocols
+test build and catches up. Localnet Safety runs it daily at 05:17 UTC; select
+`upgrade` there to run it by hand. Release images refuse a vm-core with test protocols
 (`scripts/release_protocols.py`).
 
 Validate runs smoke checks on branch pushes, pull requests and manual runs.
 Localnet Safety runs core on pull requests targeting `main`, and full on
-every push to `main` and daily at 02:17 UTC. Select either suite manually
+every push to `main` and daily at 02:17 UTC. Select any suite manually
 in Actions. Local runs default to core and manual CI runs default to full.
 Release tags matching `v*` require full qualification before publication.
 Validator Rehearsal builds the validator image from the release-manifest pins
