@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { test } from "node:test";
 
@@ -10,6 +11,9 @@ import {
   probeReader,
 } from "../../docker/postgraphile/readiness.mjs";
 
+// The version that the BDS of the sibling checkout reports, never a copy of it.
+const bdsSql = new URL("../../../xian-abci/src/xian/services/bds/sql.py", import.meta.url);
+const schema = Number(readFileSync(bdsSql, "utf8").match(/^SCHEMA_VERSION = (\d+)$/m)[1]);
 const hash = "1b".repeat(32);
 const genesis = "5a".repeat(32);
 const probe = "ef".repeat(16);
@@ -18,7 +22,7 @@ const ready = {
   height: 7,
   chain_id: "local",
   block_hash: hash,
-  schema_version: 10,
+  schema_version: schema,
   genesis_sha256: genesis,
   probe,
 };
@@ -38,7 +42,8 @@ test("only a fresh verified index at the exact RPC tip is eligible", () => {
     { ready: false },
     { ready: 1 },
     { chain_id: "another" },
-    { schema_version: 9 },
+    { schema_version: schema - 1 },
+    { schema_version: schema + 1 },
     { genesis_sha256: "" },
     { genesis_sha256: hash },
     { block_hash: genesis },

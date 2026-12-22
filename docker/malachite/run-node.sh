@@ -53,7 +53,8 @@ rm -f -- "$socket"
 xian-abci --malachite-home "$home/app" --socket "$socket" &
 app_pid=$!
 
-for ((attempt = 0; attempt < 120; attempt++)); do
+# The application rebuilds its state root before it listens: allow 120 seconds.
+for ((attempt = 0; attempt < 480; attempt++)); do
     [[ -S "$socket" ]] && break
     kill -0 "$app_pid" 2>/dev/null || break
     sleep 0.25

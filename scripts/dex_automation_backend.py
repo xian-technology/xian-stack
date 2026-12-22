@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
 
+from stack_backend.files import resolve_repo_dir, write_whole
 from stack_backend.net import display_host, http_url
 
 STACK_DIR = Path(__file__).resolve().parent.parent
@@ -20,19 +21,6 @@ _PID_PATH = _PROCESS_DIR / "dex-automation.pid"
 _LOG_PATH = _PROCESS_DIR / "dex-automation.log"
 _CONFIG_PATH = _PROCESS_DIR / "config.yaml"
 _WALLET_KEY_PATH = _PROCESS_DIR / "wallet.key"
-
-
-def resolve_repo_dir(
-    name: str,
-    env_var: str,
-    *,
-    env: dict[str, str] | None = None,
-) -> Path:
-    source_env = os.environ if env is None else env
-    explicit = source_env.get(env_var)
-    if explicit:
-        return Path(explicit).expanduser().resolve()
-    return (STACK_DIR.parent / name).resolve()
 
 
 def resolve_dex_automation_repo_dir(*, env: dict[str, str] | None = None) -> Path:
@@ -98,13 +86,13 @@ def _read_pid(path: Path) -> int | None:
 
 
 def _process_running(pid: int | None) -> bool:
+    """Whether this pid is still our log capture. The number may belong to someone else by now."""
     if pid is None:
         return False
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return False
-    return True
+    shown = subprocess.run(
+        ["ps", "-ww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True
+    )
+    return str(_LOG_PATH) in shown.stdout
 
 
 def _probe_health(url: str, *, timeout: float = 1.5) -> bool:
@@ -123,12 +111,7 @@ def _ensure_wallet_key(path: Path) -> None:
                 "existing automation key file is empty; restore custody before starting"
             )
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"{secrets.token_hex(32)}\n", encoding="utf-8")
-    try:
-        path.chmod(0o600)
-    except OSError:
-        pass
+    write_whole(path, f"{secrets.token_hex(32)}\n")
 
 
 def ensure_dex_automation_config(
@@ -145,7 +128,6 @@ def ensure_dex_automation_config(
     _PROCESS_DIR.mkdir(parents=True, exist_ok=True)
     if not config_path.exists():
         _ensure_wallet_key(wallet_key_path)
-        config_path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "network": {
                 "rpc_url": rpc_url,
@@ -186,10 +168,7 @@ def ensure_dex_automation_config(
                 }
             ],
         }
-        config_path.write_text(
-            json.dumps(payload, indent=2) + "\n",
-            encoding="utf-8",
-        )
+        write_whole(config_path, json.dumps(payload, indent=2) + "\n")
     return {
         "dex_automation_repo_dir": str(repo_dir),
         "dex_automation_config_path": str(config_path),

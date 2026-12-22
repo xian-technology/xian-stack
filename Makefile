@@ -76,6 +76,7 @@ help:
 		'  localnet-down        Stop the group and preserve its home' \
 		'  node-init/start/stop/status   Manage a separate single-validator development home' \
 		'  localnet-e2e        Run the disposable five-validator suite' \
+		'  graphql-rehearsal   Run the public GraphQL image against a real network' \
 		'  abci-build          Build the local, unsigned Malachite node image' \
 		'  validator-build     Package Rust consensus and application without Python' \
 		'  validator-operator  Verify CLI, deployment and image handoff on both profiles' \
@@ -232,3 +233,10 @@ localnet-e2e:
 		--soak-batch-size $(LOCALNET_E2E_SOAK_BATCH_SIZE) \
 		--soak-progress-interval-seconds $(LOCALNET_E2E_SOAK_PROGRESS_INTERVAL_SECONDS) \
 		$(if $(filter 1,$(LOCALNET_E2E_INTENTKIT_X402)),--intentkit-x402,--no-intentkit-x402)
+
+.PHONY: graphql-rehearsal
+graphql-rehearsal:
+	docker build -f docker/postgraphile.Dockerfile -t xian-postgraphile:rehearsal .
+	uv run --frozen --project "$(CURDIR)" --python "$(XIAN_STACK_PYTHON)" python3 ./scripts/rehearse-graphql.py \
+		$(if $(strip $(LOCALNET_E2E_NODE_BIN)),--malachite-node-bin "$(LOCALNET_E2E_NODE_BIN)") \
+		--image xian-postgraphile:rehearsal

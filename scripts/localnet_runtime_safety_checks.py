@@ -5,10 +5,12 @@ from localnet_chain_checks import (
     agreement,
     broadcast,
     deploy,
+    height,
     prepared,
     query,
     require,
     rpc,
+    wait_height,
     wallet,
 )
 from localnet_e2e_support import short_hash
@@ -423,3 +425,26 @@ async def invalid_registration_check(runner, session):
             "Invalid registration changed consensus validators",
         )
     return {"contract": name, "failure": failure, "validator_count": len(validators_before)}
+
+
+async def jail_cycle_check(runner, session, proposer, voters, member):
+    """Jailing takes a validator out of consensus. Unjailing alone does not bring it back."""
+    counts = []
+    for vote, arg, jailed, expected in (
+        ("jail_member", {"member": member, "reason": "e2e"}, True, 4),
+        ("unjail_member", member, False, 4),
+        ("add_member", member, False, 5),
+    ):
+        await runner.approve_members_vote(
+            proposer, voters, type_of_vote=vote, arg=arg, label_prefix=vote.replace("_", "-")
+        )
+        # A validator update takes effect two blocks after the vote that caused it.
+        target = max([await height(session, node) for node in runner.nodes]) + 3
+        for node in runner.nodes:
+            await wait_height(session, node, target)
+            active = len((await rpc(session, node, "validators"))["validators"])
+            require(active == expected, f"{node.moniker}: {active} validators after {vote}")
+        await uniform_state(runner, session, {f"validators.jailed:{member}": jailed})
+        counts.append(expected)
+    await agreement(session, runner.nodes, window=1)
+    return {"validator_counts": counts}

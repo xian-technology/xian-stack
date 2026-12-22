@@ -27,7 +27,7 @@ export function matchesTip(index, status, probe, genesis) {
   return (
     index?.ready === true &&
     index.probe === probe &&
-    index.schema_version === 10 &&
+    index.schema_version === 11 &&
     typeof index.genesis_sha256 === "string" &&
     HEX_64.test(index.genesis_sha256) &&
     (!genesis || index.genesis_sha256 === genesis) &&

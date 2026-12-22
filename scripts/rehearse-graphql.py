@@ -43,6 +43,10 @@ class Rehearsal(MalachiteE2EMixin):
         # This standalone rehearsal starts neither an observer nor a private network.
         return ()
 
+    def phases(self):
+        # No suite phase runs here, so the network needs none of their accounts.
+        return ()
+
     def read_network_nodes(self):
         self.nodes = [
             SimpleNamespace(index=node.index, moniker=node.name, rpc_url=node.rpc_url)
@@ -265,7 +269,7 @@ async def exercise(runner, session, public):
     print("Five validators agreed at heights", [check["height"] for check in report["checks"]])
 
 
-async def main():
+def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True)
     parser.add_argument("--malachite-node-bin", type=Path)
@@ -277,8 +281,13 @@ async def main():
         log_level="INFO",
         rpc_timeout_seconds=60,
     )
+    return parser.parse_args(argv)
+
+
+async def main():
+    args = arguments()
     with tempfile.TemporaryDirectory(dir="/tmp") as directory:
-        runner = Rehearsal(Path(directory), parser.parse_args())
+        runner = Rehearsal(Path(directory), args)
         async with aiohttp.ClientSession() as session:
             try:
                 await runner.bootstrap(session)

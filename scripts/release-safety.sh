@@ -43,3 +43,5 @@ fi
 
 run_step "Run the five-validator Malachite release suite" \
   make localnet-e2e LOCALNET_E2E_SUITE=full
+run_step "Rehearse the public GraphQL image against a real network" \
+  make graphql-rehearsal

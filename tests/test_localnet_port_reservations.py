@@ -23,13 +23,7 @@ def can_listen(port):
         return False
 
 
-def test_bootstrap_protects_native_ports_during_dynamic_allocation(tmp_path, monkeypatch):
-    offset = free_port_offset(11)
-    first = 37000 + offset
-    nodes = tuple(
-        Node(i, p, p + 1, p + 2, str(i)) for i, p in enumerate(range(first, first + 15, 3))
-    )
-    network = Localnet(tmp_path, "test", nodes)
+def full_suite(root, offset):
     runner = e2e.MalachiteE2EMixin()
     runner.args = SimpleNamespace(
         build=False,
@@ -41,7 +35,27 @@ def test_bootstrap_protects_native_ports_during_dynamic_allocation(tmp_path, mon
         suite="full",
         intentkit_x402=False,
     )
-    runner.output_dir = runner.socket_home = tmp_path
+    runner.output_dir = runner.socket_home = root
+    return runner
+
+
+def graphql_rehearsal(root, offset):
+    script = runpy.run_path(str(Path(e2e.__file__).with_name("rehearse-graphql.py")))
+    args = script["arguments"](["--image", "unused", "--port-offset", str(offset)])
+    return script["Rehearsal"](root, args)
+
+
+@pytest.mark.parametrize("suite, held_ports", [(full_suite, 33), (graphql_rehearsal, 15)])
+def test_bootstrap_protects_native_ports_during_dynamic_allocation(
+    tmp_path, monkeypatch, suite, held_ports
+):
+    offset = free_port_offset(11)
+    first = 37000 + offset
+    nodes = tuple(
+        Node(i, p, p + 1, p + 2, str(i)) for i, p in enumerate(range(first, first + 15, 3))
+    )
+    network = Localnet(tmp_path, "test", nodes)
+    runner = suite(tmp_path, offset)
     monkeypatch.setattr("malachite_localnet_init.initialize", lambda *args, **kwargs: None)
     monkeypatch.setattr(e2e, "find_binary", lambda *_: None)
     monkeypatch.setattr(e2e.Localnet, "load", lambda home: network)
@@ -49,7 +63,7 @@ def test_bootstrap_protects_native_ports_during_dynamic_allocation(tmp_path, mon
     monkeypatch.setattr(
         runner, "use_native_network", lambda network: setattr(runner, "nodes", nodes)
     )
-    ports = range(first, first + 33)
+    ports = range(first, first + held_ports)
     observations = []
 
     async def allocate(*args):
@@ -63,13 +77,6 @@ def test_bootstrap_protects_native_ports_during_dynamic_allocation(tmp_path, mon
     monkeypatch.setattr(e2e.NativeRuntime, "start_nodes", launch)
     asyncio.run(runner.bootstrap(None))
     assert observations == [[], []]
-
-
-def test_standalone_graphql_rehearsal_needs_only_main_validator_ports(tmp_path):
-    script = Path(__file__).parents[1] / "scripts/rehearse-graphql.py"
-    rehearsal = runpy.run_path(str(script))["Rehearsal"]
-    runner = rehearsal(tmp_path, SimpleNamespace(port_offset=3500))
-    assert runner.extra_ports() == ()
 
 
 def test_shutdown_releases_partial_reservations(tmp_path):

@@ -8,11 +8,12 @@ import json
 import math
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import time
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -291,11 +292,14 @@ def stop(network: Localnet) -> dict:
     control_file = network.home / CONTROL
     while is_running(network) and time.monotonic() < deadline:
         try:
-            control_path = Path(json.loads(control_file.read_text(encoding="utf-8"))["socket"])
+            state = json.loads(control_file.read_text(encoding="utf-8"))
         except FileNotFoundError:
             time.sleep(POLL_INTERVAL)
             continue
-        request_shutdown(control_path)
+        if not request_shutdown(Path(state["socket"])):
+            # Only its children still hold the lock, so the group id is theirs.
+            with suppress(ProcessLookupError):
+                os.killpg(state["process_group"], signal.SIGTERM)
         while is_running(network) and time.monotonic() < deadline:
             time.sleep(POLL_INTERVAL)
         break
@@ -304,14 +308,15 @@ def stop(network: Localnet) -> dict:
     return network.status(running=False)
 
 
-def request_shutdown(control_path: Path) -> None:
+def request_shutdown(control_path: Path) -> bool:
     try:
         with socket.socket(socket.AF_UNIX) as control:
             control.settimeout(1)
             control.connect(str(control_path))
             control.sendall(b"stop")
+        return True
     except (FileNotFoundError, ConnectionRefusedError):
-        return
+        return False
 
 
 def log_tail(path: Path, lines: int) -> str:
