@@ -17,6 +17,9 @@ import release_orchestrator as orchestrator
 def workspace(tmp_path, monkeypatch):
     """Two Git checkouts: a released SDK and an app that consumes it."""
     monkeypatch.setattr(orchestrator, "WORKSPACE_ROOT", tmp_path)
+    # Tests never read the real sibling checkouts. CI has them without branch history.
+    repos = {name: orchestrator.RepoConfig(name, tmp_path / name) for name in orchestrator.REPOS}
+    monkeypatch.setattr(orchestrator, "REPOS", repos)
 
     def checkout(name, project, tag, dependencies="[]"):
         repo = orchestrator.RepoConfig(name, tmp_path / name)
@@ -43,9 +46,6 @@ def workspace(tmp_path, monkeypatch):
         return git
 
     checkout("xian-py", "xian-tech-py", "v0.8.0")
-    monkeypatch.setitem(
-        orchestrator.REPOS, "xian-py", orchestrator.RepoConfig("xian-py", tmp_path / "xian-py")
-    )
     app = checkout("xian-bridge", "xian-bridge", "v0.1.2", '["xian-tech-py[hybrid]>=0.7.1,<0.8"]')
     return tmp_path, app
 
@@ -163,14 +163,9 @@ def test_plan_is_silent_about_an_app_that_is_up_to_date(workspace, capsys):
     assert capsys.readouterr().out == ""
 
 
-def test_an_app_waits_for_the_stack_that_pins_it(workspace, capsys, monkeypatch):
+def test_an_app_waits_for_the_stack_that_pins_it(workspace, capsys):
     root, _ = workspace
     (root / "xian-bridge").rename(root / "xian-dex-automation")
-    monkeypatch.setitem(
-        orchestrator.REPOS,
-        "xian-dex-automation",
-        orchestrator.RepoConfig("xian-dex-automation", root / "xian-dex-automation"),
-    )
     stack = orchestrator.ReleasePlan(
         orchestrator.UNITS["xian-stack"], None, None, None, "0.5.0", "bump", [], ""
     )
