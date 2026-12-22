@@ -81,6 +81,11 @@ class MalachiteE2EMixin:
     def governance_wallets_for_funding(self, count):
         return self.validator_wallets[:count]
 
+    def phases(self):
+        from localnet_e2e_phases import phase_names
+
+        return phase_names(self.args.suite)
+
     async def bootstrap(self, _session):
         abci = STACK.parent / "xian-abci"
         default_node = release_binary(abci, cargo_cwd=STACK)
@@ -99,7 +104,6 @@ class MalachiteE2EMixin:
             self.args.malachite_app_bin, Path(sys.executable).with_name("xian-abci"), "xian-abci"
         )
         home = self.output_dir / "malachite"
-        from localnet_e2e_phases import phase_names
         from malachite_localnet import GenesisProfile
         from malachite_localnet_init import initialize, rpc_ports
         from xian_py.account_master import account_backup_from_master, create_account_master
@@ -108,7 +112,7 @@ class MalachiteE2EMixin:
         chain = "xian-malachite-e2e"
         # Disposable registered payers coexist with the suite's Ed25519 validators.
         self.permit_buyers = {}
-        phases = phase_names(self.args.suite)
+        phases = self.phases()
         for label, phase in (
             ("allowance", "03-contract-orchestration"),
             ("x402", "03-x402-exact"),
