@@ -14,6 +14,7 @@ command-line arguments or a structured `--request-json -` request from `xian-cli
 - `localnet-dex-bootstrap.py` accepts a deployer account or the local founder.
 - `release-safety.sh` runs repository gates and the full release suite.
 - `release_manifest.py` validates the pinned node and image inputs.
-- `release_orchestrator.py` coordinates releases across sibling repositories.
+- `release_orchestrator.py` coordinates releases across sibling repositories,
+  lists the apps that need one and moves them to the published packages.
 
 See [release procedures](../docs/RELEASES.md) for signing and verification.

@@ -107,13 +107,56 @@ def wheel_inputs(root: Path, ref: str) -> set[Path]:
     return {metadata, *(selected / f"{name}.lock" for name in locks)}
 
 
-def minimum(root: Path, project: str, version: str) -> set[Path]:
-    path = root / "pyproject.toml"
-    original = path.read_text()
-    text, count = re.subn(rf'("{re.escape(project)}>=)[^,"]+(?=,<)', rf"\g<1>{version}", original)
-    if count != 1:
-        raise ValueError(f"{path}: expected one lower bound for {project}")
-    if text == original:
-        return set()
-    path.write_text(text)
-    return {path}
+def package_files(root: Path) -> list[Path]:
+    return sorted((*root.glob("pyproject.toml"), *root.glob("packages/*/pyproject.toml")))
+
+
+def _release_numbers(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.match(r"\d+(?:\.\d+)*", version)[0].split("."))
+
+
+def _raised(extras: str, limits: str, project: str, version: str) -> str:
+    """Require the release and keep an upper limit that already admits it."""
+    if re.fullmatch(r"==[^,]+", limits):
+        return f"{project}{extras}=={version}"
+    match = re.fullmatch(r">=[^,]+,<([\d.]+)", limits)
+    if match is None:
+        raise ValueError(f"unsupported range {project}{extras}{limits}")
+    limit, numbers = match[1], _release_numbers(version)
+    if numbers >= _release_numbers(limit):
+        major, minor = numbers[:2]
+        limit = str(major + 1) if major else f"0.{minor + 1}"
+    return f"{project}{extras}>={version},<{limit}"
+
+
+def _ranges(text: str, project: str) -> list[tuple[str, str]]:
+    """The extras and limits of each registry requirement. A Git pin has no limits."""
+    pattern = rf'"{re.escape(project)}(\[[^]]*\])?([<>=~!][^"]*)"'
+    return list(dict.fromkeys(m.groups(default="") for m in re.finditer(pattern, text)))
+
+
+def required(root: Path, projects) -> set[str]:
+    text = "".join(path.read_text() for path in package_files(root))
+    return {project for project in projects if _ranges(text, project)}
+
+
+def outdated(root: Path, versions: dict[str, str]) -> list[tuple[Path, str, str]]:
+    """List each range that must move, as (file, current, required). Git pins stay."""
+    changes = []
+    for path in package_files(root):
+        text = path.read_text()
+        for project, version in versions.items():
+            for extras, limits in _ranges(text, project):
+                current = f"{project}{extras}{limits}"
+                raised = _raised(extras, limits, project, version)
+                if current != raised:
+                    changes.append((path, current, raised))
+    return changes
+
+
+def requirements(root: Path, versions: dict[str, str]) -> set[Path]:
+    """Move both limits of every Xian range to the given releases."""
+    changes = outdated(root, versions)
+    for path, current, raised in changes:
+        path.write_text(path.read_text().replace(f'"{current}"', f'"{raised}"'))
+    return {path for path, _, _ in changes}

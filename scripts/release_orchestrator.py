@@ -9,9 +9,11 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
+import release_apps
 import release_inputs as inputs
 from release_manifest import (
     active_manifest_path,
@@ -39,6 +41,7 @@ class ReleaseUnit:
     include_prefixes: tuple[str, ...] = ()
     exclude_prefixes: tuple[str, ...] = ()
     trigger_units: tuple[str, ...] = ()
+    after_units: tuple[str, ...] = ()
     stack_component: str | None = None
 
 
@@ -105,6 +108,20 @@ XIAN_JS_PUBLISHABLE_PACKAGE_PATHS = (
 )
 
 
+def _unshipped(*roots: str) -> tuple[str, ...]:
+    """Files that no built Python package contains. A README change can wait for a release."""
+    names = (
+        ".github",
+        "AGENTS.md",
+        "README.md",
+        "docs",
+        "release-manifest.json",
+        "tests",
+        "uv.lock",
+    )
+    return tuple(f"{root}{name}" for root in roots or ("",) for name in names)
+
+
 UNITS = {
     unit.key: unit
     for unit in (
@@ -115,6 +132,7 @@ UNITS = {
             tag_glob="accounts-v*",
             tag_prefix="accounts-v",
             include_prefixes=("packages/xian-accounts/",),
+            exclude_prefixes=_unshipped("packages/xian-accounts/"),
             stack_component="xian-contracting",
         ),
         ReleaseUnit(
@@ -124,6 +142,7 @@ UNITS = {
             tag_glob="runtime-types-v*",
             tag_prefix="runtime-types-v",
             include_prefixes=("packages/xian-runtime-types/",),
+            exclude_prefixes=_unshipped("packages/xian-runtime-types/"),
             stack_component="xian-contracting",
         ),
         ReleaseUnit(
@@ -133,6 +152,11 @@ UNITS = {
             tag_glob="compiler-core-v*",
             tag_prefix="compiler-core-v",
             include_prefixes=(
+                "packages/xian-compiler-core/",
+                "packages/xian-contract-abi/",
+                "packages/xian-numeric/",
+            ),
+            exclude_prefixes=_unshipped(
                 "packages/xian-compiler-core/",
                 "packages/xian-contract-abi/",
                 "packages/xian-numeric/",
@@ -155,6 +179,13 @@ UNITS = {
                 "packages/xian-numeric/",
                 "packages/xian-matrict/",
             ),
+            exclude_prefixes=_unshipped(
+                "packages/xian-vm-core/",
+                "packages/xian-contract-abi/",
+                "packages/xian-fastpath-core/",
+                "packages/xian-numeric/",
+                "packages/xian-matrict/",
+            ),
             stack_component="xian-contracting",
         ),
         ReleaseUnit(
@@ -163,7 +194,7 @@ UNITS = {
             display_name="xian-tech-contracting",
             tag_glob="contracting-v*",
             tag_prefix="contracting-v",
-            exclude_prefixes=("packages/",),
+            exclude_prefixes=("packages/", *_unshipped()),
             stack_component="xian-contracting",
         ),
         ReleaseUnit(
@@ -172,6 +203,7 @@ UNITS = {
             display_name="xian-tech-py",
             tag_glob="v*",
             tag_prefix="v",
+            exclude_prefixes=_unshipped(),
             stack_component="xian-py",
         ),
         ReleaseUnit(
@@ -180,6 +212,7 @@ UNITS = {
             display_name="xian-tech-abci",
             tag_glob="v*",
             tag_prefix="v",
+            exclude_prefixes=_unshipped(),
             stack_component="xian-abci",
         ),
         ReleaseUnit(
@@ -188,6 +221,7 @@ UNITS = {
             display_name="xian-tech-cli",
             tag_glob="v*",
             tag_prefix="v",
+            exclude_prefixes=_unshipped(),
         ),
         ReleaseUnit(
             key="xian-linter",
@@ -195,6 +229,7 @@ UNITS = {
             display_name="xian-tech-linter",
             tag_glob="v*",
             tag_prefix="v",
+            exclude_prefixes=_unshipped(),
         ),
         ReleaseUnit(
             key="xian-js",
@@ -227,7 +262,10 @@ UNITS = {
                 "README.md",
                 "docs/",
                 "scripts/README.md",
+                "scripts/release_apps.py",
+                "scripts/release_inputs.py",
                 "scripts/release_orchestrator.py",
+                "tests/",
             ),
         ),
     )
@@ -248,6 +286,64 @@ RELEASE_ORDER = (
     "xian-wallet-browser",
     "xian-stack",
 )
+
+# Released from their own repositories. The plan lists them, and their owner tags them.
+APPS = {
+    unit.key: unit
+    for unit in (
+        ReleaseUnit(
+            key="xian-vm-wasm",
+            repo="xian-contracting",
+            display_name="@xian-tech/vm",
+            tag_glob="vm-wasm-v*",
+            tag_prefix="vm-wasm-v",
+            include_prefixes=UNITS["xian-vm-core"].include_prefixes,
+            exclude_prefixes=UNITS["xian-vm-core"].exclude_prefixes,
+            after_units=("xian-vm-core",),
+        ),
+        *(
+            ReleaseUnit(
+                key=name,
+                repo=name,
+                display_name=name,
+                tag_glob="v*",
+                tag_prefix="v",
+                exclude_prefixes=_unshipped(),
+                after_units=after,
+            )
+            for name, after in (
+                ("xian-wallet-cli", ()),
+                ("xian-wallet-mobile", ("xian-js",)),
+                ("xian-hub-web", ()),
+                ("xian-mcp-server", ()),
+                ("xian-dex", ("xian-js",)),
+                ("xian-bridge", ()),
+                ("xian-tg-bot", ()),
+                # The stack pins this commit, so a new version comes after it.
+                ("xian-dex-automation", ("xian-stack",)),
+                ("xian-deploy", ("xian-stack",)),
+            )
+        ),
+    )
+}
+
+# These follow package releases without a release of their own.
+CONSUMERS = (
+    "xian-contracts",
+    "xian-governance-web",
+    "xian-ide-web",
+    "xian-nft",
+    "xian-playground-web",
+    "xian-stable-protocol",
+    "xian-technology-web",
+    "xian-xips",
+)
+
+NPM_PACKAGES = {
+    "xian-js": tuple(f"@xian-tech/{Path(p).name}" for p in XIAN_JS_PUBLISHABLE_PACKAGE_PATHS),
+    "xian-compiler-core": ("@xian-tech/compiler",),
+    "xian-vm-wasm": ("@xian-tech/vm",),
+}
 
 SEMVER_RE = re.compile(
     r"^(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)"
@@ -292,6 +388,10 @@ def run_gh(*args: str) -> str:
     return run(["gh", *args], cwd=WORKSPACE_ROOT)
 
 
+def repo_config(name: str) -> RepoConfig:
+    return REPOS.get(name) or RepoConfig(name, WORKSPACE_ROOT / name)
+
+
 def fetch_repo(repo: RepoConfig) -> None:
     run_git(repo, "fetch", "--tags", "origin", capture=False)
 
@@ -315,7 +415,7 @@ def get_repo_state(repo: RepoConfig) -> RepoState:
 
 
 def latest_tag_for_unit(unit: ReleaseUnit) -> str | None:
-    repo = REPOS[unit.repo]
+    repo = repo_config(unit.repo)
     try:
         latest_tag = run_git(
             repo, "describe", "--tags", "--abbrev=0", "--match", unit.tag_glob, "origin/main"
@@ -361,7 +461,7 @@ def list_changed_files(repo: RepoConfig, latest_tag: str | None) -> list[str]:
 
 
 def relevant_changed_files(unit: ReleaseUnit, latest_tag: str | None) -> list[str]:
-    files = list_changed_files(REPOS[unit.repo], latest_tag)
+    files = list_changed_files(repo_config(unit.repo), latest_tag)
     selected: list[str] = []
     for path in files:
         if unit.include_prefixes and not any(
@@ -1140,18 +1240,21 @@ def required_repos_for_apply(plans: list[ReleasePlan]) -> set[str]:
     return required_repos
 
 
+def ensure_repo_ready(name: str, state: RepoState) -> None:
+    problems = []
+    if state.branch != "main":
+        problems.append(f"branch is {state.branch}")
+    if not state.clean:
+        problems.append("working tree is dirty")
+    if state.ahead != 0 or state.behind != 0 or state.head_sha != state.origin_sha:
+        problems.append(f"ahead/behind is {state.ahead}/{state.behind}")
+    if problems:
+        raise ReleaseError(f"{name}: " + ", ".join(problems))
+
+
 def ensure_apply_ready(repo_states: dict[str, RepoState], plans: list[ReleasePlan]) -> None:
     for repo_name in sorted(required_repos_for_apply(plans)):
-        state = repo_states[repo_name]
-        problems = []
-        if state.branch != "main":
-            problems.append(f"branch is {state.branch}")
-        if not state.clean:
-            problems.append("working tree is dirty")
-        if state.ahead != 0 or state.behind != 0 or state.head_sha != state.origin_sha:
-            problems.append(f"ahead/behind is {state.ahead}/{state.behind}")
-        if problems:
-            raise ReleaseError(f"{repo_name}: " + ", ".join(problems))
+        ensure_repo_ready(repo_name, repo_states[repo_name])
 
 
 def _parse_github_check_run(check_run: dict) -> GithubCheckRun:
@@ -1288,6 +1391,123 @@ def print_plan(plans: list[ReleasePlan]) -> None:
             print(f"   files: {preview}")
 
 
+def package_versions(plans: list[ReleasePlan]) -> dict[str, str]:
+    """The planned or latest released version of every published package."""
+    planned = {plan.unit.key: plan.target_version for plan in plans}
+    versions = {}
+    for unit in (*UNITS.values(), APPS["xian-vm-wasm"]):
+        if not repo_config(unit.repo).path.is_dir():
+            continue
+        version = planned.get(unit.key) or version_from_tag(unit, latest_tag_for_unit(unit))
+        if version is None:
+            continue
+        if unit.display_name.startswith("xian-tech-"):
+            versions[unit.display_name] = _python_version(version)
+        versions.update(dict.fromkeys(NPM_PACKAGES.get(unit.key, ()), version))
+    return versions
+
+
+def npm_pins(root: Path) -> dict[str, str]:
+    """Exact registry versions of Xian packages. A sibling checkout has none."""
+    path = root / "package.json"
+    package = read_json(path) if path.is_file() else {}
+    pins = {**package.get("dependencies", {}), **package.get("devDependencies", {})}
+    return {
+        name: pin
+        for name, pin in pins.items()
+        if name.startswith("@xian-tech/") and pin[0].isdigit()
+    }
+
+
+def outdated_npm(root: Path, versions: dict[str, str]) -> dict[str, str]:
+    pins = npm_pins(root)
+    return {name: versions[name] for name in pins if versions.get(name, pins[name]) != pins[name]}
+
+
+def unpublished(root: Path, versions: dict[str, str], published) -> list[str]:
+    """Packages this repository installs whose release is not live yet."""
+    names = sorted({*inputs.required(root, versions), *npm_pins(root)} & versions.keys())
+    return [f"{name} {versions[name]}" for name in names if not published(name, versions[name])]
+
+
+def package_notes(root: Path, versions: dict[str, str]) -> list[str]:
+    python = {f"{old} -> {new}" for _, old, new in inputs.outdated(root, versions)}
+    npm = {f"{name} -> {version}" for name, version in outdated_npm(root, versions).items()}
+    return ["raise: " + ", ".join(sorted(python | npm))] if python or npm else []
+
+
+def change_notes(unit: ReleaseUnit) -> list[str]:
+    tag = latest_tag_for_unit(unit)
+    files = relevant_changed_files(unit, tag)
+    if not files:
+        return []
+    workflow = repo_config(unit.repo).path / ".github/workflows/release.yml"
+    by_hand = "" if workflow.is_file() else ", released by hand"
+    return [f"{len(files)} file(s) changed since {tag}{by_hand}"]
+
+
+def app_waits(name: str, plans: list[ReleasePlan], versions, published) -> list[str]:
+    """Releases that must be live before this app or consumer can follow."""
+    # The plan already covers the packages that share a repository with the browser VM.
+    root = repo_config(name).path
+    waits = [] if name == "xian-vm-wasm" else unpublished(root, versions, published)
+    planned = {plan.unit.key: plan.target_version for plan in plans}
+    after = APPS[name].after_units if name in APPS else ()
+    waits += [f"{key} {planned[key]}" for key in after if key in planned]
+    return ["wait for: " + ", ".join(waits)] if waits else []
+
+
+def app_notes(name: str, plans: list[ReleasePlan], versions, published) -> list[str]:
+    """What an app or consumer still needs. Empty when it is up to date."""
+    root = repo_config(APPS[name].repo if name in APPS else name).path
+    if not root.is_dir():
+        return []
+    notes = change_notes(APPS[name]) if name in APPS else []
+    if name != "xian-vm-wasm":
+        notes += package_notes(root, versions)
+    return notes + app_waits(name, plans, versions, published) if notes else []
+
+
+def print_apps(plans: list[ReleasePlan], published=release_apps.published) -> None:
+    """List what a coordinated release leaves to the app repositories."""
+    versions = package_versions(plans)
+    notes = {name: app_notes(name, plans, versions, published) for name in (*APPS, *CONSUMERS)}
+    lines = [f"- {name}: " + "\n    ".join(found) for name, found in notes.items() if found]
+    if lines:
+        print("\nApps and consumers, not tagged by this script:", *lines, sep="\n")
+
+
+def app_repos() -> list[str]:
+    names = [name for name, unit in APPS.items() if unit.repo == name]
+    return [name for name in (*names, *CONSUMERS) if repo_config(name).path.is_dir()]
+
+
+def align_app(name: str, versions: dict[str, str]) -> None:
+    """Move an app to released packages. Its own tests decide whether to commit them."""
+    repo = repo_config(name)
+    ensure_repo_ready(name, get_repo_state(repo))
+    inputs.requirements(repo.path, versions)
+    if (repo.path / "uv.lock").is_file():
+        python = [project for project in versions if not project.startswith("@")]
+        refresh = [f"--refresh-package={project}" for project in python]
+        run(["uv", "lock", "--python", "3.14", *refresh], cwd=repo.path)
+    npm = [f"{package}@{version}" for package, version in outdated_npm(repo.path, versions).items()]
+    if npm:
+        flags = ["--package-lock-only", "--ignore-scripts", "--prefer-online", "--save-exact"]
+        run(["npm", "install", *flags, *npm], cwd=repo.path)
+    if not get_repo_state(repo).clean:
+        print(f"{name}: updated. Run its tests, then commit.")
+
+
+def align_apps(names: list[str], published=release_apps.published) -> None:
+    versions = package_versions([])
+    for name in names or app_repos():
+        waits = unpublished(repo_config(name).path, versions, published)
+        if waits:
+            raise ReleaseError(f"{name}: not published yet: " + ", ".join(waits))
+        align_app(name, versions)
+
+
 def _release_order(plans):
     participating = {p.unit.repo for p in plans}
     if participating.intersection((*inputs.RUNTIME, "xian-stack")):
@@ -1325,12 +1545,8 @@ def _sync_runtime(root, refs, plans):
     for plan in plans.values():
         if plan.unit.repo in ("xian-contracting", "xian-py"):
             changed.update(_package_locks(root, plan.unit.display_name, plan.target_version))
-    if root.name in ("xian-contracting", "xian-cli", "xian-abci") and "xian-vm-core" in plans:
-        version = plans["xian-vm-core"].target_version
-        changed.update(inputs.minimum(root, "xian-tech-vm-core", _python_version(version)))
-    if root.name == "xian-cli" and "xian-abci" in plans:
-        version = plans["xian-abci"].target_version
-        changed.update(inputs.minimum(root, "xian-tech-abci", _python_version(version)))
+    # Include earlier releases, or a range that one of them missed stays behind.
+    changed.update(inputs.requirements(root, package_versions(list(plans.values()))))
     if root.name == "xian-stack":
         changed.update(inputs.wheel_inputs(root, refs["xian-contracting"]))
     return changed
@@ -1521,6 +1737,13 @@ def parse_args() -> argparse.Namespace:
         help="Inspect the current local refs without fetching origin first.",
     )
 
+    align_parser = subparsers.add_parser(
+        "align", help="Move apps to the released packages without committing."
+    )
+    align_parser.add_argument(
+        "repos", nargs="*", metavar="repo", help="App to move. Default: every app checkout."
+    )
+
     subparsers.add_parser("prepare", help="Create local preparation commits without pushing.")
     subparsers.add_parser(
         "verify", help="Check all final inputs and GitHub results without tagging."
@@ -1541,6 +1764,13 @@ def main() -> None:
     args = parse_args()
     fetch = not getattr(args, "no_fetch", False)
     repo_states = collect_repo_states(fetch=fetch)
+    if fetch and args.command in ("plan", "align"):
+        with ThreadPoolExecutor() as pool:
+            others = [repo_config(name) for name in app_repos() if name not in REPOS]
+            list(pool.map(fetch_repo, others))
+    if args.command == "align":
+        align_apps(args.repos)
+        return
     plans = plan_releases(
         repo_states,
         bump=args.bump,
@@ -1552,6 +1782,8 @@ def main() -> None:
     if args.command == "plan":
         print_repo_warnings(repo_states)
         print_plan(plans)
+        if fetch:
+            print_apps(plans)
         return
 
     if not plans:

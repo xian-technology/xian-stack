@@ -6,36 +6,18 @@ The releasable repos in the Xian workspace now use tag-driven GitHub Actions wor
 Python packages publish through PyPI Trusted Publishing, npm packages publish from
 tag pushes, and `xian-stack` publishes GHCR images from an explicit manifest.
 
-Recommended release order:
+`scripts/release_orchestrator.py` holds the release order. Print it for the
+current sources instead of copying it into a document.
 
-1. `xian-contracting` shared packages:
-   - `accounts-vX.Y.Z`
-   - `runtime-types-vX.Y.Z`
-   - `compiler-core-vX.Y.Z`
-   - `vm-core-vX.Y.Z`
-2. `xian-contracting`:
-   - `contracting-vX.Y.Z`
-3. `xian-py`:
-   - `vX.Y.Z`
-4. `xian-abci`:
-   - `vX.Y.Z`
-5. `xian-cli`:
-   - `vX.Y.Z`
-6. `xian-linter`:
-   - `vX.Y.Z`
-7. `xian-js`:
-   - `vX.Y.Z`
-   - publishes `@xian-tech/types`, `@xian-tech/client`,
-     `@xian-tech/dex`, `@xian-tech/provider`, and `@xian-tech/web-kit` from the same tag
-8. `xian-wallet-browser`:
-   - `vX.Y.Z`
-9. `xian-stack`:
-   - `vX.Y.Z`
+```bash
+python3 scripts/release_orchestrator.py plan
+```
 
-`xian-wallet-browser` intentionally rolls after `xian-js` because its release build
-checks out sibling `xian-js` sources. `xian-stack` stays last because its release
-manifest pins exact component refs and should be updated after upstream release
-commits exist on `main`.
+A package can be tagged once every package it installs is live on PyPI or npm.
+A pushed tag alone is not enough, because the release workflows install from
+the registries. `xian-stack` is the last core release because its manifest pins
+the exact commits of the others. `xian-dex-automation` and `xian-deploy`
+follow the stack.
 
 The VM wheel includes the native compiler and transaction admission code.
 Changes to either select a VM release. The browser VM package
@@ -53,6 +35,9 @@ These harness defaults do not change ordinary node block-policy defaults.
 
 Use the local orchestrator in `xian-stack` to release changed components and
 promote prereleases. `<workspace>` is the directory that holds the sibling repos.
+
+Lockfiles, tests, docs, READMEs and CI workflows are not part of a Python
+package, so a change to them alone does not plan a new version.
 
 ### Plan and prepare
 
@@ -72,7 +57,8 @@ Review the plan before running `prepare`. Preparation creates **local
 commits** in provider order without pushing branches or tags. It groups
 shared Python packages on a single contracting commit. It aligns the
 compiler and VM package versions, Cargo and npm locks, downstream Python
-locks, SDK manifests and workflow checkout revisions. Runtime preparation
+locks, SDK manifests and workflow checkout revisions. It moves both limits of
+every Xian version range to the planned or latest release. Runtime preparation
 includes dependent lock and pin updates even in repositories without
 a planned tag. DEX automation remains a qualification input only.
 A failure can leave completed local commits and unfinished changes.
@@ -146,19 +132,29 @@ skipped; GitHub Release events build the fork's GHCR images and integration
 artifacts. Keep the Xian release orchestrator focused on the package and stack
 repos whose workflows are tag-driven from `origin/main`.
 
-## Independent App Releases
+## App Releases
 
-`xian-wallet-mobile` and `xian-hub-web` also have tag-driven GitHub
-Release workflows, but they are not part of the coordinated stack image release
-order. Release them only when their own repo has release-relevant changes, after
-their `main` validation is green:
+`plan` also lists every app with unreleased changes, the version ranges that
+are behind, and the packages that must be live first. The script never tags an
+app. After the packages are published, move the apps to them:
 
-- `xian-wallet-mobile`: push `vX.Y.Z`; the workflow validates version metadata,
-  builds sibling `xian-js`, runs typecheck/tests, exports the Android bundle,
-  and attaches checksummed artifacts to the GitHub Release.
-- `xian-hub-web`: push `vX.Y.Z`; the workflow validates
-  `pyproject.toml`, runs Ruff/unit/Reflex export checks, builds Python
-  distributions, and attaches them to the GitHub Release.
+```bash
+python3 scripts/release_orchestrator.py align xian-dex xian-hub-web
+```
+
+`align` edits the version ranges and refreshes the lockfiles. Without names it
+covers every app and website checkout. It leaves the changes uncommitted. Run
+the app's own checks, update its pinned checkout revisions and version, and
+commit. Push `vX.Y.Z` once the main validation is green. Follow the app's
+README for generated files, such as the homepage VM in `xian-technology-web`.
+
+`xian-bridge`, `xian-deploy` and `xian-tg-bot` have no release workflow. `plan`
+marks them as released by hand. Push the tag and create the GitHub release:
+
+```bash
+gh release create vX.Y.Z --repo xian-technology/<repo> --verify-tag \
+  --title "<repo> X.Y.Z" --notes-file notes.md
+```
 
 ## Python Package Releases
 
