@@ -84,7 +84,27 @@ async def crash_recovery(runner, session):
         arm.unlink(missing_ok=True)
         runner.native.fault_dir.pop(native_node)
         await runner.restart_node_runtime(session, node)
-    return {"contract": contract, "boundaries": checks}
+    return {
+        "contract": contract,
+        "boundaries": checks,
+        "power_loss": await power_loss(runner, session),
+    }
+
+
+async def power_loss(runner, session):
+    """Every process of every validator dies at the same moment. Nobody is left to sync from."""
+    native = runner.native
+    tip = max([await height(session, node) for node in runner.nodes])
+    kept = await rpc(session, runner.nodes[0], "block", height=tip)
+    for process in (*native.nodes.values(), *native.apps.values()):
+        process.kill()
+    await asyncio.gather(*(runner.stop_node_runtime(node) for node in runner.nodes))
+    await native.start_nodes(native.network.nodes)
+    for node in runner.nodes:
+        await wait_height(session, node, tip + 3)
+        block = await rpc(session, node, "block", height=tip)
+        require(block["block_id"] == kept["block_id"], f"{node.moniker}: lost block {tip}")
+    return {"height": tip, "anchor": await agreement(session, runner.nodes)}
 
 
 @dataclass(frozen=True)
