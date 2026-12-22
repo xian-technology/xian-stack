@@ -44,12 +44,12 @@ Use current sibling checkouts, the stack development environment, Docker and
 the local release binary. Run this separately from other five-node suites.
 
 ```bash
-docker build -f docker/postgraphile.Dockerfile -t xian-postgraphile:local .
-XIAN_SYSTEM_CONTRACTS_ROOT="$PWD/../xian-configs/contracts" \
-  uv run --locked python scripts/rehearse-graphql.py --image xian-postgraphile:local
+make graphql-rehearsal
 ```
 
-The runner accepts `--malachite-node-bin` and `--port-offset`. It owns five
+`make release-safety` ends with it. The script behind it,
+`scripts/rehearse-graphql.py`, accepts `--malachite-node-bin` and
+`--port-offset`. It owns five
 disposable validators and a new PostgreSQL 18.7 database, checks 500 chi per
 XIAN, tests mismatched metadata and sessions, revokes a reader grant, stalls
 index writes, stops PostgreSQL and stops the RPC node. It checks an indexed
