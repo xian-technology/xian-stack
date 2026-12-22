@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -198,6 +199,74 @@ def test_existing_empty_key_is_not_replaced(tmp_path, contents):
     with pytest.raises(RuntimeError, match="empty.*restore"):
         dex_automation_backend._ensure_wallet_key(path)
     assert path.read_text() == contents
+
+
+def test_new_key_is_private_from_its_first_byte(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "chmod", lambda *_: None)
+    previous = os.umask(0o022)
+    try:
+        dex_automation_backend._ensure_wallet_key(tmp_path / "wallet.key")
+    finally:
+        os.umask(previous)
+    assert len(bytes.fromhex((tmp_path / "wallet.key").read_text())) == 32
+    assert (tmp_path / "wallet.key").stat().st_mode & 0o777 == 0o600
+
+
+def test_failed_key_write_leaves_no_partial_key(tmp_path):
+    script = (
+        "import resource, signal, sys; from pathlib import Path\n"
+        f"sys.path.insert(0, {str(Path(dex_automation_backend.__file__).parent)!r})\n"
+        "import dex_automation_backend as backend\n"
+        "signal.signal(signal.SIGXFSZ, signal.SIG_IGN)\n"
+        "resource.setrlimit(resource.RLIMIT_FSIZE, (10, 10))\n"
+        f"backend._ensure_wallet_key(Path({str(tmp_path / 'wallet.key')!r}))\n"
+    )
+    failed = subprocess.run([sys.executable, "-B", "-c", script], capture_output=True, text=True)
+    assert "File too large" in failed.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.fixture
+def service_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(dex_automation_backend, "_PID_PATH", tmp_path / "service.pid")
+    monkeypatch.setattr(dex_automation_backend, "_LOG_PATH", tmp_path / "service.log")
+    monkeypatch.setattr(dex_automation_backend, "_credential_metadata", lambda env: {})
+    return tmp_path
+
+
+def test_stop_leaves_an_unrelated_process_with_a_reused_pid_alone(service_files):
+    stranger = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    try:
+        dex_automation_backend._PID_PATH.write_text(str(stranger.pid))
+        result = dex_automation_backend.stop_dex_automation_runtime(
+            bind_host="127.0.0.1", port=1, env={}
+        )
+        assert stranger.poll() is None
+        assert result["dex_automation_running"] is False
+        assert not dex_automation_backend._PID_PATH.exists()
+    finally:
+        stranger.kill()
+        stranger.wait()
+
+
+def test_stop_ends_the_captured_service(service_files):
+    capture = Path(dex_automation_backend.__file__).with_name("log_capture.py")
+    log = str(dex_automation_backend._LOG_PATH)
+    service = subprocess.Popen(
+        [sys.executable, str(capture), "--log", log, "--", "sleep", "60"], start_new_session=True
+    )
+    try:
+        dex_automation_backend._PID_PATH.write_text(str(service.pid))
+        place = {"bind_host": "127.0.0.1", "port": 1, "env": {}}
+        assert dex_automation_backend.get_dex_automation_status(**place)["dex_automation_running"]
+        started = time.monotonic()
+        stopped = dex_automation_backend.stop_dex_automation_runtime(**place)
+        assert time.monotonic() - started < 8  # a dead child of this process is not running
+        assert stopped["dex_automation_running"] is False
+        assert service.wait(timeout=1) != 0
+    finally:
+        service.kill()
+        service.wait()
 
 
 def test_existing_config_does_not_generate_a_default_key(tmp_path, monkeypatch):
