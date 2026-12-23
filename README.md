@@ -184,7 +184,6 @@ make validate
 make smoke
 ```
 
-The DEX automation backend tests use the sibling checkout’s locked environment.
 `make smoke` builds the native executables and checks transaction relay and
 restart without an existing localnet.
 

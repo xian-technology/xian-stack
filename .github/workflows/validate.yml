@@ -75,11 +75,6 @@ jobs:
         working-directory: xian-stack
         run: uv sync --locked --group dev
 
-      # The backend reads credential metadata through the service's own environment.
-      - name: Sync the DEX automation service environment
-        working-directory: xian-dex-automation
-        run: uv sync --locked
-
       - name: Ruff lint
         working-directory: xian-stack
         run: uv run --locked ruff check .

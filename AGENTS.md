@@ -40,8 +40,7 @@
 - Preflight: `make validate`
 - Lint and tests (CI runs them): `uv sync --locked --group dev`, then
   `uv run --locked ruff check .`, `uv run --locked ruff format --check .` and
-  `uv run --locked pytest -q`. Sync the `xian-dex-automation` sibling for the
-  automation backend tests.
+  `uv run --locked pytest -q`.
 - Native runtime smoke: `make smoke`
 - Five-validator validation: `make localnet-e2e LOCALNET_E2E_SUITE=full`
 - Inspect resolved paths: `make print-env`
