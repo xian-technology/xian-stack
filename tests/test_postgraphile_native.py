@@ -375,6 +375,48 @@ def test_public_queries_enforce_operation_limits(native_graphql, query, variable
     assert result["errors"][0]["extensions"]["code"] == "QUERY_LIMIT", result
 
 
+def test_public_answer_size_is_limited(native_graphql):
+    """Few fields can repeat a large text column often enough to exhaust the server."""
+    command(
+        "docker",
+        "exec",
+        native_graphql["database"],
+        "psql",
+        "-U",
+        "xian",
+        "-d",
+        "xian",
+        "-c",
+        "INSERT INTO contracts"
+        "(name, last_tx_hash, submitted_at_block, submitted_at, source, xsc001)"
+        " SELECT 'con_large_' || n, 'tx-1', 1, '2026-01-01Z', repeat('x', 1000000), false"
+        " FROM generate_series(1, 4) n",
+    )
+
+    def answer(copies):
+        fields = " ".join(f"a{index}: source" for index in range(copies))
+        query = (
+            f"{{ allContracts(first: 4, condition: {{xsc001: false}}) {{ nodes {{ {fields} }} }} }}"
+        )
+        request = Request(
+            native_graphql["url"],
+            data=json.dumps({"query": query}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urlopen(request, timeout=30) as response:
+                return response.read()
+        except HTTPError as error:
+            return error.read()
+
+    allowed = answer(8)
+    assert 32_000_000 < len(allowed) < 32 * 1024 * 1024
+    assert "errors" not in json.loads(allowed)
+    refused = json.loads(answer(9))
+    assert refused.get("data") is None
+    assert [error["extensions"]["code"] for error in refused["errors"]] == ["QUERY_LIMIT"]
+
+
 def test_public_schema_introspection_stays_available(native_graphql):
     """The query of GraphiQL and code generators, in the longest form they send."""
     script = (

@@ -14,6 +14,8 @@ const MAX_OFFSET = 10000;
 const MAX_DEPTH = 12;
 const MAX_COST = 20000;
 const AGGREGATE_COST = 200;
+// The SDKs refuse a longer answer as well.
+const MAX_ANSWER_BYTES = 32 * 1024 * 1024;
 // One full introspection query selects about 240 fields and fragments.
 const INTROSPECTION_COST = 50;
 
@@ -99,6 +101,27 @@ function enforceBudget(schema, document, operation, variables) {
   );
 }
 
+/** The bytes left of `budget` after writing `value` as JSON; stops once it is spent. */
+export function remainingBytes(value, budget) {
+  if (value === null || typeof value !== "object") {
+    return budget - Buffer.byteLength(JSON.stringify(value) ?? "null");
+  }
+  let left = budget - 2;
+  for (const key of Object.keys(value)) {
+    if (left < 0) break;
+    left = Array.isArray(value) ? left - 1 : remainingBytes(key, left) - 2;
+    left = remainingBytes(value[key], left);
+  }
+  return left;
+}
+
+// Repeated fields share one text in memory, so check before the answer is written out.
+async function limitAnswer(pending) {
+  const result = await pending;
+  if (!result.data || remainingBytes(result.data, MAX_ANSWER_BYTES) >= 0) return result;
+  return { errors: [queryLimit(`Answer exceeds ${MAX_ANSWER_BYTES} bytes, request fewer rows`)] };
+}
+
 export const QueryLimitsPlugin = {
   name: "XianQueryLimits",
   version: "1.0.0",
@@ -119,7 +142,7 @@ export const QueryLimitsPlugin = {
           if (error instanceof GraphQLError) return { errors: [error] };
           throw error;
         }
-        return next();
+        return limitAnswer(next());
       },
     },
   },
