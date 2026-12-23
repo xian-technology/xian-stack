@@ -57,9 +57,20 @@ async def wait_for_height(rpc, index, target):
             await asyncio.sleep(0.25)
 
 
-async def start(net, rpc, target):
-    net.start()
+async def all_nodes_at(rpc, target):
     await asyncio.gather(*(wait_for_height(rpc, i, target) for i in range(rpc.node_count)))
+
+
+async def start(net, rpc, target):
+    """Return once every node holds the target and a block made after this start.
+
+    A restarted network can already be past the target while its validators still
+    reconnect. Its first block then takes longer than a node waits for a commit.
+    """
+    net.start()
+    await all_nodes_at(rpc, target)
+    stored = await asyncio.gather(*(rpc.height(i) for i in range(rpc.node_count)))
+    await all_nodes_at(rpc, max(stored) + 1)
 
 
 def sponsor(network):

@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
 from localnet_e2e_support import E2EError
-from validator_rehearsal import check_votes, wait_for_height
+from validator_rehearsal import check_votes, start, wait_for_height
 
 
 def test_every_signer_must_participate_after_rejoining():
@@ -29,6 +29,20 @@ def test_startup_waits_through_connection_refusal_and_slow_sync():
     rpc = SimpleNamespace(height=AsyncMock(side_effect=[ConnectionRefusedError(), 3, 5]))
     asyncio.run(wait_for_height(rpc, 4, 5))
     assert rpc.height.await_count == 3
+
+
+def test_a_restart_is_over_only_when_the_network_makes_a_new_block():
+    # The stopped network had already passed the wanted height.
+    replies = {node: iter([7, 7, 7, 8, 8, 8]) for node in range(2)}
+    seen = {}
+
+    async def height(node):
+        seen[node] = next(replies[node])
+        return seen[node]
+
+    net = SimpleNamespace(start=lambda: None)
+    asyncio.run(start(net, SimpleNamespace(height=height, node_count=2), 5))
+    assert seen == {0: 8, 1: 8}
 
 
 def test_rehearsal_rejects_an_image_with_embedded_python(monkeypatch):
