@@ -18,7 +18,7 @@ from verify_release_reproducibility import (
     expected_platform_refs,
     mismatch_reasons,
     normalized_image_config,
-    oci_manifest_digest,
+    oci_image_config,
 )
 
 
@@ -94,7 +94,7 @@ class VerifyReleaseReproducibilityTests(unittest.TestCase):
             "ghcr.io/xian-technology/xian-node@sha256:" + "1" * 64,
         )
 
-    def test_oci_manifest_digest_reads_single_manifest_archive(self) -> None:
+    def test_oci_image_config_reads_single_manifest_archive(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             archive_path = Path(tmp_dir) / "image.tar"
             config_digest = "sha256:" + "b" * 64
@@ -124,7 +124,7 @@ class VerifyReleaseReproducibilityTests(unittest.TestCase):
                     info = tarfile.TarInfo(name=name)
                     info.size = len(encoded)
                     archive.addfile(info, io.BytesIO(encoded))
-            self.assertEqual(oci_manifest_digest(archive_path), manifest_digest)
+            self.assertEqual(oci_image_config(archive_path), (manifest_digest, config_payload))
 
     def test_expected_image_labels_requires_labels_for_each_target(self) -> None:
         payload = {

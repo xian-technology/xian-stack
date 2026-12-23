@@ -13,14 +13,14 @@ import sys
 import time
 from collections import Counter
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import aiohttp
 from localnet_common import E2EClient, compare_app_hash_window, fetch_json, simulated_chi_supply
-from localnet_e2e_support import submission_refused
+from localnet_e2e_support import deadline_value, submission_refused
 from xian_runtime_types.decimal import ContractingDecimal
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -893,21 +893,6 @@ def read_fixture(path: str) -> str:
 def derive_wallet(seed: str, label: str) -> Wallet:
     digest = hashlib.sha256(f"{seed}:{label}".encode("utf-8")).hexdigest()
     return Wallet(private_key=digest)
-
-
-def deadline_value(*, seconds_from_now: int) -> dict[str, list[int]]:
-    future = datetime.now(UTC) + timedelta(seconds=seconds_from_now)
-    return {
-        "__time__": [
-            future.year,
-            future.month,
-            future.day,
-            future.hour,
-            future.minute,
-            future.second,
-            future.microsecond,
-        ]
-    }
 
 
 def broadcast_response_tx_hash(response: Any) -> str | None:

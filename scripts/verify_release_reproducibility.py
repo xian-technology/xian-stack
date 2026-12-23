@@ -143,10 +143,6 @@ def oci_image_config(archive_path: Path) -> tuple[str, dict]:
         return digest, _read_oci_blob(archive, config_digest)
 
 
-def oci_manifest_digest(archive_path: Path) -> str:
-    return oci_image_config(archive_path)[0]
-
-
 def remote_image_config(ref: str) -> dict:
     output = subprocess.run(
         [

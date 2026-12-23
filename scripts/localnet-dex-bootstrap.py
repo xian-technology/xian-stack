@@ -10,13 +10,12 @@ import os
 import re
 import sys
 import time
-from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from urllib.request import urlopen
 
-from localnet_e2e_support import finalized_receipt
+from localnet_e2e_support import deadline_value, finalized_receipt
 from xian_py.config import XianClientConfig
 from xian_py.models import TransactionSubmission
 from xian_py.wallet import Wallet
@@ -133,21 +132,6 @@ def wait_for_rpc_ready(rpc_url: str, *, timeout_seconds: float) -> None:
             last_error = exc
         time.sleep(1.0)
     raise DexBootstrapError(f"localnet RPC did not become ready at {rpc_url}") from last_error
-
-
-def deadline_value(*, seconds_from_now: int) -> dict[str, list[int]]:
-    future = datetime.now(UTC) + timedelta(seconds=seconds_from_now)
-    return {
-        "__time__": [
-            future.year,
-            future.month,
-            future.day,
-            future.hour,
-            future.minute,
-            future.second,
-            future.microsecond,
-        ]
-    }
 
 
 def validate_contract_name(value: str, *, label: str) -> str:

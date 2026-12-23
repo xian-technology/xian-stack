@@ -1863,39 +1863,6 @@ class ApplicationChecks:
 
         raise E2EError(f"{label}: broadcast failed on all healthy nodes; errors={errors[-5:]}")
 
-    async def submit_contract_with_broadcast_failover(
-        self,
-        session: aiohttp.ClientSession,
-        wallet: Wallet,
-        *,
-        name: str,
-        code: str,
-        args: dict[str, Any] | None = None,
-        preferred_index: int | None,
-        excluded_indices: set[int] | None,
-        label: str,
-        chi: int | None = None,
-        timeout_seconds: float | None = None,
-    ) -> TransactionSubmission:
-        kwargs: dict[str, Any] = {
-            "name": name,
-            "code": code,
-        }
-        if args:
-            kwargs["constructor_args"] = args
-        return await self.send_tx_with_broadcast_failover(
-            session,
-            wallet,
-            "submission",
-            "submit_contract",
-            kwargs,
-            preferred_index=preferred_index,
-            excluded_indices=excluded_indices,
-            chi=chi,
-            label=label,
-            timeout_seconds=timeout_seconds,
-        )
-
     async def wait_for_governance_proposal_status(
         self,
         client: XianAsync,
@@ -1913,24 +1880,6 @@ class ApplicationChecks:
                 ),
                 expected_status=expected_status,
                 label=f"governance proposal {proposal_id}",
-                timeout_seconds=timeout_seconds,
-            )
-        except RuntimeError as exc:
-            raise E2EError(str(exc)) from exc
-
-    async def wait_for_members_vote_status(
-        self,
-        client: XianAsync,
-        proposal_id: int,
-        *,
-        expected_status: str,
-        timeout_seconds: float = 15.0,
-    ) -> dict[str, Any]:
-        try:
-            return await wait_for_status(
-                lambda: client.get_state("validators", "votes", proposal_id),
-                expected_status=expected_status,
-                label=f"members vote {proposal_id}",
                 timeout_seconds=timeout_seconds,
             )
         except RuntimeError as exc:

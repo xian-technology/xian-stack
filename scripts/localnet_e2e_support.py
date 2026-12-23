@@ -4,7 +4,7 @@ import base64
 import hashlib
 import json
 import os
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -105,6 +105,22 @@ def normalize_value(value: Any) -> Any:
     if isinstance(value, list):
         return [normalize_value(item) for item in value]
     return value
+
+
+def deadline_value(*, seconds_from_now: int) -> dict[str, list[int]]:
+    """Return a UTC deadline in the time format of the contract VM."""
+    future = datetime.now(UTC) + timedelta(seconds=seconds_from_now)
+    return {
+        "__time__": [
+            future.year,
+            future.month,
+            future.day,
+            future.hour,
+            future.minute,
+            future.second,
+            future.microsecond,
+        ]
+    }
 
 
 def parse_json_stdout(stdout: str, *, label: str) -> Any:

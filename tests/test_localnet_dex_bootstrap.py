@@ -7,6 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
+import localnet_e2e_support
 import pytest
 
 
@@ -125,7 +126,7 @@ def test_deadline_value_uses_xian_vm_time_payload(monkeypatch) -> None:
             assert tz is UTC
             return datetime(2026, 5, 21, 12, 0, 30, 123456, tzinfo=UTC)
 
-    monkeypatch.setattr(bootstrap, "datetime", FixedDateTime)
+    monkeypatch.setattr(localnet_e2e_support, "datetime", FixedDateTime)
 
     assert bootstrap.deadline_value(seconds_from_now=90) == {
         "__time__": [2026, 5, 21, 12, 2, 0, 123456]
