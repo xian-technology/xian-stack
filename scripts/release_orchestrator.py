@@ -330,6 +330,7 @@ APPS = {
 # These follow package releases without a release of their own.
 CONSUMERS = (
     "xian-contracts",
+    "xian-dao",
     "xian-governance-web",
     "xian-ide-web",
     "xian-nft",
