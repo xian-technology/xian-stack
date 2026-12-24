@@ -684,7 +684,7 @@ dev = [
 
 [[package]]
 name = "xian-tech-py"
-version = "0.8.0"
+version = "0.8.1"
 source = { editable = "../xian-py" }
 dependencies = [
     { name = "aiohttp" },
