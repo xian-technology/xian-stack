@@ -48,7 +48,9 @@ async def simulated_chi_supply(
             rpc_url, payload, vm_profile="xian_vm_v2", session=session
         )
         if simulation.get("result") != SIMULATION_CAPACITY_ERROR:
-            return chi_to_supply(int(simulation["chi_used"]))
+            return chi_to_supply(
+                int(simulation["chi_used"]), payload.get("contract"), payload.get("function")
+            )
         if attempt < 5:
             await asyncio.sleep(0.05 * 2**attempt)
     raise E2EError(f"{rpc_url}: {SIMULATION_CAPACITY_ERROR}")
@@ -88,7 +90,7 @@ class E2EClient(XianAsync):
     async def send_tx(self, contract, function, kwargs, chi=None, nonce=None, **options):
         if chi is None:
             estimate = await self.estimate_chi(contract, function, kwargs, nonce=nonce)
-            chi = chi_to_supply(estimate["estimated"])
+            chi = chi_to_supply(estimate["estimated"], contract, function)
         return await super().send_tx(contract, function, kwargs, chi=chi, nonce=nonce, **options)
 
 

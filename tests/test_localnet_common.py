@@ -4,7 +4,7 @@ import asyncio
 from unittest.mock import AsyncMock, patch
 
 from localnet_common import SIMULATION_CAPACITY_ERROR, E2EClient, simulated_chi_supply
-from xian_py import CHI_ESTIMATE_MARGIN
+from xian_py import CHI_ESTIMATE_MARGIN, WITHDRAWAL_CHI_MARGIN
 from xian_py.wallet import Wallet
 from xian_py.xian_async import XianAsync
 
@@ -13,10 +13,10 @@ def _client() -> E2EClient:
     return E2EClient("http://node", chain_id="xian-local-1", wallet=Wallet())
 
 
-def _send(client: E2EClient, **options):
+def _send(client: E2EClient, call=("con_probe", "fail"), **options):
     async def run():
         try:
-            return await client.send_tx("con_probe", "fail", {}, **options)
+            return await client.send_tx(*call, {}, **options)
         finally:
             await client.close()
 
@@ -57,6 +57,22 @@ def test_simulated_chi_supply_sizes_a_failing_payload():
 
     assert supply == 40 + CHI_ESTIMATE_MARGIN
     assert simulate.await_args.args == ("http://node", payload)
+
+
+def test_a_withdrawal_is_sized_with_the_larger_margin():
+    call = {"contract": "validators", "function": "undelegate"}
+    simulate = AsyncMock(return_value={"status": 0, "chi_used": 40})
+    with patch("localnet_common.tr.simulate_tx_async", simulate):
+        supply = asyncio.run(simulated_chi_supply(None, "http://node", call))
+    assert supply == 40 + WITHDRAWAL_CHI_MARGIN
+
+    client = _client()
+    with (
+        patch.object(XianAsync, "estimate_chi", AsyncMock(return_value={"estimated": 321})),
+        patch.object(XianAsync, "send_tx", AsyncMock()) as send,
+    ):
+        _send(client, call=("validators", "undelegate"))
+    assert send.await_args.kwargs["chi"] == 321 + WITHDRAWAL_CHI_MARGIN
 
 
 def test_simulated_chi_supply_retries_capacity_response_before_pricing():
