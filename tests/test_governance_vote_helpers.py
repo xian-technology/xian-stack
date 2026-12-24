@@ -4,6 +4,7 @@ import asyncio
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1] / "scripts"))
 
@@ -118,6 +119,42 @@ class GovernanceVoteHelpersTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual("approved", status["status"])
         self.assertEqual(42, status["yes_weight"])
+
+    async def test_freshest_open_status_counts_the_most_votes_then_weight(self) -> None:
+        cases = {
+            "no votes count too": ({"yes": 2}, {"yes": 1, "no": 2}),
+            "governance field names": (
+                {"yes_votes": 2, "no_votes": 1},
+                {"yes_votes": 1, "no_votes": 3},
+            ),
+            "weight decides between equal counts": (
+                {"yes": 2, "yes_weight": 20, "no_weight": 0},
+                {"yes": 2, "yes_weight": 10, "no_weight": 15},
+            ),
+            "a missing count is zero": ({"yes": 1}, {"yes": 1, "no": 1, "yes_weight": 0}),
+            "a missing yes count is zero": ({"no": 1}, {"yes": 1, "no": 1}),
+            "an empty count is zero": (
+                {"yes": None, "no": None, "yes_weight": None, "no_weight": None},
+                {"yes": 0, "no": 0, "yes_weight": 1, "no_weight": 0},
+            ),
+            "a missing yes weight is zero": (
+                {"yes": 1, "no_weight": 0},
+                {"yes": 1, "no_weight": 0, "yes_weight": 1},
+            ),
+            "a missing no weight is zero": (
+                {"yes": 1, "yes_weight": 0},
+                {"yes": 1, "yes_weight": 0, "no_weight": 1},
+            ),
+        }
+        for name, (stale, fresh) in cases.items():
+            readers = [
+                AsyncMock(return_value={"status": "pending", **fields}) for fields in (stale, fresh)
+            ]
+            with self.subTest(name):
+                status = await read_freshest_status(
+                    readers, completed_statuses={"approved"}, label="vote"
+                )
+                self.assertEqual({"status": "pending", **fresh}, status)
 
     async def test_freshest_status_ignores_failed_reader(self) -> None:
         async def failed_reader() -> dict[str, int | str]:

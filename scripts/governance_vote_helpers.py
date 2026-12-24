@@ -51,13 +51,12 @@ async def wait_for_policy_effects(
     )
 
 
-def vote_status_progress(status: dict[str, Any]) -> tuple[int, int, int]:
+def vote_status_progress(status: dict[str, Any]) -> tuple[int, int]:
     yes_votes = int(status.get("yes_votes", status.get("yes", 0)) or 0)
     no_votes = int(status.get("no_votes", status.get("no", 0)) or 0)
     yes_weight = int(status.get("yes_weight", 0) or 0)
     no_weight = int(status.get("no_weight", 0) or 0)
-    voters = status.get("voters") or []
-    return yes_votes + no_votes, yes_weight + no_weight, len(voters)
+    return yes_votes + no_votes, yes_weight + no_weight
 
 
 async def read_freshest_status(

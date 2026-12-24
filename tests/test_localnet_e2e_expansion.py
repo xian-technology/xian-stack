@@ -1331,7 +1331,6 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
             "no": 0,
             "yes_weight": 0,
             "no_weight": 0,
-            "voters": [],
         }
         send_labels = []
 
@@ -1357,7 +1356,6 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
                         "status": "pending",
                         "yes": 3,
                         "yes_weight": 30,
-                        "voters": ["node0", "node1", "node2"],
                     }
                 return copy.deepcopy(state)
 
@@ -1384,13 +1382,11 @@ class LocalnetE2EExpansionTests(unittest.TestCase):
                         "status": "pending",
                         "yes": 1,
                         "yes_weight": 10,
-                        "voters": [client.name],
                     }
                 )
             elif function == "vote":
                 state["yes"] += 1
                 state["yes_weight"] += 10 if client.name != "node3" else 12
-                state["voters"].append(client.name)
                 if state["yes"] == 4:
                     state["status"] = "approved"
             else:
