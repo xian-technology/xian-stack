@@ -517,6 +517,8 @@ class ReleaseOrchestratorGithubCheckTests(unittest.TestCase):
         failed = {"name": "late-check", "status": "completed", "conclusion": "failure"}
 
         def gh(_command, *args):
+            if "/actions/runs?" in args[-1]:
+                return json.dumps({"workflow_runs": []})
             pages = [{"check_runs": [green]}]
             if any("repos/xian-technology/xian-js/" in argument for argument in args):
                 pages.append({"check_runs": [failed]})
@@ -525,6 +527,39 @@ class ReleaseOrchestratorGithubCheckTests(unittest.TestCase):
         with patch.object(orchestrator, "run_gh", side_effect=gh):
             with self.assertRaisesRegex(orchestrator.ReleaseError, "xian-js.*late-check"):
                 orchestrator.ensure_github_checks_green(states, [release_plan()])
+
+    def test_a_resumed_release_does_not_wait_for_the_release_runs_it_started(self) -> None:
+        """Other units can share the commit of a tag whose release workflow still runs."""
+        states = {name: repo_state("a" * 40) for name in ("xian-configs", "xian-js")}
+        checks = [
+            {"name": name, "status": status, "conclusion": conclusion, "check_suite": {"id": suite}}
+            for name, status, conclusion, suite in (
+                ("validate", "completed", "success", 1),
+                ("build-rust-wheels", "in_progress", None, 2),
+            )
+        ]
+
+        def verify(branch, status):
+            runs = [
+                {"check_suite_id": 1, "head_branch": "main", "status": "completed"},
+                {"check_suite_id": 2, "head_branch": branch, "status": status},
+            ]
+
+            def gh(*args):
+                if "/check-runs" in args[-1]:
+                    return json.dumps([{"check_runs": checks}])
+                return json.dumps({"workflow_runs": runs})
+
+            with patch.object(orchestrator, "run_gh", side_effect=gh):
+                orchestrator.ensure_github_checks_green(states, [release_plan()])
+
+        verify("vm-core-v0.4.0", "in_progress")
+        # Unfinished work on main still blocks, and so does a release that ended badly.
+        with self.assertRaisesRegex(orchestrator.ReleaseError, "build-rust-wheels: in_progress"):
+            verify("main", "in_progress")
+        checks[1].update(status="completed", conclusion="failure")
+        with self.assertRaisesRegex(orchestrator.ReleaseError, "build-rust-wheels.*failure"):
+            verify("vm-core-v0.4.0", "completed")
 
     def test_latest_check_runs_by_name_uses_latest_attempt(self) -> None:
         stale = check_run(conclusion="failure", database_id=1)

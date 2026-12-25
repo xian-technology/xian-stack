@@ -1018,6 +1018,18 @@ def _parse_github_check_run(check_run: dict) -> GithubCheckRun:
     )
 
 
+def unfinished_tag_suites(repo_name: str, sha: str) -> set[int]:
+    """Check suites of tags still on their way. `apply` waits for those releases itself."""
+    endpoint = (
+        f"repos/{GITHUB_OWNER}/{repo_name}/actions/runs?event=push&head_sha={sha}&per_page=100"
+    )
+    return {
+        run_["check_suite_id"]
+        for run_ in json.loads(run_gh("api", endpoint))["workflow_runs"]
+        if run_["head_branch"] != "main" and run_["status"] != "completed"
+    }
+
+
 def github_check_runs(repo_name: str, sha: str) -> list[GithubCheckRun]:
     endpoint = f"repos/{GITHUB_OWNER}/{repo_name}/commits/{sha}/check-runs?per_page=100"
     output = run_gh("api", "--paginate", "--slurp", endpoint)
@@ -1035,10 +1047,11 @@ def github_check_runs(repo_name: str, sha: str) -> list[GithubCheckRun]:
             raise ReleaseError(f"{repo_name}: GitHub check run response is missing check_runs")
         check_runs.extend(page_runs)
 
+    skipped = unfinished_tag_suites(repo_name, sha)
     return [
         _parse_github_check_run(check_run)
         for check_run in check_runs
-        if isinstance(check_run, dict)
+        if isinstance(check_run, dict) and check_run.get("check_suite", {}).get("id") not in skipped
     ]
 
 
