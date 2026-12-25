@@ -64,7 +64,9 @@ def pack(files: dict[str, bytes]) -> bytes:
 class ValidatorNetwork:
     network: Localnet
 
-    def __init__(self, home: Path, image: str = "xian-validator:local", *, port_offset: int = 8200):
+    def __init__(
+        self, home: Path, image: str = "xian-validator:local", *, port_offset: int = -9_800
+    ):
         self.home = home.resolve()
         self.image = image
         self.port_offset = port_offset

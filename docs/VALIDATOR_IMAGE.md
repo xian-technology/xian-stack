@@ -48,7 +48,7 @@ requires the signed image and independent release metadata.
 
 For the host-driven test, also install the usual localnet dependencies,
 including Python 3.14, uv, Node.js, npm and the matching sibling repos.
-Keep loopback TCP ports 45200, 45203, 45206, 45209 and 45212 free.
+Keep loopback TCP ports 27200, 27203, 27206, 27209 and 27212 free.
 
 ```sh
 make validator-operator

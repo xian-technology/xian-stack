@@ -252,7 +252,7 @@ async def qualify(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=Path, required=True)
-    parser.add_argument("--port-offset", type=int, default=3300)
+    parser.add_argument("--port-offset", type=int, default=-9_700)
     parser.add_argument("--node-bin", type=Path)
     parser.add_argument("--xian-js-dir", type=Path, default=ROOT.parent / "xian-js")
     parser.add_argument("--wallet-cli-python", type=Path)

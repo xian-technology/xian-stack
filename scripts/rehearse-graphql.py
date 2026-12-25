@@ -273,7 +273,7 @@ def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True)
     parser.add_argument("--malachite-node-bin", type=Path)
-    parser.add_argument("--port-offset", type=int, default=3500)
+    parser.add_argument("--port-offset", type=int, default=-9_900)
     parser.set_defaults(
         build=False,
         malachite_app_bin=None,

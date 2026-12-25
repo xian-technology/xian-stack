@@ -149,3 +149,20 @@ def test_make_and_direct_e2e_share_restart_safe_defaults(override, monkeypatch):
     # Outbound connections can claim a stopped validator's port and keep it
     # in TIME_WAIT. All 33 listeners must sit below Linux's dynamic range.
     assert 1024 <= first and first + 32 < 32768
+
+
+def test_the_other_release_networks_stay_below_the_dynamic_range_too(tmp_path):
+    from malachite_localnet_init import rpc_ports
+    from test_localnet_block_ordering_phase import localnet_e2e
+    from validator_network import ValidatorNetwork
+
+    script = runpy.run_path(str(Path(e2e.__file__).with_name("rehearse-graphql.py")))
+    offsets = (
+        localnet_e2e.build_parser().parse_args([]).port_offset,
+        script["arguments"](["--image", "unused"]).port_offset,
+        ValidatorNetwork(tmp_path).port_offset,
+    )
+    starts = [rpc_ports(5, offset).start for offset in offsets]
+    # Each block holds 33 listeners at most, and no two suites share a port.
+    assert all(right - left >= 33 for left, right in zip(starts, starts[1:], strict=False))
+    assert starts[-1] + 33 <= 32768
