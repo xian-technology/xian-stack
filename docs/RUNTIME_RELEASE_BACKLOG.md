@@ -7,7 +7,7 @@ They are the next release-engineering hardening phase.
 
 - Done: OCI base images are now digest-pinned in Dockerfiles and release manifests.
 - Done: the Rust build toolchain now comes from a digest-pinned Rust base image.
-- Done: node image Python runtime installs now come from a hash-pinned requirements export derived from `xian-abci/uv.lock`.
+- Done: node image Python runtime installs now come from a hash-pinned requirements export derived from `xian-stack/uv.lock`.
 - Done: Python wheel archives now use a manifest-pinned `SOURCE_DATE_EPOCH` plus pinned `pip` / `wheel` / `maturin` tool versions.
 - Done: release image `apt-get update` runs against a manifest-pinned Debian
   snapshot instead of live Debian repositories.

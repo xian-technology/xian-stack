@@ -29,13 +29,6 @@ Changes to either select a VM release. The browser VM package
 (`@xian-tech/vm`) uses a separate `vm-wasm-vX.Y.Z` release tag in
 `xian-contracting`. Coordinate that tag separately from the Python release.
 
-The full release E2E suite requires periodic block production so lifecycle and
-full-store restore checks can advance during idle periods. Its optional localnet
-mode and interval accept both absent and empty Make-exported values, using
-periodic blocks every 1s. An explicit on-demand mode remains incompatible with
-this suite.
-These harness defaults do not change ordinary node block-policy defaults.
-
 ## Release Orchestrator
 
 Use the local orchestrator in `xian-stack` to release changed components and
@@ -362,10 +355,10 @@ done
 shasum -a 256 -c xian-monitoring.tar.sha256
 ```
 
-Pin the verified archive digest in `xian_monitoring_bundle_sha256` in the
-deployment inventory. To generate the same archive format for rehearsals,
-run `python3 scripts/package_monitoring.py /absolute/output-directory` from
-the Stack checkout and pin the generated checksum.
+`xian-deploy` does not install monitoring. Unpack the verified archive on the
+monitoring host. To generate the same archive format for rehearsals, run
+`python3 scripts/package_monitoring.py /absolute/output-directory` from the
+Stack checkout.
 
 ### Verifying A Published Image
 

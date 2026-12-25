@@ -2,7 +2,7 @@
 
 Release builds restore these Cargo lockfiles before building any wheels. Each
 directory is named for the immutable `xian-contracting` source commit in the
-stack release manifest. `inputs.json` records that commit, all three lock hashes
+stack release manifest. `inputs.json` records that commit, the lock hashes
 and the provenance of the dependency selection. Unknown source commits fail
 closed until their reviewed lock set is added. Ordinary development builds
 continue to use the dependencies in their own checkout.
