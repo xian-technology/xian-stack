@@ -6,6 +6,8 @@ import argparse
 import json
 from dataclasses import asdict, dataclass
 
+from release_catalog import APPS, UNITS
+
 
 @dataclass(frozen=True)
 class TrustedPublisher:
@@ -16,70 +18,16 @@ class TrustedPublisher:
     environment: str
 
 
-PUBLISHERS = (
+PUBLISHERS = tuple(
     TrustedPublisher(
-        project="xian-tech-accounts",
+        project=unit.pypi,
         owner="xian-technology",
-        repository="xian-contracting",
-        workflow="release.yml",
-        environment="pypi-xian-accounts",
-    ),
-    TrustedPublisher(
-        project="xian-tech-contracting",
-        owner="xian-technology",
-        repository="xian-contracting",
-        workflow="release.yml",
-        environment="pypi-xian-contracting",
-    ),
-    TrustedPublisher(
-        project="xian-tech-runtime-types",
-        owner="xian-technology",
-        repository="xian-contracting",
-        workflow="release.yml",
-        environment="pypi-xian-runtime-types",
-    ),
-    TrustedPublisher(
-        project="xian-tech-compiler-core",
-        owner="xian-technology",
-        repository="xian-contracting",
-        workflow="release.yml",
-        environment="pypi-xian-compiler-core",
-    ),
-    TrustedPublisher(
-        project="xian-tech-vm-core",
-        owner="xian-technology",
-        repository="xian-contracting",
-        workflow="release.yml",
-        environment="pypi-xian-vm-core",
-    ),
-    TrustedPublisher(
-        project="xian-tech-abci",
-        owner="xian-technology",
-        repository="xian-abci",
-        workflow="release.yml",
-        environment="pypi",
-    ),
-    TrustedPublisher(
-        project="xian-tech-cli",
-        owner="xian-technology",
-        repository="xian-cli",
-        workflow="release.yml",
-        environment="pypi",
-    ),
-    TrustedPublisher(
-        project="xian-tech-py",
-        owner="xian-technology",
-        repository="xian-py",
-        workflow="release.yml",
-        environment="pypi",
-    ),
-    TrustedPublisher(
-        project="xian-tech-linter",
-        owner="xian-technology",
-        repository="xian-linter",
-        workflow="release.yml",
-        environment="pypi",
-    ),
+        repository=unit.repo,
+        workflow=unit.workflow,
+        environment=unit.pypi_environment,
+    )
+    for unit in (*UNITS.values(), *APPS.values())
+    if unit.pypi
 )
 
 

@@ -6,8 +6,13 @@ The releasable repos in the Xian workspace now use tag-driven GitHub Actions wor
 Python packages publish through PyPI Trusted Publishing, npm packages publish from
 tag pushes, and `xian-stack` publishes GHCR images from an explicit manifest.
 
-`scripts/release_orchestrator.py` holds the release order. Print it for the
-current sources instead of copying it into a document.
+`xian-meta/release-units.json` lists every package and app with its tag, its
+release workflow, the registries it publishes to and the units that must be live
+first. Add a new package there. CI in `xian-meta` compares the list with the
+packages and workflows of each repo, and the scripts here read it.
+
+Print the release order for the current sources instead of copying it into a
+document.
 
 ```bash
 python3 scripts/release_orchestrator.py plan
@@ -99,17 +104,23 @@ Contracting also requires the determinism workflow.
 
 Only after publication approval, run
 `python3 scripts/release_orchestrator.py apply`. This repeats verification
-before creating the first tag, then pushes annotated tags for the verified
-SHAs in dependency order, with Stack last. It never writes version edits or
-pushes main. GitHub publication is asynchronous. Tag pushes across repos
-are separate operations. If one fails, reconcile tags and published
-artifacts before resuming. Never move a published tag.
+before creating the first tag. It then tags each unit for its verified SHA as
+soon as everything the unit installs is live on PyPI and npm. Units that do not
+depend on each other publish at the same time, and Stack comes last. It never
+writes version edits or pushes main.
+
+`apply` runs until every package is live, which can take a few hours. It stops
+when a release workflow fails and prints the address of that run. Repair the
+cause or rerun the failed jobs, then run `apply` again. It continues with the
+units that have no tag yet and waits for the ones already on their way. Never
+move a published tag. The Stack workflow is still testing and publishing the
+node image when `apply` ends.
 
 The `xian-js` release unit is intentionally repo-wide. Changes under
 `xian-js/packages/web-kit/` are released by the `xian-js` tag workflow, which
 verifies all JS package versions match the tag and publishes all five npm
-packages together. If `web-kit` becomes a standalone repository later, add it as
-a separate `ReleaseUnit` in `scripts/release_orchestrator.py`.
+packages together. If `web-kit` becomes a standalone repository later, add it to
+`xian-meta/release-units.json`.
 Release-process and root documentation changes in `xian-js`, such as
 `.github/`, `README.md`, and `docs/`, do not create SDK package releases.
 Package-facing changes under `packages/` remain release-relevant.
@@ -148,12 +159,13 @@ the app's own checks, update its pinned checkout revisions and version, and
 commit. Push `vX.Y.Z` once the main validation is green. Follow the app's
 README for generated files, such as the homepage VM in `xian-technology-web`.
 
-`xian-bridge`, `xian-deploy` and `xian-tg-bot` have no release workflow. `plan`
-marks them as released by hand. Push the tag and create the GitHub release:
+`xian-bridge`, `xian-deploy` and `xian-tg-bot` publish a GitHub release without
+files. Their release notes are the text of the annotated tag below its first
+line, and their workflow refuses a tag without a message:
 
 ```bash
-gh release create vX.Y.Z --repo xian-technology/<repo> --verify-tag \
-  --title "<repo> X.Y.Z" --notes-file notes.md
+git tag -a vX.Y.Z --cleanup=whitespace -F notes.md
+git push origin vX.Y.Z
 ```
 
 ## Python Package Releases
@@ -165,17 +177,8 @@ Each Python release workflow:
 - publishes to PyPI through Trusted Publishing
 - creates a GitHub Release and attaches the built artifacts
 
-Trusted Publishing setup still has to be completed once in PyPI for each project. The workflows expect these GitHub environments:
-
-- `xian-tech-contracting`: `pypi-xian-contracting`
-- `xian-tech-accounts`: `pypi-xian-accounts`
-- `xian-tech-runtime-types`: `pypi-xian-runtime-types`
-- `xian-tech-compiler-core`: `pypi-xian-compiler-core`
-- `xian-tech-vm-core`: `pypi-xian-vm-core`
-- `xian-tech-abci`: `pypi`
-- `xian-tech-cli`: `pypi`
-- `xian-tech-py`: `pypi`
-- `xian-tech-linter`: `pypi`
+Trusted Publishing has to be set up once in PyPI for each project. The table below
+names the GitHub environment each workflow expects.
 
 ### PyPI Trusted Publisher Setup
 
@@ -195,14 +198,16 @@ Current publisher matrix:
 | PyPI project | GitHub owner | GitHub repo | Workflow filename | Environment |
 | --- | --- | --- | --- | --- |
 | `xian-tech-accounts` | `xian-technology` | `xian-contracting` | `release.yml` | `pypi-xian-accounts` |
-| `xian-tech-contracting` | `xian-technology` | `xian-contracting` | `release.yml` | `pypi-xian-contracting` |
 | `xian-tech-runtime-types` | `xian-technology` | `xian-contracting` | `release.yml` | `pypi-xian-runtime-types` |
 | `xian-tech-compiler-core` | `xian-technology` | `xian-contracting` | `release.yml` | `pypi-xian-compiler-core` |
 | `xian-tech-vm-core` | `xian-technology` | `xian-contracting` | `release.yml` | `pypi-xian-vm-core` |
+| `xian-tech-contracting` | `xian-technology` | `xian-contracting` | `release.yml` | `pypi-xian-contracting` |
+| `xian-tech-py` | `xian-technology` | `xian-py` | `release.yml` | `pypi` |
 | `xian-tech-abci` | `xian-technology` | `xian-abci` | `release.yml` | `pypi` |
 | `xian-tech-cli` | `xian-technology` | `xian-cli` | `release.yml` | `pypi` |
-| `xian-tech-py` | `xian-technology` | `xian-py` | `release.yml` | `pypi` |
 | `xian-tech-linter` | `xian-technology` | `xian-linter` | `release.yml` | `pypi` |
+| `xian-tech-wallet-cli` | `xian-technology` | `xian-wallet-cli` | `release.yml` | `pypi` |
+| `xian-tech-nft` | `xian-technology` | `xian-nft` | `release-client.yml` | `pypi` |
 
 Notes:
 

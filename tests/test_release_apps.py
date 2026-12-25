@@ -144,7 +144,6 @@ def test_plan_shows_an_app_that_needs_a_release_and_what_it_waits_for(workspace,
     orchestrator.print_apps([], published=lambda *_: False)
     text = capsys.readouterr().out
     assert "xian-bridge: 1 file(s) changed since v0.1.2" in text
-    assert "by hand" in text
     assert "raise: xian-tech-py[hybrid]>=0.7.1,<0.8 -> xian-tech-py[hybrid]>=0.8.0,<0.9" in text
     assert "wait for: xian-tech-py 0.8.0" in text
 
@@ -266,9 +265,27 @@ def test_browser_vm_waits_for_the_native_vm_and_not_for_its_neighbours(monkeypat
         "xian-vm-wasm", [vm], {"xian-tech-vm-core": "0.3.3"}, lambda *_: False
     )
     assert notes == [
-        "1 file(s) changed since vm-wasm-v0.3.2, released by hand",
+        "1 file(s) changed since vm-wasm-v0.3.2",
         "wait for: xian-vm-core 0.3.3",
     ]
+
+
+def test_a_package_inside_an_app_repository_is_planned_by_its_own_files(monkeypatch, tmp_path):
+    monkeypatch.setattr(orchestrator, "WORKSPACE_ROOT", tmp_path)
+    (tmp_path / "xian-nft").mkdir()
+    (tmp_path / "xian-nft/pyproject.toml").write_text('["xian-tech-py>=0.7.1,<0.8"]')
+    monkeypatch.setattr(orchestrator, "latest_tag_for_unit", lambda _: "client-v0.1.0")
+    monkeypatch.setattr(orchestrator, "list_changed_files", lambda *_: changed)
+
+    def notes(name):
+        return orchestrator.app_notes(name, [], {"xian-tech-py": "0.8.0"}, lambda *_: True)
+
+    changed = ["src/site.ts", "client/tests/test_mint.py"]
+    assert notes("xian-nft-client") == []
+    changed = ["client/src/mint.py"]
+    assert notes("xian-nft-client") == ["1 file(s) changed since client-v0.1.0"]
+    # The repository's own entry reports its version ranges.
+    assert notes("xian-nft") == ["raise: xian-tech-py>=0.7.1,<0.8 -> xian-tech-py>=0.8.0,<0.9"]
 
 
 def test_align_stops_before_editing_when_a_package_is_not_live(workspace):
@@ -364,9 +381,12 @@ def test_release_tooling_does_not_release_the_stack_itself(monkeypatch):
     changed = [
         "docs/RELEASES.md",
         "scripts/release_apps.py",
+        "scripts/release_catalog.py",
         "scripts/release_inputs.py",
         "scripts/release_manifest.py",
         "scripts/release_orchestrator.py",
+        "scripts/release_publish.py",
+        "scripts/trusted_publishers.py",
         "tests/test_release_apps.py",
     ]
     monkeypatch.setattr(orchestrator, "list_changed_files", lambda *_: changed)

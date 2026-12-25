@@ -16,5 +16,8 @@ command-line arguments or a structured `--request-json -` request from `xian-cli
 - `release_manifest.py` validates the pinned node and image inputs.
 - `release_orchestrator.py` coordinates releases across sibling repositories,
   lists the apps that need one and moves them to the published packages.
+  `release_catalog.py` reads the release units from
+  `../xian-meta/release-units.json`, and `release_publish.py` tags them in order
+  and waits until each one is live.
 
 See [release procedures](../docs/RELEASES.md) for signing and verification.

@@ -43,15 +43,13 @@ def test_sdk_follows_contracting_only_with_matching_npm_compiler(tmp_path):
     assert orchestrator._sync_repo(sdk, refs, {}) == set()
 
 
-def test_trusted_publishers_cover_all_python_release_units():
-    projects = {
-        unit.display_name
-        for unit in orchestrator.UNITS.values()
-        if unit.display_name.startswith("xian-tech-")
-    }
+def test_trusted_publishers_cover_every_python_package():
     publishers = {publisher.project: publisher for publisher in trusted_publishers.PUBLISHERS}
-    assert set(publishers) == projects
+    assert len(publishers) == 11
     assert publishers["xian-tech-vm-core"].environment == "pypi-xian-vm-core"
+    client = publishers["xian-tech-nft"]
+    assert (client.repository, client.workflow) == ("xian-nft", "release-client.yml")
+    assert publishers["xian-tech-wallet-cli"].environment == "pypi"
     docs = Path(__file__).absolute().parents[1] / "docs/RELEASES.md"
     assert trusted_publishers.render_markdown().strip() in docs.read_text()
 
@@ -131,8 +129,6 @@ def test_native_dependencies_version_with_the_vm(monkeypatch, dependency):
     monkeypatch.setattr(orchestrator, "list_changed_files", lambda *_: changed)
     assert orchestrator.relevant_changed_files(orchestrator.UNITS["xian-vm-core"], None) == changed
     assert "xian-zk" not in orchestrator.UNITS
-    assert "xian-zk" not in orchestrator.RELEASE_ORDER
-    assert orchestrator.UNITS["xian-js"].stack_component == "xian-js"
 
 
 def test_wallet_lock_tracks_types_in_each_linked_sdk_package(tmp_path, monkeypatch):
@@ -389,11 +385,11 @@ class ReleaseOrchestratorGithubCheckTests(unittest.TestCase):
         with patch.object(orchestrator, "list_changed_files", return_value=files):
             for key in ("xian-compiler-core", "xian-vm-core"):
                 unit = orchestrator.UNITS[key]
-                self.assertIn(key, orchestrator.RELEASE_ORDER)
+                self.assertIn(key, orchestrator.UNITS)
                 self.assertEqual(orchestrator.relevant_changed_files(unit, None), files[:1])
 
     def test_xian_intentkit_is_not_a_coordinated_release_unit(self) -> None:
-        self.assertNotIn("xian-intentkit", orchestrator.RELEASE_ORDER)
+        self.assertNotIn("xian-intentkit", orchestrator.UNITS)
         self.assertNotIn("xian-intentkit", orchestrator.UNITS)
         self.assertNotIn("xian-intentkit", orchestrator.REPOS)
 
@@ -652,18 +648,71 @@ def test_sync_consumer_locks_and_checkout_pins(tmp_path):
         orchestrator._sync_repo(root, providers, plans)
 
 
-def test_git_tag_uses_verified_commit_only():
-    states = {"xian-js": repo_state("a" * 40)}
-    plan = release_plan()
+def apply_release(plan, *, published):
+    """The Git commands of `apply` for one SDK plan."""
+    states = {plan.unit.repo: repo_state("a" * 40)}
+    units = (plan.unit, orchestrator.UNITS["xian-compiler-core"])
+    versions = {name: "0.2.1" for unit in units for name in unit.packages}
     with (
         patch.object(orchestrator, "verify_plan") as verify,
-        patch.object(orchestrator, "run_git") as git,
+        patch.object(orchestrator, "package_versions", return_value=versions),
+        patch.object(orchestrator, "latest_tag_for_unit", return_value="compiler-core-v0.2.1"),
+        patch.object(orchestrator, "failed_release_run", side_effect=lambda _, tag: tag),
+        patch.object(orchestrator, "run_git", return_value="") as git,
     ):
-        orchestrator.apply_plan([plan], states)
-    verify.assert_called_once_with([plan], states)
-    tag, push = git.call_args_list
-    assert tag.args[1:5] == ("tag", "-a", plan.tag, "a" * 40)
-    assert push.args[1:] == ("push", "origin", f"refs/tags/{plan.tag}")
+        try:
+            orchestrator.apply_plan([plan], states, published=published)
+        finally:
+            verify.assert_called_once_with([plan], states)
+            commands = [call.args[1:] for call in git.call_args_list]
+    return commands
+
+
+@pytest.mark.parametrize(
+    ("missing", "tag"),
+    [("@xian-tech/compiler", "compiler-core-v0.2.1"), ("@xian-tech/dex", "v0.2.1")],
+)
+def test_apply_reports_the_release_run_of_a_package_that_is_not_live(missing, tag):
+    with pytest.raises(orchestrator.release_publish.PublishError, match=f"failed for .*: {tag}$"):
+        apply_release(release_plan(), published=lambda name, _: name != missing)
+
+
+def test_git_tag_uses_verified_commit_only():
+    plan = release_plan()
+    tag, push = apply_release(plan, published=lambda *_: True)
+    assert tag[:4] == ("tag", "-a", plan.tag, "a" * 40)
+    assert push == ("push", "origin", f"refs/tags/{plan.tag}")
+
+
+def test_a_tag_that_was_not_pushed_is_removed_so_a_second_run_plans_it_again(release_repo):
+    git = release_repo
+    plan = release_plan()
+    with (
+        patch.dict(orchestrator.REPOS, {"xian-js": orchestrator.REPOS["xian-stack"]}),
+        pytest.raises(orchestrator.ReleaseError, match="push"),
+    ):
+        orchestrator.push_tag(plan, git("rev-parse", "HEAD"))
+    assert git("tag", "--list", plan.tag) == ""
+
+
+@pytest.mark.parametrize(
+    ("runs", "expected"),
+    [
+        ([], None),
+        ([{"status": "in_progress", "conclusion": None, "html_url": "u"}], None),
+        ([{"status": "completed", "conclusion": "success", "html_url": "u"}], None),
+        ([{"status": "completed", "conclusion": "failure", "html_url": "u"}], "u"),
+        ([{"status": "completed", "conclusion": "cancelled", "html_url": "u"}], "u"),
+    ],
+)
+def test_only_a_finished_unsuccessful_release_run_counts_as_failed(runs, expected):
+    unit = orchestrator.APPS["xian-nft-client"]
+    with patch.object(
+        orchestrator, "run_gh", return_value=json.dumps({"workflow_runs": runs})
+    ) as gh:
+        assert orchestrator.failed_release_run(unit, "client-v0.1.1") == expected
+    (_, endpoint) = gh.call_args.args
+    assert "xian-nft/actions/workflows/release-client.yml/runs?branch=client-v0.1.1" in endpoint
 
 
 @pytest.mark.parametrize(
