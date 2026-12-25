@@ -344,6 +344,47 @@ def test_release_planning_follows_the_nearest_tag_across_version_resets(release_
     assert orchestrator.latest_tag_for_unit(unit) == "v0.1.0"
 
 
+@pytest.mark.parametrize(
+    ("version", "reasons"),
+    [
+        ("0.4.0", ["xian-tech-compiler-core>=0.3.2,<0.4 -> xian-tech-compiler-core>=0.4.0,<0.5"]),
+        ("0.3.2", []),
+    ],
+)
+def test_a_published_range_that_has_to_move_plans_a_release(
+    tmp_path, release_repo, monkeypatch, version, reasons
+):
+    project = tmp_path / "pyproject.toml"
+    project.write_text('compile = ["xian-tech-compiler-core>=0.3.2,<0.4"]\n')
+    release_repo("add", "pyproject.toml")
+    release_repo("commit", "-qm", "Add the package")
+    release_repo("tag", "v0.8.2")
+    release_repo("update-ref", "refs/remotes/origin/main", "HEAD")
+    # The range moved here, but users still have the published one.
+    project.write_text('compile = ["xian-tech-compiler-core>=0.4.0,<0.5"]\n')
+    monkeypatch.setattr(orchestrator, "read_source_version", lambda _: "0.8.2")
+    monkeypatch.setitem(orchestrator.REPOS, "xian-py", orchestrator.RepoConfig("xian-py", tmp_path))
+    compiler = orchestrator.UNITS["xian-compiler-core"]
+    provider = orchestrator.ReleasePlan(compiler, None, None, None, version, "bump", [], "")
+
+    plan = orchestrator.plan_release_unit(
+        orchestrator.UNITS["xian-py"],
+        {"xian-compiler-core": provider},
+        prerelease_channel=None,
+        force_all=False,
+    )
+
+    assert ([plan.reason] if plan else []) == reasons
+
+
+@pytest.mark.parametrize(("key", "tag"), [("xian-py", None), ("xian-linter", "v0.6.0")])
+def test_only_released_packages_with_managed_ranges_are_compared(key, tag):
+    compiler = orchestrator.UNITS["xian-compiler-core"]
+    provider = orchestrator.ReleasePlan(compiler, None, None, None, "0.4.0", "bump", [], "")
+    with patch.object(orchestrator, "run_git", side_effect=AssertionError("read a package")):
+        assert orchestrator.range_reasons(orchestrator.UNITS[key], tag, {"x": provider}) == []
+
+
 def test_initial_release_planning_reads_the_origin_main_tree(tmp_path, release_repo):
     git = release_repo
     unit = orchestrator.UNITS["xian-stack"]

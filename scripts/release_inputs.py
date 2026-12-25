@@ -140,18 +140,23 @@ def required(root: Path, projects) -> set[str]:
     return {project for project in projects if _ranges(text, project)}
 
 
+def moves(text: str, versions: dict[str, str]) -> list[tuple[str, str]]:
+    """List each range of a pyproject.toml that must move, as (current, required)."""
+    changes = []
+    for project, version in versions.items():
+        for extras, limits in _ranges(text, project):
+            current = f"{project}{extras}{limits}"
+            raised = _raised(extras, limits, project, version)
+            if current != raised:
+                changes.append((current, raised))
+    return changes
+
+
 def outdated(root: Path, versions: dict[str, str]) -> list[tuple[Path, str, str]]:
     """List each range that must move, as (file, current, required). Git pins stay."""
-    changes = []
-    for path in package_files(root):
-        text = path.read_text()
-        for project, version in versions.items():
-            for extras, limits in _ranges(text, project):
-                current = f"{project}{extras}{limits}"
-                raised = _raised(extras, limits, project, version)
-                if current != raised:
-                    changes.append((path, current, raised))
-    return changes
+    return [
+        (path, *move) for path in package_files(root) for move in moves(path.read_text(), versions)
+    ]
 
 
 def requirements(root: Path, versions: dict[str, str]) -> set[Path]:

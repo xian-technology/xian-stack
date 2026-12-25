@@ -43,7 +43,8 @@ promote prereleases. `<workspace>` is the directory that holds the sibling repos
 
 Lockfiles, tests, docs, READMEs and CI workflows are not part of a Python
 package, so a change to them alone does not plan a new version. A README change
-never does.
+never does. A Python package also gets a new version when the range it published
+for another Xian package has to move.
 
 ### Versions and release notes
 

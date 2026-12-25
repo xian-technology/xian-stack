@@ -686,6 +686,22 @@ def release_change_reasons(
     return []
 
 
+def range_reasons(
+    unit: ReleaseUnit, latest_tag: str | None, plans_by_key: dict[str, ReleasePlan]
+) -> list[str]:
+    """The published ranges that `prepare` moves. Users get them only with a new version."""
+    versions = {
+        plan.unit.pypi: _python_version(plan.target_version)
+        for plan in plans_by_key.values()
+        if plan.unit.pypi
+    }
+    if not versions or latest_tag is None or unit.repo not in inputs.RUNTIME:
+        return []
+    file = release_changelog.path(unit, Path()).with_name("pyproject.toml")
+    published = run_git(repo_config(unit.repo), "show", f"{latest_tag}:{file}")
+    return [f"{current} -> {raised}" for current, raised in inputs.moves(published, versions)]
+
+
 def plan_release_unit(
     unit: ReleaseUnit,
     plans_by_key: dict[str, ReleasePlan],
@@ -714,6 +730,7 @@ def plan_release_unit(
             for key in unit.trigger_units
             if key in plans_by_key
         )
+        reason_parts.extend(range_reasons(unit, latest_tag, plans_by_key))
 
     if not reason_parts:
         if not force_all:
