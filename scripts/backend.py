@@ -551,6 +551,6 @@ if __name__ == "__main__":
     except subprocess.CalledProcessError as exc:
         print(format_subprocess_error(exc), file=sys.stderr)
         raise SystemExit(1) from exc
-    except (RuntimeError, ValueError, TimeoutError) as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         raise SystemExit(1) from exc

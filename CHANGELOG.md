@@ -6,6 +6,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-stack/r
 
 ## Unreleased
 
+### Fixed
+
+- The localnet commands name a home they cannot open instead of printing a
+  Python traceback.
+
 ## 0.6.0 - 2026-12-25
 
 ### Changed

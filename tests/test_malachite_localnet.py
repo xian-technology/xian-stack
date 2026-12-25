@@ -277,6 +277,16 @@ def test_backend_json_request_returns_the_same_status(network):
     assert json.loads(result.stdout) == payload("status", home)
 
 
+@pytest.mark.parametrize("command", ["status", "stop", "logs", "start"])
+def test_home_that_is_a_file_is_reported_without_a_traceback(tmp_path, command):
+    home = tmp_path / "notes.txt"
+    home.write_text("not a localnet")
+    result = backend(command, home, check=False)
+    assert result.returncode == 1
+    assert str(home) in result.stderr
+    assert "Traceback" not in result.stderr
+
+
 def test_init_writes_shared_genesis_and_private_keys(tmp_path):
     home = tmp_path / "chain-home"
     args = [
