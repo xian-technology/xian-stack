@@ -55,6 +55,19 @@ class IntentKitBackendTests(unittest.TestCase):
             self.assertIn(str(root.resolve() / "docker-compose.yml"), cmd)
             self.assertIn("xian-intentkit-stack-v4", cmd)
 
+    def test_every_compose_overlay_belongs_to_a_native_node(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "docker-compose.yml").touch()
+            (root / ".env.example").touch()
+            used = set()
+            for runtime in ("linux", "desktop"):
+                env = {"XIAN_INTENTKIT_DIR": str(root), "XIAN_INTENTKIT_RUNTIME": runtime}
+                cmd = intentkit_backend._compose_cmd("ps", env=env)
+                used |= {Path(arg).name for arg in cmd if "docker-compose-intentkit" in arg}
+        shipped = intentkit_backend.STACK_DIR.glob("docker-compose-intentkit*.yml")
+        self.assertEqual(used, {path.name for path in shipped})
+
     def test_runtime_checks_the_v4_worker_and_service_health(self) -> None:
         rows = [
             {"Service": name, "State": "running", "Health": "healthy"}

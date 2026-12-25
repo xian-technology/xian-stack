@@ -19,7 +19,7 @@ if [[ -f "${XIAN_INTENTKIT_DIR}/docker-compose.yml" ]]; then
     --project-name "${XIAN_INTENTKIT_PROJECT_NAME:-xian-intentkit-stack-v4}" \
     --project-directory "${XIAN_INTENTKIT_DIR}" \
     -f "${XIAN_INTENTKIT_DIR}/docker-compose.yml" \
-    -f docker-compose-intentkit.yml -f docker-compose-intentkit-node.yml \
+    -f docker-compose-intentkit.yml -f docker-compose-intentkit-linux.yml \
     config -q
 fi
 uv run --project "${XIAN_CLI_DIR}" python3 "${XIAN_CONFIGS_DIR}/scripts/validate-manifests.py"

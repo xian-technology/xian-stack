@@ -296,9 +296,7 @@ def _render_settings(
 def _compose_cmd(*args: str, env: dict[str, str] | None = None) -> list[str]:
     source_env = os.environ if env is None else env
     repo_dir = require_intentkit_repo(env=source_env)
-    mode = source_env.get("XIAN_INTENTKIT_RUNTIME", "stack")
-    overlays = {"stack": "node", "linux": "linux", "desktop": None}
-    overlay = overlays[mode]
+    linux = source_env.get("XIAN_INTENTKIT_RUNTIME") == "linux"
     return [
         "docker",
         "compose",
@@ -312,7 +310,7 @@ def _compose_cmd(*args: str, env: dict[str, str] | None = None) -> list[str]:
         str(repo_dir / "docker-compose.yml"),
         "-f",
         str(STACK_DIR / "docker-compose-intentkit.yml"),
-        *(["-f", str(STACK_DIR / f"docker-compose-intentkit-{overlay}.yml")] if overlay else []),
+        *(["-f", str(STACK_DIR / "docker-compose-intentkit-linux.yml")] if linux else []),
         *args,
     ]
 
@@ -337,10 +335,6 @@ def run_intentkit_compose(
     source_env.setdefault("XIAN_PY_DIR", str(xian_py_dir))
     source_env.setdefault("XIAN_CONTRACTING_DIR", str(xian_contracting_dir))
     source_env["XIAN_INTENTKIT_ENV_FILE"] = str(resolve_intentkit_env_file(env=source_env))
-    source_env.setdefault(
-        "XIAN_STACK_DOCKER_NETWORK",
-        f"{source_env.get('COMPOSE_PROJECT_NAME', STACK_DIR.name)}_xian-net",
-    )
     return subprocess.run(
         _compose_cmd(*args, env=source_env),
         cwd=STACK_DIR,
