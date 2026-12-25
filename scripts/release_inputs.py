@@ -29,6 +29,14 @@ CONTRACTING_PIN = re.compile(
 )
 
 
+def _package(path: Path) -> dict:
+    """The name and version in a package.json, pyproject.toml or Cargo.toml."""
+    if path.suffix == ".json":
+        return json.loads(path.read_text())
+    data = tomllib.loads(path.read_text())
+    return data.get("project") or data["package"]
+
+
 def native_sources(root: Path, refs: dict[str, str]) -> set[Path]:
     """Let a Rust program build the compiler and the VM of this release."""
     lock = root / NATIVE_LOCKS[root.name]
@@ -39,7 +47,7 @@ def native_sources(root: Path, refs: dict[str, str]) -> set[Path]:
         text = CONTRACTING_PIN.sub(lambda m: m[1] + ref + (m[2] + ref if m[2] else ""), before)
         for crate in RUST_WHEELS if path == lock else ():
             source = root.parent / "xian-contracting/packages" / crate / "Cargo.toml"
-            version = tomllib.loads(source.read_text())["package"]["version"]
+            version = _package(source)["version"]
             pattern = rf'(?m)^(name = "{crate}"\nversion = )"[^"]+"$'
             text, count = re.subn(pattern, rf'\g<1>"{version}"', text)
             if count != 1:
@@ -86,11 +94,7 @@ def component_packages(root: Path, refs: dict[str, str]) -> set[Path]:
         item["ref"] = refs[repo]
         for name, metadata in item["packages"].items():
             source = root.parent / repo / metadata["path"]
-            if source.suffix == ".json":
-                package = json.loads(source.read_text())
-            else:
-                metadata_file = tomllib.loads(source.read_text())
-                package = metadata_file.get("project") or metadata_file["package"]
+            package = _package(source)
             if package["name"] != name:
                 raise ValueError(f"{source} does not provide {name}")
             if name == "@xian-tech/compiler":
