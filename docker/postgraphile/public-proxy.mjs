@@ -6,7 +6,11 @@ import { grafserv } from "postgraphile/grafserv/node";
 import preset from "./graphile.config.mjs";
 import { createProxy, probeReader, sharedProbe } from "./readiness.mjs";
 
-const rpc = new URL(process.env.POSTGRAPHILE_RPC_URL || "http://abci:26657");
+if (!process.env.POSTGRAPHILE_RPC_URL) {
+  console.error("POSTGRAPHILE_RPC_URL must be set to the RPC of the node");
+  process.exit(1);
+}
+const rpc = new URL(process.env.POSTGRAPHILE_RPC_URL);
 const genesis = process.env.POSTGRAPHILE_GENESIS_SHA256 || "";
 const pool = new pg.Pool({
   connectionString: process.env.POSTGRAPHILE_CONNECTION,

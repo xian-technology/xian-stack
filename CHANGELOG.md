@@ -14,6 +14,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-stack/r
   validators of a network have to switch together.
 - The public GraphQL endpoint counts schema queries against its limit and
   refuses answers above 32 MiB. Both could use up the memory of the server.
+- The GraphQL proxy stops at the start when `POSTGRAPHILE_RPC_URL` is not set.
+  It used the address of a container that no longer exists and answered every
+  request with 503.
 
 ### Fixed
 

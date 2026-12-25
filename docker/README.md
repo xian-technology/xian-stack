@@ -23,8 +23,9 @@ The image runs the readiness proxy by default through
 `/usr/src/app/start-postgraphile.sh`. Bind the service to a private address.
 Expose only the gated port and disable response caching at upstream proxies.
 
-For a separate native node, supply `POSTGRAPHILE_RPC_URL` pointing to its
-private RPC and `POSTGRAPHILE_CONNECTION` for its dedicated read-only role.
+Set `POSTGRAPHILE_RPC_URL` to the private RPC of the node and
+`POSTGRAPHILE_CONNECTION` for its dedicated read-only role. Without the RPC
+the proxy exits at once.
 Use direct PostgreSQL sessions to a single database. Do not put a transaction
 pooler or a load-balanced set of replicas between the reader and the writer.
 The proxy uses a fresh session name that BDS verifies in `pg_stat_activity`.

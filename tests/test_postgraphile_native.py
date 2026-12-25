@@ -528,6 +528,20 @@ def test_workspace_query_documents_validate(native_graphql):
     assert result["failures"] == []
 
 
+@pytest.mark.parametrize("rpc", [(), ("-e", "POSTGRAPHILE_RPC_URL=")])
+def test_public_image_requires_the_rpc_of_its_node(rpc):
+    connection = "POSTGRAPHILE_CONNECTION=postgres://xian_graphql@127.0.0.1:1/xian"
+    result = subprocess.run(
+        ["docker", "run", "--rm", "-e", connection, *rpc, IMAGE],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 1
+    message = "POSTGRAPHILE_RPC_URL must be set to the RPC of the node"
+    assert result.stderr.splitlines()[-1] == message
+
+
 def test_public_image_fails_closed_before_node_startup(native_graphql):
     """Existing tables must never cause the public launcher to use the private CLI."""
     network = native_graphql["network"]
