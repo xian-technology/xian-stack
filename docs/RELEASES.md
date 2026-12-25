@@ -100,7 +100,7 @@ to any provider commit requires fresh downstream pins.
 
 ### Rehearse
 
-A tag can't be moved, so a release that fails after tagging costs a version.
+GitHub refuses to move a tag, so a release that fails after tagging costs a version.
 Rehearse the pushed commits first:
 
 ```bash
@@ -168,9 +168,11 @@ Release-process and root documentation changes in `xian-js`, such as
 `.github/`, `README.md`, and `docs/`, do not create SDK package releases.
 Package-facing changes under `packages/` remain release-relevant.
 
-Every release workflow reads its notes from the changelog before it publishes
-anything, and stops when the tag has no section there. It creates the GitHub
-release from the pushed tag.
+Before it publishes anything, every release workflow checks that the tagged
+commit is on `main` and that the changelog has a section for the tag. It creates
+the GitHub release from the pushed tag. A failed run can be restarted: it keeps
+what is published and adds what is missing. The shared steps are described in the
+[conventions](https://github.com/xian-technology/xian-meta/blob/main/docs/REPO_CONVENTIONS.md#workflows).
 No separate “publish a GitHub release first” step is needed.
 
 ## Fork-Managed IntentKit Releases

@@ -24,7 +24,7 @@ jobs:
 
     steps:
       - name: Check out xian-stack
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: xian-stack
 
@@ -34,7 +34,7 @@ jobs:
           wallet: 'true'
 
       - name: Set up Python 3.14
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.14"
 
@@ -43,10 +43,10 @@ jobs:
 
       # The docker-container builder can export image layers to the Actions cache.
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Expose the Actions cache to buildx
-        uses: crazy-max/ghaction-github-runtime@v3
+        uses: crazy-max/ghaction-github-runtime@3cb05d89e1f492524af3d41a1c98c83bc3025124 # v3
 
       - name: Build the validator image and rehearse both genesis profiles
         working-directory: xian-stack
@@ -60,7 +60,7 @@ jobs:
 
       - name: Upload the rehearsal log
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: xian-stack-validator-rehearsal
           path: xian-stack/.artifacts/validator-rehearsal.log

@@ -13,7 +13,7 @@ jobs:
 
     steps:
       - name: Check out xian-stack
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: xian-stack
 
@@ -24,25 +24,25 @@ jobs:
 
       # Query documents are validated against the real generated v5 schema.
       - name: Check out xian-mcp-server
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: xian-technology/xian-mcp-server
           path: xian-mcp-server
 
       - name: Check out xian-tg-bot
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: xian-technology/xian-tg-bot
           path: xian-tg-bot
 
       - name: Check out xian-docs-web
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: xian-technology/xian-docs-web
           path: xian-docs-web
 
       - name: Check out pinned workspace reporting tools
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: xian-technology/xian-meta
           ref: c9971a845320d885aacc4932731b96a7df353261
@@ -60,7 +60,7 @@ jobs:
           done
 
       - name: Set up Python 3.14
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.14"
 
@@ -116,7 +116,7 @@ jobs:
 
     steps:
       - name: Check out xian-stack
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: xian-stack
 
@@ -124,7 +124,7 @@ jobs:
         uses: ./xian-stack/.github/actions/checkout-localnet
 
       - name: Check out pinned workspace reporting tools
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: xian-technology/xian-meta
           ref: c9971a845320d885aacc4932731b96a7df353261
@@ -134,7 +134,7 @@ jobs:
         run: python3 xian-meta/scripts/report_workspace_shas.py --workspace-root .
 
       - name: Set up Python 3.14
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.14"
 

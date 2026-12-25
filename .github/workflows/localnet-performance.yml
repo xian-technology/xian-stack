@@ -17,19 +17,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: xian-stack
       - uses: ./xian-stack/.github/actions/checkout-localnet
       - name: Check out pinned workspace reporting tools
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: xian-technology/xian-meta
           ref: a438f3381624c5c5f227164f5f50a6cee6b8f7f2
           path: xian-meta
       - name: Report resolved sibling revisions
         run: python3 xian-meta/scripts/report_workspace_shas.py --workspace-root .
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.14'
       - name: Install uv
@@ -45,7 +45,7 @@ jobs:
           --input .artifacts/localnet-e2e --output .artifacts/public-localnet-e2e
       - name: Upload native load evidence
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: localnet-malachite-load
           path: xian-stack/.artifacts/public-localnet-e2e

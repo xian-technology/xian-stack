@@ -24,7 +24,7 @@ runs:
         STACK_RELEASE_MANIFEST: ${{ inputs.manifest }}
       run: python3 scripts/release_manifest.py --manifest "$STACK_RELEASE_MANIFEST" github-output --github-output "$GITHUB_OUTPUT"
     - name: Check out xian-abci
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         repository: ${{ steps.manifest.outputs.xian_abci_repository }}
         ref: ${{ steps.manifest.outputs.xian_abci_ref }}
@@ -36,7 +36,7 @@ runs:
         LOCK_SHA256: ${{ steps.manifest.outputs.malachite_cargo_lock_sha256 }}
       run: echo "$LOCK_SHA256  Cargo.lock" | sha256sum -c -
     - name: Check out xian-contracting
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         repository: ${{ steps.manifest.outputs.xian_contracting_repository }}
         ref: ${{ steps.manifest.outputs.xian_contracting_ref }}
@@ -48,52 +48,52 @@ runs:
         STACK_RELEASE_MANIFEST: ${{ inputs.manifest }}
       run: python3 scripts/release_rust_inputs.py --manifest "$STACK_RELEASE_MANIFEST" --contracting-root ../xian-contracting
     - name: Check out xian-py
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         repository: ${{ steps.manifest.outputs.xian_py_repository }}
         ref: ${{ steps.manifest.outputs.xian_py_ref }}
         path: xian-py
     - name: Check out xian-configs
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         repository: ${{ steps.manifest.outputs.xian_configs_repository }}
         ref: ${{ steps.manifest.outputs.xian_configs_ref }}
         path: xian-configs
     - name: Check out xian-cli
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         repository: xian-technology/xian-cli
         ref: 39ba010c2d35ab824613abd7daa44652416698d1
         path: xian-cli
     - name: Check out the native XIAN wallet
       if: inputs.wallet == 'true' || inputs.products == 'true'
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         repository: ${{ steps.manifest.outputs.xian_js_repository }}
         ref: ${{ steps.manifest.outputs.xian_js_ref }}
         path: xian-js
     - name: Set up the wallet build runtime
       if: inputs.wallet == 'true' || inputs.products == 'true'
-      uses: actions/setup-node@v6
+      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
       with:
         node-version: '24'
     - name: Check out xian-contracts
       if: inputs.products == 'true'
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         repository: xian-technology/xian-contracts
         ref: 20cf33dee0f7862b04f58c5da271d9feb3c0d50a
         path: xian-contracts
     - name: Check out xian-dex
       if: inputs.products == 'true'
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         repository: xian-technology/xian-dex
         ref: b77eaca889ca404fcc71659c367dd5343b1336f3
         path: xian-dex
     - name: Check out xian-dex-automation
       if: inputs.products == 'true'
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         repository: xian-technology/xian-dex-automation
         ref: d32a343fdca4132050928f2c009ed3a3e3651f78

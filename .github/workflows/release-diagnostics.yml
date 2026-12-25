@@ -32,14 +32,14 @@ jobs:
     timeout-minutes: 180
     steps:
       - name: Check out diagnostic tools
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: tooling
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.14'
 
@@ -74,7 +74,7 @@ jobs:
           PY
 
       - name: Check out immutable release source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ steps.selected.outputs.sha }}
           path: xian-stack
@@ -85,7 +85,7 @@ jobs:
           manifest: ${{ hashFiles('xian-stack/release-manifest.malachite.json') != '' && 'release-manifest.malachite.json' || 'release-manifest.json' }}
 
       - name: Download original signed release metadata
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-assets
           run-id: ${{ inputs.source_run_id }}
@@ -112,7 +112,7 @@ jobs:
           PY
 
       - name: Set up original build engine
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
         with:
           version: v0.39.0
           driver-opts: image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
@@ -125,7 +125,7 @@ jobs:
 
       - name: Set up QEMU
         if: inputs.finalize_release
-        uses: docker/setup-qemu-action@v4
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
 
       - name: Rebuild and diagnose without publishing
         if: '!inputs.finalize_release'
@@ -153,7 +153,7 @@ jobs:
 
       - name: Upload diagnostic evidence
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-layer-diagnostics
           path: |
@@ -172,14 +172,14 @@ jobs:
       contents: write
     steps:
       - name: Check out recovery tools
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
           path: tooling
           persist-credentials: false
 
       - name: Check out the changelog of the tag
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: refs/tags/${{ inputs.release_tag }}
           path: source
@@ -187,15 +187,15 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Read release notes
+      - name: Check the release
         id: notes
-        uses: xian-technology/xian-meta/.github/actions/release-notes@c9971a845320d885aacc4932731b96a7df353261 # main
+        uses: xian-technology/xian-meta/.github/actions/check-release@46aad7cfbdef45b0964f031282e79685f8733a74 # main
         with:
           tag: ${{ inputs.release_tag }}
           file: source/CHANGELOG.md
 
       - name: Download original signed release assets
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-assets
           run-id: ${{ inputs.source_run_id }}
@@ -203,7 +203,7 @@ jobs:
           path: release-assets
 
       - name: Download successful recovery evidence
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-layer-diagnostics
           path: recovery
@@ -211,7 +211,6 @@ jobs:
       - name: Finish the verified release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_NOTES: ${{ steps.notes.outputs.notes }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           PYTHONPATH: tooling/scripts
         run: |
@@ -238,7 +237,15 @@ jobs:
               f'Workflow: {os.environ["GITHUB_SERVER_URL"]}/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{os.environ["GITHUB_RUN_ID"]}\n'
               f'Tooling source: {os.environ["GITHUB_SHA"]}\n')
           PY
-          gh release create "$RELEASE_TAG" release-assets/* \
-            recovery/reproducibility.json recovery/rust-inputs.json recovery/recovery-notes.txt \
-            --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "xian-stack ${RELEASE_TAG#v}" --notes "$RELEASE_NOTES" --generate-notes
+
+      - name: Create GitHub release
+        uses: xian-technology/xian-meta/.github/actions/github-release@46aad7cfbdef45b0964f031282e79685f8733a74 # main
+        with:
+          tag: ${{ inputs.release_tag }}
+          name: xian-stack
+          notes: ${{ steps.notes.outputs.notes }}
+          files: >-
+            release-assets/*
+            recovery/reproducibility.json
+            recovery/rust-inputs.json
+            recovery/recovery-notes.txt

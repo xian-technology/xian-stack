@@ -55,5 +55,6 @@ def test_the_run_title_names_the_rehearsed_tag():
 @pytest.mark.parametrize("name", ["release.yml", "release-diagnostics.yml"])
 def test_every_way_to_create_the_release_shows_the_changelog(name):
     text = WORKFLOW.with_name(name).read_text()
-    assert "xian-meta/.github/actions/release-notes@" in text
-    assert text.count("gh release create") == text.count('--notes "$RELEASE_NOTES"') == 1
+    assert "xian-meta/.github/actions/check-release@" in text
+    assert text.count("xian-meta/.github/actions/github-release@") == 1
+    assert text.count("          notes: ${{ ") == 1
