@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-stack/r
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-25
+
 ### Changed
 
 - The node image runs execution revision 23 and admission revision 11. All
