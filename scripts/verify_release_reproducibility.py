@@ -143,7 +143,7 @@ def oci_image_config(archive_path: Path) -> tuple[str, dict]:
         return digest, _read_oci_blob(archive, config_digest)
 
 
-def remote_image_config(ref: str) -> dict:
+def _inspect_remote(ref: str, field: str) -> dict:
     output = subprocess.run(
         [
             "docker",
@@ -151,7 +151,7 @@ def remote_image_config(ref: str) -> dict:
             "imagetools",
             "inspect",
             "--format",
-            "{{json .Image}}",
+            f"{{{{json .{field}}}}}",
             ref,
         ],
         check=True,
@@ -160,8 +160,44 @@ def remote_image_config(ref: str) -> dict:
     ).stdout
     payload = json.loads(output)
     if not isinstance(payload, dict):
-        raise ValueError(f"image {ref} did not return an image config")
+        raise ValueError(f"image {ref} did not return an image {field.lower()}")
     return payload
+
+
+def remote_image_config(ref: str) -> dict:
+    return _inspect_remote(ref, "Image")
+
+
+def published_image_index(ref: str) -> dict:
+    return _inspect_remote(ref, "Manifest")
+
+
+def archived_image_index(archive_path: Path, digest: str) -> dict:
+    """The manifest list of an image that a rehearsal wrote to a file."""
+    with tarfile.open(archive_path, mode="r") as archive:
+        return _read_oci_blob(archive, digest)
+
+
+def archived_image_config(archive_path: Path, digest: str) -> dict:
+    """The config of one platform of an image that a rehearsal wrote to a file."""
+    with tarfile.open(archive_path, mode="r") as archive:
+        manifest = _read_oci_blob(archive, digest)
+        return _read_oci_blob(archive, manifest["config"]["digest"])
+
+
+def original_configs(image_release: dict, image_archive: Path | None) -> dict:
+    """The config of each platform of the image to compare with, normalized."""
+    if image_archive:
+        configs = {
+            key: archived_image_config(image_archive, digest)
+            for key, digest in expected_platform_digests(image_release).items()
+        }
+    else:
+        configs = {
+            key: remote_image_config(ref)
+            for key, ref in expected_platform_refs(image_release).items()
+        }
+    return {key: normalized_image_config(config) for key, config in configs.items()}
 
 
 def normalized_runtime_config(config: dict) -> dict:
@@ -263,12 +299,10 @@ def verify_reproducibility(
     manifest: dict,
     image_release: dict,
     workspace_root: Path,
+    image_archive: Path | None = None,
 ) -> dict[str, dict[str, str | bool]]:
     expected = expected_release_digests(manifest, image_release)
-    remote_refs = expected_platform_refs(image_release)
-    remote_configs = {
-        key: normalized_image_config(remote_image_config(ref)) for key, ref in remote_refs.items()
-    }
+    remote_configs = original_configs(image_release, image_archive)
     observed: dict[str, dict[str, str | bool]] = {}
     with tempfile.TemporaryDirectory(prefix="xian-release-verify-") as tmp_dir:
         temp_root = Path(tmp_dir)
@@ -330,6 +364,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path(__file__).resolve().parents[2],
         help="Workspace root containing xian-stack and sibling repos.",
     )
+    parser.add_argument(
+        "--image-archive",
+        type=Path,
+        help="Compare with this image file from a rehearsal instead of the published image.",
+    )
     return parser
 
 
@@ -342,6 +381,7 @@ def main() -> int:
             manifest=manifest,
             image_release=image_release,
             workspace_root=args.workspace_root.resolve(),
+            image_archive=args.image_archive,
         )
     except ReproducibilityMismatch as exc:
         print(

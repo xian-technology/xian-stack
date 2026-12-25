@@ -59,6 +59,7 @@ RULES = {
             "scripts/release_inputs.py",
             "scripts/release_orchestrator.py",
             "scripts/release_publish.py",
+            "scripts/release_rehearsal.py",
             "scripts/trusted_publishers.py",
             "tests/",
         ),

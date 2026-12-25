@@ -85,6 +85,35 @@ preparation. Keep historical sets immutable. Validate each affected repo,
 then push the reviewed commits in the printed order. Wait for CI. A change
 to any provider commit requires fresh downstream pins.
 
+### Rehearse
+
+A tag can't be moved, so a release that fails after tagging costs a version.
+Rehearse the pushed commits first:
+
+```bash
+python3 scripts/release_orchestrator.py rehearse
+```
+
+This starts the release workflow of `xian-stack`, `xian-abci` and each planned
+package of `xian-contracting` on the commit to be tagged. It runs the same jobs
+as the release, including all platform builds, and publishes nothing. The node
+image goes to a file, and the reproducibility check compares its own build with
+that file. All rehearsals run at the same time. The one for the stack takes
+about as long as the release itself, which was four and a half hours for
+v0.5.0.
+
+Run the command again to see the state of each rehearsal and to restart failed
+ones. A new commit needs a new rehearsal. The other repositories have none yet.
+Start the browser VM package by hand, since the orchestrator does not tag it:
+
+```bash
+gh workflow run release.yml --repo xian-technology/xian-contracting \
+  --ref main -f rehearse_tag=vm-wasm-vX.Y.Z
+```
+
+A rehearsal can't cover the uploads to PyPI, npm and GHCR, the signatures and
+the GitHub release.
+
 ### Verify and publish
 
 Rerun the plan after pushing. Confirm the units, versions, channel and
@@ -99,7 +128,8 @@ python3 scripts/release_orchestrator.py verify
 Verification replays preparation on disposable snapshots. Pending edits,
 stale locks, missing wheel inputs, moved branches, tag conflicts and
 missing or failed checks stop the release. Each required repository
-needs a successful validation workflow for its exact main commit.
+needs a successful validation workflow for its exact main commit, and each
+package with a rehearsal needs a successful one for that commit.
 Contracting also requires the determinism workflow.
 
 Only after publication approval, run

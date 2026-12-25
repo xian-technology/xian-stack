@@ -16,6 +16,7 @@ from pathlib import Path
 import release_apps
 import release_inputs as inputs
 import release_publish
+import release_rehearsal
 from release_catalog import APPS, CONSUMERS, UNITS, ReleaseUnit
 from release_manifest import (
     active_manifest_path,
@@ -1391,14 +1392,60 @@ def ensure_workflows_green(name, sha):
             raise ReleaseError(f"{name}@{sha[:12]}: {workflow} needs a successful main run")
 
 
-def verify_plan(plans, states):
+def takes_rehearsals(unit: ReleaseUnit) -> bool:
+    workflow = REPOS[unit.repo].path / ".github/workflows" / unit.workflow
+    return "\n      rehearse_tag:\n" in workflow.read_text()
+
+
+def rehearsals(plans, states):
+    """The latest rehearsal of each planned commit whose release workflow accepts one."""
+    for plan in plans:
+        if takes_rehearsals(plan.unit):
+            endpoint = (
+                f"repos/{GITHUB_OWNER}/{plan.unit.repo}/actions/workflows/{plan.unit.workflow}/runs"
+                f"?event=workflow_dispatch&head_sha={states[plan.unit.repo].head_sha}&per_page=100"
+            )
+            runs = json.loads(run_gh("api", endpoint))["workflow_runs"]
+            yield plan, release_rehearsal.newest(plan.tag, runs)
+
+
+def ensure_rehearsed(plans, states):
+    found = [
+        f"{plan.unit.repo} {problem}"
+        for plan, run_ in rehearsals(plans, states)
+        if (problem := release_rehearsal.problem(plan.tag, run_))
+    ]
+    if found:
+        raise ReleaseError("\n".join(["run `rehearse` and wait for its result:", *found]))
+
+
+def ensure_prepared(plans, states):
     ensure_apply_ready(states, plans)
-    required = sorted(required_repos_for_apply(plans))
     with tempfile.TemporaryDirectory(prefix="xian-release-") as directory:
-        for name in required:
+        for name in sorted(required_repos_for_apply(plans)):
             target = Path(directory) / name
             run_git(REPOS[name], "checkout-index", "--all", f"--prefix={target}/")
         _sync_all(plans, states, scratch=Path(directory))
+
+
+def rehearse_plan(plans, states):
+    """Start every missing or failed rehearsal. Running it again repeats nothing else."""
+    ensure_prepared(plans, states)
+    for plan, run_ in rehearsals(plans, states):
+        repo = f"{GITHUB_OWNER}/{plan.unit.repo}"
+        if release_rehearsal.should_start(run_):
+            target = ("--repo", repo, "--ref", "main", "-f", f"rehearse_tag={plan.tag}")
+            run_gh("workflow", "run", plan.unit.workflow, *target)
+            print(f"Started: {plan.unit.repo} {plan.tag}")
+        else:
+            state = release_rehearsal.problem(plan.tag, run_) or f"{plan.tag} passed its rehearsal"
+            print(f"{plan.unit.repo} {state}")
+
+
+def verify_plan(plans, states):
+    ensure_prepared(plans, states)
+    required = sorted(required_repos_for_apply(plans))
+    ensure_rehearsed(plans, states)
     ensure_github_checks_green(states, plans)
     for name in required:
         ensure_workflows_green(name, states[name].head_sha)
@@ -1534,6 +1581,9 @@ def parse_args() -> argparse.Namespace:
 
     subparsers.add_parser("prepare", help="Create local preparation commits without pushing.")
     subparsers.add_parser(
+        "rehearse", help="Build and check the pushed commits on GitHub without publishing."
+    )
+    subparsers.add_parser(
         "verify", help="Check all final inputs and GitHub results without tagging."
     )
     apply_parser = subparsers.add_parser(
@@ -1578,8 +1628,9 @@ def main() -> None:
         print("No releases needed.")
         return
 
-    if args.command == "prepare":
-        prepare_plan(plans, repo_states)
+    steps = {"prepare": prepare_plan, "rehearse": rehearse_plan}
+    if args.command in steps:
+        steps[args.command](plans, repo_states)
         return
     if args.command == "verify":
         verify_plan(plans, repo_states)

@@ -17,7 +17,10 @@ command-line arguments or a structured `--request-json -` request from `xian-cli
 - `release_orchestrator.py` coordinates releases across sibling repositories,
   lists the apps that need one and moves them to the published packages.
   `release_catalog.py` reads the release units from
-  `../xian-meta/release-units.json`, and `release_publish.py` tags them in order
-  and waits until each one is live.
+  `../xian-meta/release-units.json`, `release_rehearsal.py` judges the rehearsals
+  of a commit, and `release_publish.py` tags the units in order and waits until
+  each one is live.
+- `image_release.py` records the digests of a built node image, and
+  `verify_release_reproducibility.py` builds the image again and compares it.
 
 See [release procedures](../docs/RELEASES.md) for signing and verification.
