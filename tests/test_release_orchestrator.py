@@ -708,6 +708,85 @@ def test_sync_consumer_locks_and_checkout_pins(tmp_path):
         orchestrator._sync_repo(root, providers, plans)
 
 
+@pytest.fixture
+def native_consumers(tmp_path):
+    """The linter builds the compiler from a Git commit, the node from the next folder."""
+    for crate, version in (("xian-compiler-core", "0.4.0"), ("xian-vm-core", "0.5.0")):
+        folder = tmp_path / "xian-contracting/packages" / crate
+        folder.mkdir(parents=True)
+        (folder / "Cargo.toml").write_text(f'[package]\nname = "{crate}"\nversion = "{version}"\n')
+    url = "https://github.com/xian-technology/xian-contracting.git"
+    old = "1" * 40
+    source = f'source = "git+{url}?rev={old}#{old}"\n'
+    linter = tmp_path / "xian-linter"
+    node = tmp_path / "xian-abci/native-app"
+    crates = ("xian-compiler-core", "xian-vm-core")
+    for folder, origin in ((linter, source), (node, "")):
+        folder.mkdir(parents=True)
+        (folder / "Cargo.lock").write_text(
+            "".join(f'[[package]]\nname = "{c}"\nversion = "0.3.2"\n{origin}\n' for c in crates)
+            + '[[package]]\nname = "other"\nversion = "0.3.2"\n'
+        )
+    (node / "Cargo.toml").write_text('xian-vm-core = { path = "../../xian-contracting" }\n')
+    (linter / "Cargo.toml").write_text(f'xian-vm-core = {{ git = "{url}", rev = "{old}" }}\n')
+    packages = {c: {"version": "0.3.2", "path": f"packages/{c}/Cargo.toml"} for c in crates}
+    manifest = {"components": {"xian-contracting": {"ref": old, "packages": packages}}}
+    (linter / "release-manifest.json").write_text(json.dumps(manifest))
+    return linter, node
+
+
+def test_the_linter_checks_with_the_compiler_of_the_release(native_consumers):
+    linter, _ = native_consumers
+    refs = {"xian-contracting": "c" * 40}
+    files = {linter / name for name in ("Cargo.toml", "Cargo.lock", "release-manifest.json")}
+
+    assert orchestrator._sync_repo(linter, refs, {}) == files
+    for file in files:
+        assert "1" * 40 not in file.read_text()
+        assert "c" * 40 in file.read_text()
+    packages = tomllib.loads((linter / "Cargo.lock").read_text())["package"]
+    assert [package["version"] for package in packages] == ["0.4.0", "0.5.0", "0.3.2"]
+    pinned = json.loads((linter / "release-manifest.json").read_text())["components"]
+    assert pinned["xian-contracting"]["packages"]["xian-vm-core"]["version"] == "0.5.0"
+    assert orchestrator._sync_repo(linter, refs, {}) == set()
+
+
+def test_the_native_node_locks_the_vm_of_the_release(native_consumers):
+    _, node = native_consumers
+    refs = {"xian-contracting": "c" * 40}
+
+    assert orchestrator.inputs.native_sources(node.parent, refs) == {node / "Cargo.lock"}
+    packages = tomllib.loads((node / "Cargo.lock").read_text())["package"]
+    assert [package["version"] for package in packages] == ["0.4.0", "0.5.0", "0.3.2"]
+    assert orchestrator.inputs.native_sources(node.parent, refs) == set()
+
+
+def test_a_native_lock_without_the_vm_is_refused(native_consumers):
+    linter, _ = native_consumers
+    (linter / "Cargo.lock").write_text("version = 4\n")
+    with pytest.raises(ValueError, match="xian-compiler-core"):
+        orchestrator.inputs.native_sources(linter, {"xian-contracting": "c" * 40})
+
+
+@pytest.mark.parametrize(("name", "folder"), [("xian-linter", "."), ("xian-abci", "native-app")])
+def test_native_locks_are_checked_against_the_local_commits(tmp_path, name, folder):
+    root = tmp_path / name
+    root.mkdir()
+    (root / "uv.lock").write_text("")
+    with patch.object(orchestrator, "run") as run:
+        orchestrator._check_locks(root)
+    (cargo,) = [call for call in run.call_args_list if call.args[0][0] == "cargo"]
+    assert "--locked" in cargo.args[0]
+    assert cargo.kwargs["cwd"] == root / folder
+    # The commit of the linter is not on GitHub before the push.
+    assert str(orchestrator.REPOS["xian-contracting"].path) in str(cargo.kwargs["env"])
+
+
+@pytest.mark.parametrize("provider", ["xian-compiler-core", "xian-vm-core"])
+def test_a_new_compiler_releases_the_linter(provider):
+    assert provider in orchestrator.UNITS["xian-linter"].trigger_units
+
+
 def apply_release(plan, *, published):
     """The Git commands of `apply` for one SDK plan."""
     states = {plan.unit.repo: repo_state("a" * 40)}

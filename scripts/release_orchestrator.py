@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -115,6 +116,7 @@ def run(
     *,
     cwd: Path,
     capture: bool = True,
+    env: dict[str, str] | None = None,
 ) -> str:
     result = subprocess.run(
         args,
@@ -122,6 +124,7 @@ def run(
         check=False,
         capture_output=capture,
         text=True,
+        env={**os.environ, **(env or {})},
     )
     if result.returncode != 0:
         stderr = result.stderr.strip() if result.stderr else ""
@@ -1329,8 +1332,10 @@ def _sync_repo(root, refs, plans):
         changed.update(release_changelog.roll(plan.unit, root, plan.target_version))
     if root.name in (*inputs.RUNTIME, "xian-stack"):
         changed.update(_sync_runtime(root, refs, plans))
-    if root.name in ("xian-js", "xian-py", "xian-wallet-browser"):
+    if root.name in ("xian-js", "xian-linter", "xian-py", "xian-wallet-browser"):
         changed.update(inputs.component_packages(root, refs))
+    if root.name in inputs.NATIVE_LOCKS:
+        changed.update(inputs.native_sources(root, refs))
     return changed
 
 
@@ -1346,6 +1351,18 @@ def _check_locks(root):
                 ["cargo", "metadata", "--locked", "--format-version", "1", "--all-features"],
                 cwd=root / "packages" / crate,
             )
+    if root.name in inputs.NATIVE_LOCKS:
+        # Read the commit of the linter from here, GitHub gets it with the push.
+        run(
+            ["cargo", "metadata", "--locked", "--format-version", "1", "--all-features"],
+            cwd=(root / inputs.NATIVE_LOCKS[root.name]).parent,
+            env={
+                "CARGO_NET_GIT_FETCH_WITH_CLI": "true",
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": f"url.{REPOS['xian-contracting'].path}.insteadOf",
+                "GIT_CONFIG_VALUE_0": f"https://github.com/{GITHUB_OWNER}/xian-contracting.git",
+            },
+        )
 
 
 def _sync_all(plans, states, *, scratch=None):

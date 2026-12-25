@@ -22,6 +22,33 @@ CHECKOUTS = {
     "xian-stack": {"actions/checkout-localnet/action.yml": ("xian-cli", "xian-dex-automation")},
 }
 
+# Rust programs that build the compiler and the VM from source.
+NATIVE_LOCKS = {"xian-abci": "native-app/Cargo.lock", "xian-linter": "Cargo.lock"}
+CONTRACTING_PIN = re.compile(
+    r'(xian-contracting\.git(?:", rev = "|\?rev=))[0-9a-f]{40}(?:(#)[0-9a-f]{40})?'
+)
+
+
+def native_sources(root: Path, refs: dict[str, str]) -> set[Path]:
+    """Let a Rust program build the compiler and the VM of this release."""
+    lock = root / NATIVE_LOCKS[root.name]
+    ref = refs["xian-contracting"]
+    changed = set()
+    for path in (lock.with_name("Cargo.toml"), lock):
+        before = path.read_text()
+        text = CONTRACTING_PIN.sub(lambda m: m[1] + ref + (m[2] + ref if m[2] else ""), before)
+        for crate in RUST_WHEELS if path == lock else ():
+            source = root.parent / "xian-contracting/packages" / crate / "Cargo.toml"
+            version = tomllib.loads(source.read_text())["package"]["version"]
+            pattern = rf'(?m)^(name = "{crate}"\nversion = )"[^"]+"$'
+            text, count = re.subn(pattern, rf'\g<1>"{version}"', text)
+            if count != 1:
+                raise ValueError(f"{path}: expected one {crate}")
+        if text != before:
+            path.write_text(text)
+            changed.add(path)
+    return changed
+
 
 def checkout_pins(root: Path, refs: dict[str, str]) -> set[Path]:
     changed = set()
@@ -49,7 +76,7 @@ def checkout_pins(root: Path, refs: dict[str, str]) -> set[Path]:
 
 
 def component_packages(root: Path, refs: dict[str, str]) -> set[Path]:
-    """The SDK and wallet workflows read sibling SHAs and versions from JSON."""
+    """The SDK, linter and wallet workflows read sibling SHAs and versions from JSON."""
     manifest = root / "release-manifest.json"
     data = json.loads(manifest.read_text())
     changed = set()
@@ -62,7 +89,8 @@ def component_packages(root: Path, refs: dict[str, str]) -> set[Path]:
             if source.suffix == ".json":
                 package = json.loads(source.read_text())
             else:
-                package = tomllib.loads(source.read_text())["project"]
+                metadata_file = tomllib.loads(source.read_text())
+                package = metadata_file.get("project") or metadata_file["package"]
             if package["name"] != name:
                 raise ValueError(f"{source} does not provide {name}")
             if name == "@xian-tech/compiler":

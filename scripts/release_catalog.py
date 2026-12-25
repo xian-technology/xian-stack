@@ -48,6 +48,7 @@ def _unshipped(*roots: str) -> tuple[str, ...]:
 # Units whose releases follow other files than those of a Python package.
 RULES = {
     "xian-contracting": {"exclude_prefixes": ("packages/", *_unshipped())},
+    "xian-linter": {"trigger_units": ("xian-compiler-core", "xian-vm-core")},
     "xian-js": {"exclude_prefixes": (".github/", "CHANGELOG.md", "docs/")},
     "xian-wallet-browser": {"exclude_prefixes": ("CHANGELOG.md",), "trigger_units": ("xian-js",)},
     "xian-stack": {
