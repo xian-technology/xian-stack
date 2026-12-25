@@ -178,6 +178,22 @@ jobs:
           path: tooling
           persist-credentials: false
 
+      - name: Check out the changelog of the tag
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.release_tag }}
+          path: source
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Read release notes
+        id: notes
+        uses: xian-technology/xian-meta/.github/actions/release-notes@c9971a845320d885aacc4932731b96a7df353261 # main
+        with:
+          tag: ${{ inputs.release_tag }}
+          file: source/CHANGELOG.md
+
       - name: Download original signed release assets
         uses: actions/download-artifact@v8
         with:
@@ -195,6 +211,7 @@ jobs:
       - name: Finish the verified release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ steps.notes.outputs.notes }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           PYTHONPATH: tooling/scripts
         run: |
@@ -224,4 +241,4 @@ jobs:
           gh release create "$RELEASE_TAG" release-assets/* \
             recovery/reproducibility.json recovery/rust-inputs.json recovery/recovery-notes.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "xian-stack ${RELEASE_TAG#v}" --generate-notes
+            --title "xian-stack ${RELEASE_TAG#v}" --notes "$RELEASE_NOTES" --generate-notes

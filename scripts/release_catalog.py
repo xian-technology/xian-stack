@@ -4,7 +4,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-CATALOG = Path(__file__).resolve().parents[2] / "xian-meta/release-units.json"
+META = Path(__file__).resolve().parents[2] / "xian-meta"
+CATALOG = META / "release-units.json"
 
 
 @dataclass(frozen=True)
@@ -31,11 +32,11 @@ class ReleaseUnit:
 
 
 def _unshipped(*roots: str) -> tuple[str, ...]:
-    """Files that no built Python package contains. A README change can wait for a release."""
+    """Files that no built Python package contains. READMEs are left out for every unit."""
     names = (
         ".github",
         "AGENTS.md",
-        "README.md",
+        "CHANGELOG.md",
         "docs",
         "release-manifest.json",
         "tests",
@@ -47,15 +48,15 @@ def _unshipped(*roots: str) -> tuple[str, ...]:
 # Units whose releases follow other files than those of a Python package.
 RULES = {
     "xian-contracting": {"exclude_prefixes": ("packages/", *_unshipped())},
-    "xian-js": {"exclude_prefixes": (".github/", "README.md", "docs/")},
-    "xian-wallet-browser": {"exclude_prefixes": (), "trigger_units": ("xian-js",)},
+    "xian-js": {"exclude_prefixes": (".github/", "CHANGELOG.md", "docs/")},
+    "xian-wallet-browser": {"exclude_prefixes": ("CHANGELOG.md",), "trigger_units": ("xian-js",)},
     "xian-stack": {
         "exclude_prefixes": (
-            "README.md",
+            "CHANGELOG.md",
             "docs/",
-            "scripts/README.md",
             "scripts/release_apps.py",
             "scripts/release_catalog.py",
+            "scripts/release_changelog.py",
             "scripts/release_inputs.py",
             "scripts/release_orchestrator.py",
             "scripts/release_publish.py",

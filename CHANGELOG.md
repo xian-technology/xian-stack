@@ -1,0 +1,22 @@
+# Changelog
+
+The headings set the next version, see the
+[changelog rules](https://github.com/xian-technology/xian-meta/blob/main/docs/REPO_CONVENTIONS.md#changelog).
+Earlier releases are on [GitHub](https://github.com/xian-technology/xian-stack/releases).
+
+## Unreleased
+
+### Changed
+
+- The node image runs execution revision 23 and admission revision 11. All
+  validators of a network have to switch together.
+- The public GraphQL endpoint counts schema queries against its limit and
+  refuses answers above 32 MiB. Both could use up the memory of the server.
+
+### Fixed
+
+- The GraphQL proxy accepts the index schema the node writes. It answered
+  every request with 503.
+- The node gets 120 seconds to load its state at the start, so a large state
+  no longer makes it restart forever.
+- `localnet stop` also ends validators whose supervisor was killed.

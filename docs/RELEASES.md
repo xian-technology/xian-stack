@@ -42,14 +42,27 @@ Use the local orchestrator in `xian-stack` to release changed components and
 promote prereleases. `<workspace>` is the directory that holds the sibling repos.
 
 Lockfiles, tests, docs, READMEs and CI workflows are not part of a Python
-package, so a change to them alone does not plan a new version.
+package, so a change to them alone does not plan a new version. A README change
+never does.
+
+### Versions and release notes
+
+Each package has a `CHANGELOG.md`. The largest heading under `Unreleased` sets
+the next version, and the entries become the text of the GitHub release. The
+[changelog rules](https://github.com/xian-technology/xian-meta/blob/main/docs/REPO_CONVENTIONS.md#changelog)
+list the headings. To change a planned version, change the entries.
+
+`plan` names every package that has changes but no entry. `prepare`, `rehearse`
+and `verify` refuse to continue until each planned package has one, also when it
+only moves to newer Xian packages. `prepare` dates the entries of a stable
+release. A prerelease leaves them under `Unreleased` and shows them in its notes.
 
 ### Plan and prepare
 
 Use clean sibling checkouts on `main`, synchronized with their origins.
 Include `xian-dex-automation` for the Stack qualification tests. Run each
 phase from `xian-stack`. Use the same selection and channel flags throughout.
-The default patch plan promotes prereleases. Use `--beta` before the
+The default plan promotes prereleases. Use `--beta` before the
 subcommand only for a beta release. Use `plan --no-fetch` for a provisional
 offline inspection.
 
@@ -155,7 +168,9 @@ Release-process and root documentation changes in `xian-js`, such as
 `.github/`, `README.md`, and `docs/`, do not create SDK package releases.
 Package-facing changes under `packages/` remain release-relevant.
 
-All non-stack workflows create the GitHub release from the pushed tag automatically.
+Every release workflow reads its notes from the changelog before it publishes
+anything, and stops when the tag has no section there. It creates the GitHub
+release from the pushed tag.
 No separate “publish a GitHub release first” step is needed.
 
 ## Fork-Managed IntentKit Releases
@@ -185,18 +200,18 @@ python3 scripts/release_orchestrator.py align xian-dex xian-hub-web
 
 `align` edits the version ranges and refreshes the lockfiles. Without names it
 covers every app and website checkout. It leaves the changes uncommitted. Run
-the app's own checks, update its pinned checkout revisions and version, and
-commit. Push `vX.Y.Z` once the main validation is green. Follow the app's
+the app's own checks and update its pinned checkout revisions. Set the version
+that `plan` names and date the entries in the app's repo:
+
+```bash
+python3 ../xian-meta/scripts/changelog.py release X.Y.Z
+```
+
+Commit both. Push `vX.Y.Z` once the main validation is green. Follow the app's
 README for generated files, such as the homepage VM in `xian-technology-web`.
 
 `xian-bridge`, `xian-deploy` and `xian-tg-bot` publish a GitHub release without
-files. Their release notes are the text of the annotated tag below its first
-line, and their workflow refuses a tag without a message:
-
-```bash
-git tag -a vX.Y.Z --cleanup=whitespace -F notes.md
-git push origin vX.Y.Z
-```
+files.
 
 ## Python Package Releases
 

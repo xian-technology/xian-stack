@@ -52,9 +52,16 @@ jobs:
       malachite_version: ${{ steps.resolve.outputs.malachite_version }}
       malachite_cargo_lock_sha256: ${{ steps.resolve.outputs.malachite_cargo_lock_sha256 }}
       integrated_image_name: ${{ steps.resolve.outputs.integrated_image_name }}
+      notes: ${{ steps.notes.outputs.notes }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+
+      - name: Read release notes
+        id: notes
+        uses: xian-technology/xian-meta/.github/actions/release-notes@c9971a845320d885aacc4932731b96a7df353261 # main
+        with:
+          tag: ${{ env.RELEASE_TAG }}
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -450,6 +457,7 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ needs.release-manifest.outputs.notes }}
         run: |
           prerelease_flag=""
           if [[ "${RELEASE_TAG}" == *-* ]]; then
@@ -459,5 +467,5 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --verify-tag \
             --title "xian-stack ${RELEASE_TAG#v}" \
-            --generate-notes \
+            --notes "$RELEASE_NOTES" --generate-notes \
             ${prerelease_flag}

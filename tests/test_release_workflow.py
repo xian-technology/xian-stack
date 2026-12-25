@@ -3,6 +3,8 @@
 import re
 from pathlib import Path
 
+import pytest
+
 WORKFLOW = Path(__file__).absolute().parents[1] / ".github/workflows/release.yml"
 RELEASE_ONLY = "if: github.event_name == 'push'"
 
@@ -48,3 +50,10 @@ def test_a_rehearsal_writes_the_image_to_a_file_and_checks_that_file():
 def test_the_run_title_names_the_rehearsed_tag():
     """release_rehearsal.py finds a rehearsal by this title."""
     assert "format('Rehearsal of {0}', inputs.rehearse_tag)" in WORKFLOW.read_text()
+
+
+@pytest.mark.parametrize("name", ["release.yml", "release-diagnostics.yml"])
+def test_every_way_to_create_the_release_shows_the_changelog(name):
+    text = WORKFLOW.with_name(name).read_text()
+    assert "xian-meta/.github/actions/release-notes@" in text
+    assert text.count("gh release create") == text.count('--notes "$RELEASE_NOTES"') == 1

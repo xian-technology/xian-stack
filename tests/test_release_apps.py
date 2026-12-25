@@ -107,6 +107,15 @@ def test_files_that_never_ship_do_not_release_a_python_package(monkeypatch, key)
     assert orchestrator.relevant_changed_files(orchestrator.UNITS[key], "v1") == ["src/a.py"]
 
 
+@pytest.mark.parametrize("key", sorted({*orchestrator.UNITS, *orchestrator.APPS}))
+def test_a_readme_in_any_folder_can_wait_for_a_release(monkeypatch, key):
+    unit = {**orchestrator.UNITS, **orchestrator.APPS}[key]
+    folder = unit.include_prefixes[0] if unit.include_prefixes else ""
+    changed = [f"{folder}README.md", f"{folder}src/a/README.md"]
+    monkeypatch.setattr(orchestrator, "list_changed_files", lambda *_: changed)
+    assert orchestrator.relevant_changed_files(unit, "v1") == []
+
+
 def test_shared_packages_ignore_their_own_locks_and_tests(monkeypatch):
     accounts = "packages/xian-accounts"
     changed = [
@@ -266,6 +275,7 @@ def test_browser_vm_waits_for_the_native_vm_and_not_for_its_neighbours(monkeypat
     )
     assert notes == [
         "1 file(s) changed since vm-wasm-v0.3.2",
+        "changelog: packages/xian-vm-core/CHANGELOG.md: nothing under Unreleased",
         "wait for: xian-vm-core 0.3.3",
     ]
 
@@ -283,7 +293,10 @@ def test_a_package_inside_an_app_repository_is_planned_by_its_own_files(monkeypa
     changed = ["src/site.ts", "client/tests/test_mint.py"]
     assert notes("xian-nft-client") == []
     changed = ["client/src/mint.py"]
-    assert notes("xian-nft-client") == ["1 file(s) changed since client-v0.1.0"]
+    assert notes("xian-nft-client") == [
+        "1 file(s) changed since client-v0.1.0",
+        "changelog: client/CHANGELOG.md: nothing under Unreleased",
+    ]
     # The repository's own entry reports its version ranges.
     assert notes("xian-nft") == ["raise: xian-tech-py>=0.7.1,<0.8 -> xian-tech-py>=0.8.0,<0.9"]
 
@@ -382,6 +395,7 @@ def test_release_tooling_does_not_release_the_stack_itself(monkeypatch):
         "docs/RELEASES.md",
         "scripts/release_apps.py",
         "scripts/release_catalog.py",
+        "scripts/release_changelog.py",
         "scripts/release_inputs.py",
         "scripts/release_manifest.py",
         "scripts/release_orchestrator.py",

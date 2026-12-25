@@ -45,7 +45,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: xian-technology/xian-meta
-          ref: a8d1c90075a50c7d1f6e108102d7bb1fbab8593c
+          ref: c9971a845320d885aacc4932731b96a7df353261
           path: xian-meta
 
       - name: Report resolved sibling revisions
@@ -127,7 +127,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: xian-technology/xian-meta
-          ref: a8d1c90075a50c7d1f6e108102d7bb1fbab8593c
+          ref: c9971a845320d885aacc4932731b96a7df353261
           path: xian-meta
 
       - name: Report resolved sibling revisions

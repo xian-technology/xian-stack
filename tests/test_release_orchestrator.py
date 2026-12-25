@@ -55,40 +55,58 @@ def test_trusted_publishers_cover_every_python_package():
 
 
 @pytest.mark.parametrize(
-    ("unit", "latest", "source", "bump", "expected"),
+    ("unit", "latest", "source", "level", "expected"),
     [
         ("xian-linter", "0.5.0-rc.2", "0.5.0-rc.2", "patch", "0.5.0"),
         ("xian-linter", "0.5.0", "0.5.1-rc.2", "patch", "0.5.1"),
         ("xian-linter", None, "0.5.0-rc.2", "patch", "0.5.0"),
-        ("xian-linter", "0.5.0-rc.2", "0.5.0-rc.2", "minor", "0.6.0"),
+        ("xian-linter", "0.5.0-rc.2", "0.5.0-rc.2", "minor", "0.5.0"),
+        ("xian-linter", "0.5.1-rc.2", "0.5.1-rc.2", "patch", "0.5.1"),
+        ("xian-linter", "0.5.1-rc.2", "0.5.1-rc.2", "minor", "0.6.0"),
+        ("xian-linter", "0.5.0-rc.2", "0.5.0-rc.2", "major", "1.0.0"),
+        ("xian-linter", "1.0.0-rc.2", "1.0.0-rc.2", "major", "1.0.0"),
+        ("xian-linter", "1.0.1-rc.2", "1.0.1-rc.2", "major", "2.0.0"),
+        ("xian-linter", "1.4.2", "1.4.2", "major", "2.0.0"),
+        ("xian-linter", "0.5.0", "0.5.0", None, "0.5.1"),
+        ("xian-linter", "0.5.0", "0.6.0", None, "0.6.0"),
         ("xian-stack", "0.5.0-rc.2", None, "patch", "0.5.0"),
         ("xian-stack", "0.5.0", None, "patch", "0.5.1"),
     ],
 )
-def test_default_release_plan_targets_stable_versions(unit, latest, source, bump, expected):
-    target, _ = orchestrator.choose_target_version(orchestrator.UNITS[unit], latest, source, bump)
+def test_default_release_plan_targets_stable_versions(unit, latest, source, level, expected):
+    target, _ = orchestrator.choose_target_version(orchestrator.UNITS[unit], latest, source, level)
     assert target == expected
 
 
-def test_requested_stack_prerelease_continues_the_release_candidate_series():
-    target, mode = orchestrator.choose_target_version(
-        orchestrator.UNITS["xian-stack"], "0.5.0-rc.2", None, "patch", "rc"
-    )
-    assert (target, mode) == ("0.5.0-rc.3", "rc-bump")
+@pytest.mark.parametrize(
+    ("level", "channel", "expected"),
+    [
+        ("patch", "rc", "0.5.0-rc.3"),
+        ("minor", "rc", "0.5.0-rc.3"),
+        ("major", "rc", "1.0.0-rc.1"),
+        (None, "beta", "0.5.0-beta.1"),
+    ],
+)
+@pytest.mark.parametrize("source", [None, "0.5.0-rc.2"])
+def test_a_prerelease_continues_its_series_until_the_version_changes(
+    source, level, channel, expected
+):
+    unit = orchestrator.UNITS["xian-stack" if source is None else "xian-linter"]
+    target, mode = orchestrator.choose_target_version(unit, "0.5.0-rc.2", source, level, channel)
+    assert (target, mode) == (expected, f"{channel}-bump")
 
 
 @pytest.mark.parametrize("unit_key", ["xian-linter", "xian-stack"])
 @pytest.mark.parametrize(
-    ("latest", "bump", "channel", "expected"),
+    ("latest", "channel", "expected"),
     [
-        ("0.5.0-rc.2", "patch", None, ["v0.5.0"]),
-        ("0.5.0-rc.2", "minor", None, []),
-        ("0.5.0-rc.2", "patch", "rc", []),
-        ("0.5.0", "patch", None, []),
+        ("0.5.0-rc.2", None, ["v0.5.0"]),
+        ("0.5.0-rc.2", "rc", []),
+        ("0.5.0", None, []),
     ],
 )
 def test_stable_release_plan_promotes_an_unchanged_candidate(
-    monkeypatch, unit_key, latest, bump, channel, expected
+    monkeypatch, unit_key, latest, channel, expected
 ):
     monkeypatch.setattr(
         orchestrator, "latest_tag_for_unit", lambda unit: f"{unit.tag_prefix}{latest}"
@@ -96,11 +114,11 @@ def test_stable_release_plan_promotes_an_unchanged_candidate(
     monkeypatch.setattr(orchestrator, "relevant_changed_files", lambda *_: [])
     monkeypatch.setattr(orchestrator, "build_stack_manifest_updates", lambda _: {})
     monkeypatch.setattr(orchestrator, "read_source_version", lambda _: latest)
+    monkeypatch.setattr(orchestrator.release_changelog, "read", lambda *_: "## Unreleased\n")
     monkeypatch.setattr(orchestrator, "tag_exists", lambda *_: False)
 
     plans = orchestrator.plan_releases(
         {},
-        bump=bump,
         prerelease_channel=channel,
         skip_units=set(orchestrator.UNITS) - {unit_key},
     )
@@ -567,11 +585,12 @@ def test_apply_never_prepares_or_tags_unverified_inputs():
     states = {name: repo_state("a" * 40) for name in ("xian-js", "xian-configs")}
     with (
         patch.object(orchestrator, "ensure_github_checks_green"),
+        patch.object(orchestrator, "ensure_changelogs"),
         patch.object(
             orchestrator, "_sync_repo", side_effect=lambda root, *_: {root / "unprepared"}
         ),
         patch.object(orchestrator, "run_git", return_value="") as git,
-        pytest.raises(orchestrator.ReleaseError),
+        pytest.raises(orchestrator.ReleaseError, match="unprepared"),
     ):
         orchestrator.apply_plan(plans, states)
     assert not any(c.args[1] in ("commit", "tag", "push") for c in git.call_args_list)
@@ -733,6 +752,7 @@ def test_verify_rejects_moved_main_before_creating_tags():
     states = {name: repo_state("a" * 40) for name in ("xian-js", "xian-configs")}
     with (
         patch.object(orchestrator, "_sync_all"),
+        patch.object(orchestrator, "ensure_changelogs"),
         patch.object(orchestrator, "ensure_github_checks_green"),
         patch.object(orchestrator, "ensure_workflows_green"),
         patch.object(orchestrator, "get_repo_state", return_value=repo_state("a" * 40)),

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import release_apps
+import release_changelog
 import release_inputs as inputs
 import release_publish
 import release_rehearsal
@@ -224,7 +225,9 @@ def relevant_changed_files(unit: ReleaseUnit, latest_tag: str | None) -> list[st
             path_matches_prefix(path, prefix) for prefix in unit.include_prefixes
         ):
             continue
-        if any(path_matches_prefix(path, prefix) for prefix in unit.exclude_prefixes):
+        if path.endswith("README.md") or any(
+            path_matches_prefix(path, prefix) for prefix in unit.exclude_prefixes
+        ):
             continue
         selected.append(path)
     return selected
@@ -432,8 +435,6 @@ def read_source_version(unit: ReleaseUnit) -> str | None:
                 ),
             },
         )
-    if unit.key == "xian-stack":
-        return None
     if unit.key == "xian-compiler-core":
         return ensure_matching_versions(
             "xian-compiler-core",
@@ -522,11 +523,8 @@ def format_semver(version: SemVer) -> str:
     return f"{base}-{suffix}"
 
 
-def bump_stable_version(version: str, bump: str) -> str:
-    parsed = parse_semver(version)
-    if bump == "patch" and parsed.prerelease is not None:
-        return format_semver(strip_prerelease(parsed))
-    return format_semver(bump_semver_core(parsed, bump))
+def bump_stable_version(version: str, level: str | None) -> str:
+    return format_semver(bump_semver_core(parse_semver(version), level))
 
 
 def strip_prerelease(version: SemVer) -> SemVer:
@@ -538,12 +536,14 @@ def strip_prerelease(version: SemVer) -> SemVer:
     )
 
 
-def bump_semver_core(version: SemVer, bump: str) -> SemVer:
-    if bump == "major":
-        return SemVer(version.major + 1, 0, 0, None)
-    if bump == "minor":
-        return SemVer(version.major, version.minor + 1, 0, None)
-    return SemVer(version.major, version.minor, version.patch + 1, None)
+def bump_semver_core(version: SemVer, level: str | None) -> SemVer:
+    """Raise a version. A prerelease keeps its target while that covers the change."""
+    major, minor, patch = version.major, version.minor, version.patch
+    raised, covered = {
+        "major": (SemVer(major + 1, 0, 0, None), minor == patch == 0),
+        "minor": (SemVer(major, minor + 1, 0, None), patch == 0),
+    }.get(level, (SemVer(major, minor, patch + 1, None), True))
+    return strip_prerelease(version) if version.prerelease and covered else raised
 
 
 def prerelease_number(version: SemVer, channel: str) -> int:
@@ -572,80 +572,54 @@ def version_from_tag(unit: ReleaseUnit, tag: str | None) -> str | None:
     return tag[len(unit.tag_prefix) :]
 
 
+def choose_base_version(
+    unit: ReleaseUnit, latest: str | None, source: str, level: str | None
+) -> tuple[SemVer, str]:
+    """The stable version a release leads to, and how it was found."""
+    base = strip_prerelease(parse_semver(source))
+    if latest is None:
+        return base, "initial"
+    comparison = compare_semver(source, latest)
+    if comparison < 0:
+        raise ReleaseError(f"{unit.key}: source version {source} is behind latest tag {latest}")
+    raised = bump_semver_core(parse_semver(latest), level)
+    if comparison == 0:
+        return raised, "bump"
+    if level is not None and compare_semver(format_semver(base), format_semver(raised)) < 0:
+        raise ReleaseError(
+            f"{unit.key}: source version {source} is too low, "
+            f"the changelog asks for {format_semver(raised)}"
+        )
+    return base, "prebumped"
+
+
 def choose_target_version(
     unit: ReleaseUnit,
-    latest_version: str | None,
-    source_version: str | None,
-    bump: str,
-    prerelease_channel: str | None = None,
+    latest: str | None,
+    source: str | None,
+    level: str | None,
+    channel: str | None = None,
 ) -> tuple[str, str]:
-    if prerelease_channel is not None:
-        return choose_prerelease_target_version(
-            unit,
-            latest_version,
-            source_version,
-            bump,
-            prerelease_channel,
-        )
-
-    if unit.key == "xian-stack":
-        if latest_version is None:
-            raise ReleaseError("xian-stack requires at least one existing tag")
-        return bump_stable_version(latest_version, bump), "bump"
-
-    if source_version is None:
+    source = source or latest
+    if source is None:
         raise ReleaseError(f"{unit.key}: source version is required")
-    if latest_version is not None:
-        comparison = compare_semver(source_version, latest_version)
-        if comparison < 0:
-            raise ReleaseError(
-                f"{unit.key}: source version {source_version} is behind latest tag {latest_version}"
-            )
-        if comparison == 0:
-            return bump_stable_version(latest_version, bump), "bump"
-
-    mode = "initial" if latest_version is None else "prebumped"
-    return format_semver(strip_prerelease(parse_semver(source_version))), mode
+    base, mode = choose_base_version(unit, latest, source, level)
+    if channel is None:
+        return format_semver(base), mode
+    # A prepared or earlier prerelease of the same version continues its series.
+    current = parse_semver(source)
+    number = prerelease_number(current, channel) if strip_prerelease(current) == base else 1
+    if mode != "bump" and number > 1:
+        return source, f"{channel}-{mode}"
+    return make_prerelease(base, channel, number), f"{channel}-{mode}"
 
 
-def choose_prerelease_target_version(
-    unit: ReleaseUnit,
-    latest_version: str | None,
-    source_version: str | None,
-    bump: str,
-    channel: str,
-) -> tuple[str, str]:
-    if unit.key == "xian-stack":
-        if latest_version is None:
-            raise ReleaseError("xian-stack requires at least one existing tag")
-        latest = parse_semver(latest_version)
-        if latest.prerelease is None:
-            base = bump_semver_core(latest, bump)
-        else:
-            base = strip_prerelease(latest)
-        return make_prerelease(base, channel, prerelease_number(latest, channel)), f"{channel}-bump"
-
-    if source_version is None:
-        raise ReleaseError(f"{unit.key}: source version is required")
-
-    source = parse_semver(source_version)
-    if latest_version is None:
-        return make_prerelease(strip_prerelease(source), channel, 1), f"{channel}-initial"
-
-    comparison = compare_semver(source_version, latest_version)
-    if comparison < 0:
-        raise ReleaseError(
-            f"{unit.key}: source version {source_version} is behind latest tag {latest_version}"
-        )
-
-    latest = parse_semver(latest_version)
-    if comparison == 0:
-        base = bump_semver_core(latest, bump)
-        return make_prerelease(base, channel, 1), f"{channel}-bump"
-
-    if source.prerelease and source.prerelease[0] == channel:
-        return source_version, f"{channel}-prebumped"
-    return make_prerelease(strip_prerelease(source), channel, 1), f"{channel}-prebumped"
+def prepared_version(unit: ReleaseUnit, latest: str | None) -> str | None:
+    """The newest version in the changelog, once a release is prepared there."""
+    newest = release_changelog.newest(unit, repo_config(unit.repo).path)
+    if newest and (latest is None or compare_semver(newest, latest) > 0):
+        return newest
+    return latest
 
 
 def build_stack_manifest_updates(plans_by_key: dict[str, ReleasePlan]) -> dict[str, str]:
@@ -716,10 +690,10 @@ def plan_release_unit(
     unit: ReleaseUnit,
     plans_by_key: dict[str, ReleasePlan],
     *,
-    bump: str,
     prerelease_channel: str | None,
     force_all: bool,
 ) -> ReleasePlan | None:
+    root = repo_config(unit.repo).path
     latest_tag = latest_tag_for_unit(unit)
     latest_version = version_from_tag(unit, latest_tag)
     changed_files = relevant_changed_files(unit, latest_tag)
@@ -727,7 +701,7 @@ def plan_release_unit(
         latest_tag,
         latest_version,
         changed_files,
-        promote_prereleases=prerelease_channel is None and bump == "patch",
+        promote_prereleases=prerelease_channel is None,
     )
     manifest_updates = None
     is_stack = unit.key == "xian-stack"
@@ -746,12 +720,15 @@ def plan_release_unit(
             return None
         reason_parts.append("forced release requested")
 
-    source_version = None if is_stack else read_source_version(unit)
+    # The stack has no version file.
+    source_version = (
+        prepared_version(unit, latest_version) if is_stack else read_source_version(unit)
+    )
     target_version, version_mode = choose_target_version(
         unit,
         latest_version,
         source_version,
-        bump,
+        release_changelog.level(unit, root, latest_version or ""),
         prerelease_channel,
     )
     plan = ReleasePlan(
@@ -773,7 +750,6 @@ def plan_release_unit(
 def plan_releases(
     repo_states: dict[str, RepoState],
     *,
-    bump: str,
     prerelease_channel: str | None = None,
     force_all: bool = False,
     skip_units: set[str] | None = None,
@@ -787,7 +763,6 @@ def plan_releases(
         plan = plan_release_unit(
             UNITS[key],
             plans_by_key,
-            bump=bump,
             prerelease_channel=prerelease_channel,
             force_all=force_all,
         )
@@ -1114,6 +1089,18 @@ def print_repo_warnings(repo_states: dict[str, RepoState]) -> None:
         print()
 
 
+def mode_note(mode: str) -> str:
+    """How the version was found, unless it is a plain bump."""
+    channel, _, kind = mode.rpartition("-")
+    return {
+        (False, "prebumped"): " (uses pre-bumped source version)",
+        (False, "initial"): " (initial release)",
+        (True, "prebumped"): " (uses pre-bumped source base)",
+        (True, "initial"): " (initial prerelease)",
+        (True, "bump"): " (prerelease bump)",
+    }.get((bool(channel), kind), "")
+
+
 def print_plan(plans: list[ReleasePlan]) -> None:
     if not plans:
         print("No releases needed.")
@@ -1122,20 +1109,11 @@ def print_plan(plans: list[ReleasePlan]) -> None:
     print("Planned releases:")
     for index, plan in enumerate(plans, start=1):
         previous = plan.latest_version or "none"
-        mode_suffix = ""
-        if plan.version_mode == "prebumped":
-            mode_suffix = " (uses pre-bumped source version)"
-        elif plan.version_mode == "initial":
-            mode_suffix = " (initial release)"
-        elif plan.version_mode.endswith("-prebumped"):
-            mode_suffix = " (uses pre-bumped source base)"
-        elif plan.version_mode.endswith("-initial"):
-            mode_suffix = " (initial prerelease)"
-        elif plan.version_mode.endswith("-bump"):
-            mode_suffix = " (prerelease bump)"
         version_range = f"[{previous} -> {plan.target_version}]"
-        print(f"{index}. {plan.unit.key}: {plan.tag} {version_range}{mode_suffix}")
+        print(f"{index}. {plan.unit.key}: {plan.tag} {version_range}{mode_note(plan.version_mode)}")
         print(f"   reason: {plan.reason}")
+        if problem := changelog_problem(plan):
+            print(f"   changelog: {problem}")
         if plan.changed_files:
             preview = ", ".join(plan.changed_files[:4])
             if len(plan.changed_files) > 4:
@@ -1193,7 +1171,20 @@ def change_notes(unit: ReleaseUnit) -> list[str]:
     files = relevant_changed_files(unit, tag)
     if not files:
         return []
-    return [f"{len(files)} file(s) changed since {tag}"]
+    return [f"{len(files)} file(s) changed since {tag}", version_note(unit, tag)]
+
+
+def version_note(unit: ReleaseUnit, tag: str | None) -> str:
+    """The next version of an app, which its owner sets by hand."""
+    root = repo_config(unit.repo).path
+    latest = version_from_tag(unit, tag)
+    source = prepared_version(unit, latest)
+    if source is None:
+        return f"initial release: date the entries in {release_changelog.path(unit, Path())}"
+    level = release_changelog.level(unit, root, source)
+    version, _ = choose_target_version(unit, latest, source, level)
+    problem = release_changelog.problem(unit, root, version)
+    return f"changelog: {problem}" if problem else f"next version: {version}"
 
 
 def shares_repository(name: str) -> bool:
@@ -1318,6 +1309,7 @@ def _sync_repo(root, refs, plans):
             changed.update(sync_unit_files(plan, plans, root=root))
         if plan.unit.key in inputs.RUST_WHEELS:
             changed.update(_sync_native(root, plan))
+        changed.update(release_changelog.roll(plan.unit, root, plan.target_version))
     if root.name in (*inputs.RUNTIME, "xian-stack"):
         changed.update(_sync_runtime(root, refs, plans))
     if root.name in ("xian-js", "xian-py", "xian-wallet-browser"):
@@ -1367,8 +1359,23 @@ def _sync_all(plans, states, *, scratch=None):
             print(f"Review {name}@{refs[name]} before pushing.")
 
 
+def changelog_problem(plan: ReleasePlan) -> str | None:
+    root = repo_config(plan.unit.repo).path
+    return release_changelog.problem(plan.unit, root, plan.target_version)
+
+
+def ensure_changelogs(plans: list[ReleasePlan]) -> None:
+    """A version without release notes would fail only after its packages are published."""
+    found = [
+        f"{plan.unit.key}: {problem}" for plan in plans if (problem := changelog_problem(plan))
+    ]
+    if found:
+        raise ReleaseError("\n".join(found))
+
+
 def prepare_plan(plans, states):
     ensure_apply_ready(states, plans)
+    ensure_changelogs(plans)
     _sync_all(plans, states)
     print("Preparation complete. Review, validate and push the local commits before tagging.")
 
@@ -1421,6 +1428,7 @@ def ensure_rehearsed(plans, states):
 
 def ensure_prepared(plans, states):
     ensure_apply_ready(states, plans)
+    ensure_changelogs(plans)
     with tempfile.TemporaryDirectory(prefix="xian-release-") as directory:
         for name in sorted(required_repos_for_apply(plans)):
             target = Path(directory) / name
@@ -1531,12 +1539,6 @@ def parse_args() -> argparse.Namespace:
         )
     )
     parser.add_argument(
-        "--bump",
-        choices=("patch", "minor", "major"),
-        default="patch",
-        help="Version bump to apply when a repo has not already been pre-bumped on main.",
-    )
-    parser.add_argument(
         "--prerelease-channel",
         choices=("alpha", "beta", "rc"),
         default=None,
@@ -1611,7 +1613,6 @@ def main() -> None:
         return
     plans = plan_releases(
         repo_states,
-        bump=args.bump,
         prerelease_channel=args.prerelease_channel,
         force_all=args.force_all,
         skip_units=set(args.skip_unit),
