@@ -5,6 +5,8 @@
 
 ## Contents
 - `counter_basic/`: simple baseline workload
+- `dex_bootstrap/`: demo token for the DEX setup
+- `throughput/`: hash-heavy contract for load tests
 - `dex_mixed/`: richer mixed contract workload
 - `e2e/`: small deterministic helper contracts used by the full localnet
   end-to-end runner

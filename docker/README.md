@@ -4,10 +4,14 @@
 - This folder contains the image definitions used by the Xian runtime stack.
 
 ## Contents
-- node image definitions
+- `xian-node.Dockerfile`, with `s6-overlay/` and `python-runtime-requirements.txt`: the node
+  image
 - `xian-validator.Dockerfile` and `malachite/run-validator.sh` package the
   [Python-free validator](../docs/VALIDATOR_IMAGE.md) for local qualification.
-- PostGraphile image support
+- `postgraphile.Dockerfile` and `postgraphile/`: the GraphQL image
+- `postgres/`: creates the read-only database role of PostGraphile
+- `contracting.Dockerfile` and `intentkit.Dockerfile`: contract tools and the optional
+  IntentKit service
 
 ## Notes
 - Keep runtime-image changes aligned with release manifests and smoke coverage.

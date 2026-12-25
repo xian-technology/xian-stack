@@ -1,16 +1,42 @@
 # xian-stack
 
-`xian-stack` builds Xian’s signed Malachite node image and runs local
-validator networks and their validation suites. The Rust consensus node
-connects to the Python application over a private Unix socket. The application
-executes contracts through the native Xian VM. `xian-cli` prepares node homes
-and `xian-deploy` installs signed images on Linux hosts.
+[![CI](https://github.com/xian-technology/xian-stack/actions/workflows/validate.yml/badge.svg)](https://github.com/xian-technology/xian-stack/actions/workflows/validate.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+`xian-stack` builds the signed Xian node image and runs local validator networks,
+together with the test suites that qualify a release. Use it to develop against
+a real multi-validator chain on your own machine.
+
+[`xian-cli`](https://github.com/xian-technology/xian-cli) is the operator-facing
+command line on top of this backend, and
+[`xian-deploy`](https://github.com/xian-technology/xian-deploy) installs the
+signed images on Linux hosts.
+
+## Overview
+
+```mermaid
+flowchart LR
+  Sources["xian-abci, xian-contracting, xian-configs, xian-py"] --> Localnet["Native localnet"]
+  Sources --> Image["Node image"]
+  Localnet --> E2E["End-to-end suites"]
+  Image --> E2E
+  E2E --> Release["Signed release"]
+  Release --> Deploy["xian-deploy"]
+  CLI["xian-cli"] --> Localnet
+  Sidecars["Optional: PostGraphile, monitoring, IntentKit"] --> Localnet
+```
+
+A node is two processes: the Rust consensus node and the Python application,
+connected by a private Unix socket. The application executes contracts through
+the native Xian VM. Local networks run both natively from the sibling checkouts;
+releases package them in one image.
 
 ## Quick Start
 
-Keep `xian-abci`, `xian-configs`, `xian-contracting`, `xian-py`, and `xian-js`
-beside this repository. Use Python 3.14, uv, the Rust toolchain declared by the
-node crate, and Docker for the container build and indexed end-to-end checks.
+You need Python 3.14, [uv](https://docs.astral.sh/uv/), the Rust toolchain that
+the node crate declares, and Docker for image builds and indexed end-to-end
+checks. Keep `xian-abci`, `xian-configs`, `xian-contracting`, `xian-py` and
+`xian-js` beside this repo.
 
 ```bash
 make localnet-build
@@ -22,156 +48,103 @@ make localnet-down
 ```
 
 This creates a development chain under `.malachite-localnet/`. RPC listens on
-loopback, starting at port 37000 with three ports per validator. Use
-`XIAN_MALACHITE_LOCALNET_HOME` and `LOCALNET_PORT_OFFSET` to run a separate
-chain without touching an existing home. `LOCALNET_GENESIS_PROFILE=strict`
-uses hybrid accounts. `matrict` also enables the private payment pool.
-If an application or consensus process exits, the supervisor stops the group
-and records which process exited. `make localnet-logs` includes this report.
+loopback, starting at port 37000 with three ports per validator. If an
+application or consensus process exits, the supervisor stops the group and
+records which process it was; `make localnet-logs` includes this report.
 
-Run `make localnet-build` to prepare the host binary and application, then use
-`make node-init`, `make node-start`, `make node-status`, and `make node-stop`
-for a separate one-validator development home under `.malachite-node/`.
-The deployed runtime instead starts from a prepared, reviewed genesis and
-signed image. Follow [xian-deploy’s runtime guide](../xian-deploy/roles/xian_malachite/README.md).
+`make help` lists every target.
+
+## Local Networks
+
+| Setting | Effect |
+| --- | --- |
+| `LOCALNET_NODES` | number of validators (default 4) |
+| `XIAN_MALACHITE_LOCALNET_HOME`, `LOCALNET_PORT_OFFSET` | run a separate chain without touching an existing home |
+| `LOCALNET_GENESIS_PROFILE=strict` | hybrid accounts |
+| `LOCALNET_GENESIS_PROFILE=matrict` | hybrid accounts and the private payment pool |
+| `INTENTKIT=1` on `make localnet-up` or `make node-start` | also start IntentKit v4 in Docker; see the [IntentKit guide](https://docs.xian.technology/tools/xian-intentkit) |
 
 Fresh strict and matrict localnets generate a private `peer-tls.key` per node
-and a public `peer-roster.json` under the network home. Recreate disposable
-strict localnets that predate this change or provision the new keys and
-roster before starting them. Standard loopback localnets use the development
-transport. Keep the roster and private seeds out of release assets.
+and a public `peer-roster.json` under the network home. A strict localnet
+without them must be recreated, or given keys and a roster, before it starts.
+Standard loopback localnets use the development transport. Keep the roster and
+private seeds out of release assets.
 
-Build an unsigned development image with `make abci-build`. For a supported
-release, use the signed image from the tagged release and verify its digest
-against the exact `release-manifest.json` asset. The native deployment role
-also requires offline SLH-DSA approval of this image and manifest. Collect
-three independent approvals after publication and before deployment,
-following the [release ceremony](../xian-deploy/roles/xian_malachite/README.md#offline-release-approval).
-Keep approval keys off CI. The release recipe must pin a node revision
-including `malachite-node/transport`, `malachite-node/patches` and the matching
-Cargo lock digest. Both local dependency directories ship in the build
-context from that pinned revision.
+For a one-validator development home under `.malachite-node/`, run
+`make localnet-build` once, then `make node-init`, `make node-start`,
+`make node-status` and `make node-stop`.
 
-### Run the Python-free validator image
+For BDS maintenance, pass the application's home directly to the native tool,
+for example `xian-bds-snapshot --home /path/to/node/app export`. Consensus
+history and signing state use the certified recovery commands in the
+[runtime guide](https://github.com/xian-technology/xian-deploy/blob/main/roles/xian_malachite/README.md).
 
-`make validator-build` builds the unsigned `xian-validator:local` image
-directly from the current ABCI and contracting checkouts. It runs the
-Rust application and consensus node together. `make validator-operator` tests
-the CLI, deployment checks and image with fresh homes. `make validator-e2e` builds
-the image and runs two fresh five-validator networks in sequence, standard
-then MatRiCT. Wallets and Python test tools run on the host.
+## Node Images
 
-See [packaging and recovery](docs/VALIDATOR_IMAGE.md) for image transfer,
-home layout, startup and checkpoint recovery. Use separate fresh homes
-for this rehearsal. The integrated image remains the signed default.
+| Target | Builds |
+| --- | --- |
+| `make abci-build` | an unsigned development image, `xian-node-malachite:local` |
+| `make validator-build` | the unsigned, Python-free `xian-validator:local` from the current checkouts |
+| `make validator-operator` | the validator image, and tests it with the CLI and the deployment checks |
+| `make validator-e2e` | the validator image, and runs two fresh five-validator networks: standard, then MatRiCT |
 
-### Rehearse peer isolation and key rotation
+The integrated image is the signed default. The Python-free image runs the Rust
+application and consensus node together and is for qualification in separate,
+fresh homes; see [packaging and recovery](docs/VALIDATOR_IMAGE.md).
 
-Use a locally built native image with the current transport and application.
+For a supported deployment, use the signed image from the tagged release and
+check its digest against that release's `release-manifest.json`. Deployment also
+needs three independent offline approvals of the image and manifest, collected
+after publication; follow the
+[release ceremony](https://github.com/xian-technology/xian-deploy/blob/main/roles/xian_malachite/README.md#offline-release-approval)
+and keep approval keys off CI. The release recipe must pin a node revision that
+includes `malachite-node/transport`, `malachite-node/patches` and the matching
+Cargo lock digest. [Releases](docs/RELEASES.md) describes the whole procedure.
 
-```bash
-make abci-build
-XIAN_REHEARSAL_IMAGE=xian-node-malachite:local \
-  uv run --locked pytest -q -s tests/test_malachite_isolation.py
-```
-
-The test launches four strict validators with independent stores and peer
-credentials on an internal Docker bridge. It publishes no ports. It checks
-certified block and application hash agreement before and after a validator
-outage. It then changes one transport key, checks that the unenrolled node
-cannot follow the other three, updates the trusted rosters, and confirms that
-all four converge again. Cleanup removes only the rehearsal containers,
-anonymous volumes and bridge. Use separate machines for independent clock,
-network, storage and host failure testing.
-
-For application BDS maintenance, pass the prepared application's home directly
-to the native tool, for example `xian-bds-snapshot --home /path/to/node/app export`.
-Use the certified recovery commands in the deployment guide for consensus
-history and signing state.
-
-To include IntentKit v4, use `make node-start INTENTKIT=1` or
-`make localnet-up INTENTKIT=1`. The normal status and stop targets include
-the optional Docker services. See the [IntentKit guide](../xian-docs-web/tools/xian-intentkit.md)
-for configuration and wallet key storage.
-
-## Five-Validator Validation
+## End-to-End Validation
 
 ```bash
-make localnet-e2e                           # core validation
-make localnet-e2e LOCALNET_E2E_SUITE=full    # full release qualification
-make localnet-e2e LOCALNET_E2E_SUITE=load    # mixed workload and soak checks
-make localnet-e2e LOCALNET_E2E_SUITE=dex     # trading and automation recovery
-make localnet-e2e LOCALNET_E2E_SUITE=upgrade # only the governed protocol upgrade
-make release-safety
+make localnet-e2e                             # core validation
+make localnet-e2e LOCALNET_E2E_SUITE=full     # full release qualification
+make localnet-e2e LOCALNET_E2E_SUITE=load     # mixed workload and soak checks
+make localnet-e2e LOCALNET_E2E_SUITE=dex      # trading and automation recovery
+make localnet-e2e LOCALNET_E2E_SUITE=upgrade  # only the governed protocol upgrade
+make release-safety                           # repository gates and the full suite
 ```
 
-The harness owns a fresh five-validator network and disposable PostgreSQL,
+The harness owns a fresh five-validator network and a disposable PostgreSQL,
 builds the Rust binary, and leaves evidence under `.artifacts/localnet-e2e`.
-The core and full suites require Node.js and the sibling wallet build. The
-full suite also uses the sibling contract catalog, DEX, and automation service.
-The full suite also runs a transfer-only chain with short evidence windows
-to test live pruning, archival reads and restart. It reuses the private
-payment network's port range after that network stops.
+The core and full suites need Node.js and the sibling wallet build; the full
+suite also uses the sibling contract catalog, DEX and automation service.
 
-The full suite ends with a governed protocol upgrade; the upgrade suite runs
-only that phase. It builds a second application environment whose
-vm-core has the `test-protocols` cargo feature, in `.artifacts` with its own
-uv cache so the test wheel never reaches release environments. Pass
-`LOCALNET_E2E_TEST_PROTOCOL_APP_BIN` to reuse one. On a disposable chain with
-a 20-block minimum lead and a 5-block cancel cutoff, four validators run the
-test build and one runs the release build. Governance schedules the test
-protocol, cancels it before the cutoff, schedules it again and has a late
-cancel refused. The release validator must exit with code 86 after the height
-before activation and refuse to restart. The others cross, where the same
-transfer costs one more chi. The stopped validator then restarts on the
-test build and catches up. Release images refuse a vm-core with test
-protocols (`scripts/release_protocols.py`).
-
-Validate runs smoke checks on branch pushes, pull requests and manual runs.
-Localnet Safety runs core on pull requests targeting `main`, and full on
-every push to `main` and daily at 02:17 UTC. Select any suite manually
-in Actions. Local runs default to core and manual CI runs default to full.
-Release tags matching `v*` require full qualification before publication.
-Validator Rehearsal builds the validator image from the release-manifest pins
-and runs `make validator-e2e` on every push to `main`, on `v*` tags and on
-manual runs, reusing image layers from the Actions cache.
-
-Full runs each of the 12 core phases once in the same relative order, with
-additional checks between them. Register new core phases in
-`scripts/localnet_e2e_phases.py` and select them from the full registry.
-
-E2E defaults to ports 27000–27032 (offset `-10000` from 37000). For
-concurrent runs, set `LOCALNET_E2E_PORT_OFFSET` to give each network its
-own range outside the host's dynamic TCP ports. Use an existing
-locally built executable with `LOCALNET_E2E_NODE_BIN=/absolute/path/to/xian-malachite`.
-`LOCALNET_E2E_BUILD=0` builds nothing, so the full and upgrade suites then need
-`LOCALNET_E2E_TEST_PROTOCOL_APP_BIN`. Both Cargo and the harness honor `CARGO_TARGET_DIR`
-relative to this checkout. Only the sanitized public proof is suitable for CI
-publication.
-
-The E2E guide describes the chain, BDS, fee accounting, private payments,
-contract behavior, eviction and restart recovery, and certified snapshot and
-checkpoint checks. [Five-validator E2E guide](../xian-docs-web/node/localnet-e2e.md)
-
-To qualify public indexed reads, run the [GraphQL proxy rehearsal](docker/README.md#public-graphql)
-separately from other five-validator runs.
+[Localnet end-to-end suites](docs/LOCALNET_E2E.md) covers what each suite does,
+ports and reuse of binaries, when CI runs them, and the peer isolation
+rehearsal. The [five-validator guide](https://docs.xian.technology/node/localnet-e2e)
+explains the checks from an operator's point of view.
 
 ## Principles
 
-- Use a fresh genesis for current Malachite networks. Keep validator keys,
-  signing journals, and consensus storage separate from working checkouts.
-- Build releases from immutable component and toolchain pins. The release
-  recipe binds the native node version and the exact `Cargo.lock` digest.
-- Keep runtime-local paths and configurable ports private by default. Local
-  tool commands must preserve existing homes when initializing another chain.
+- **Fresh genesis for current networks.** Keep validator keys, signing journals
+  and consensus storage separate from working checkouts.
+- **Immutable release inputs.** Releases build from pinned components and
+  toolchains. The recipe binds the native node version and the exact
+  `Cargo.lock` digest.
+- **Private by default.** Runtime paths and ports stay local. Commands must
+  preserve existing homes when they initialize another chain.
+- **A backend, not the operator interface.** Public workflows belong in
+  `xian-cli`; protocol logic belongs in `xian-abci` and `xian-contracting`.
 
 ## Key Directories
 
-- `docker/`: native node and sidecar images.
-- `scripts/`: backend commands, native E2E and release validation.
-- `release/rust-inputs/`: reviewed Rust wheel dependency locks per pinned
-  component source revision.
-- `tests/`: backend, security policy, and release validation tests.
+- `scripts/` — backend commands, localnet and end-to-end harness, release tools
+- `docker/` — node and sidecar images, including PostGraphile
+- `monitoring/` — Prometheus, Alertmanager and Grafana configuration
+- `workloads/` — contracts and scenarios the test suites run
+- `release/rust-inputs/` — reviewed Rust wheel dependency locks per pinned
+  component revision
+- `contracts/` — runtime-local contract mount, not a home for shared contracts
+- `tests/` — backend, security policy and release validation tests
+- `docs/` — architecture, release procedures, validator image and backlog
 
 ## Validation
 
@@ -189,8 +162,17 @@ restart without an existing localnet.
 
 ## Related Docs
 
-- [Repository guidelines](AGENTS.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Private payment validation](docs/MATRICT_LOCALNET.md)
-- [Stack scripts](scripts/README.md)
-- [Linux deployment](../xian-deploy/README.md)
+- [AGENTS.md](AGENTS.md) — guidance for AI agents and contributors
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — components and dependency direction
+- [docs/BACKLOG.md](docs/BACKLOG.md) — open work and follow-ups
+- [docs/LOCALNET_E2E.md](docs/LOCALNET_E2E.md) — end-to-end suites and rehearsals
+- [docs/VALIDATOR_IMAGE.md](docs/VALIDATOR_IMAGE.md) — Python-free validator packaging and recovery
+- [docs/RELEASES.md](docs/RELEASES.md) — release order, signing and verification
+- [docs/MATRICT_LOCALNET.md](docs/MATRICT_LOCALNET.md) — private payment validation
+- [scripts/README.md](scripts/README.md) — what each script does
+- [docker/README.md](docker/README.md) — sidecar images and public GraphQL
+- [monitoring/README.md](monitoring/README.md) — metrics, dashboards and alerts
+
+## License
+
+MIT, see [LICENSE](LICENSE).

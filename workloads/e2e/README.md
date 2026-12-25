@@ -1,7 +1,11 @@
 # E2E Workloads
 
+## Purpose
+
 This folder contains small, deterministic helper contracts used by the
 multi-phase localnet end-to-end runner.
+
+## Contents
 
 - [`contract_suite/`](contract_suite/README.md): eleven authored contracts from a counter
   to an escrow and atomic payment router, with shared native/five-node scenarios
@@ -20,6 +24,7 @@ multi-phase localnet end-to-end runner.
   nested callback visibility
 - `pending_overlay_adapter.py`: adapter-side callback probe that consumes the
   controller's pending budget before the outer call commits
+- `compiler_security_probe.py`: probe for name shadowing and nested calls
 - `patch_target.py`: simple state-patch target contract
 
 ```mermaid
