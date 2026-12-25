@@ -60,6 +60,9 @@ PHASE_SPECS: tuple[PhaseSpec, ...] = (
 )
 
 DEFAULT_SUITE = "core"
+# Keep 27000–27032 below Linux's dynamic ports even when a validator
+# stops and outbound connections can take its temporarily free listener.
+DEFAULT_PORT_OFFSET = -10_000
 FULL_PHASES = {phase.name: phase for phase in PHASE_SPECS}
 
 

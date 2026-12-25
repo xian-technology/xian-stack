@@ -24,6 +24,16 @@ class BackendRuntimeTests(unittest.TestCase):
         forwarded = run_mock.call_args.args[1:]
         self.assertEqual(forwarded[forwarded.index("--invariant-rounds") + 1], "120")
 
+    def test_localnet_e2e_uses_the_port_range_of_the_harness_by_default(self) -> None:
+        completed = subprocess.CompletedProcess([], 0, stdout='{"ok": true}', stderr="")
+        with (
+            patch("backend.run_python_script", return_value=completed) as run_mock,
+            patch("backend.sys.stdout"),
+        ):
+            self.assertEqual(backend.main(["localnet-e2e"]), 0)
+        forwarded = run_mock.call_args.args[1:]
+        self.assertEqual(forwarded[forwarded.index("--port-offset") + 1], "-10000")
+
     def test_localnet_e2e_forwards_suite_and_reads_progress_before_summary(self) -> None:
         completed = subprocess.CompletedProcess(
             [], 0, stdout='[localnet-e2e] passed 01-health\n{"suite": "dex", "ok": true}\n'

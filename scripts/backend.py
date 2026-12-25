@@ -11,7 +11,7 @@ from typing import Literal
 
 import malachite_localnet as localnet
 import native_intentkit
-from localnet_e2e_phases import DEFAULT_SUITE, SUITES
+from localnet_e2e_phases import DEFAULT_PORT_OFFSET, DEFAULT_SUITE, SUITES
 from localnet_e2e_support import parse_json_stdout
 from stack_backend.request import (
     args_from_backend_request,
@@ -395,7 +395,7 @@ def build_parser() -> argparse.ArgumentParser:
     localnet_e2e.add_argument(
         "--port-offset",
         type=int,
-        default=1000,
+        default=DEFAULT_PORT_OFFSET,
     )
     localnet_e2e.add_argument(
         "--seed",
