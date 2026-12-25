@@ -296,6 +296,8 @@ The manifest pins:
 - a Debian snapshot timestamp for all release-image `apt-get update` calls
 - a fixed `SOURCE_DATE_EPOCH` for deterministic wheel archives and image layers
 - pinned Python build-tool versions for `pip`, `packaging`, `wheel`, and `maturin`
+  (`docker/xian-node.Dockerfile` pins `setuptools`; the package builds use these
+  tools and fetch no others)
 - the Malachite node version and the SHA-256 of its `Cargo.lock`
 - the integrated image name
 

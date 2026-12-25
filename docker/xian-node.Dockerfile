@@ -7,6 +7,7 @@ ARG DEBIAN_SNAPSHOT=20260515T000000Z
 ARG SOURCE_DATE_EPOCH=1704067200
 ARG PIP_VERSION=26.1.2
 ARG PACKAGING_VERSION=26.2
+ARG SETUPTOOLS_VERSION=84.2.1
 ARG WHEEL_VERSION=0.47.0
 ARG MATURIN_VERSION=1.14.1
 
@@ -43,6 +44,7 @@ ARG DEBIAN_SNAPSHOT
 ARG SOURCE_DATE_EPOCH
 ARG PIP_VERSION
 ARG PACKAGING_VERSION
+ARG SETUPTOOLS_VERSION
 ARG WHEEL_VERSION
 ARG MATURIN_VERSION
 
@@ -74,6 +76,7 @@ COPY docker/python-runtime-requirements.txt /tmp/build/python-runtime-requiremen
 RUN python -m pip install --upgrade \
     pip=="${PIP_VERSION}" \
     packaging=="${PACKAGING_VERSION}" \
+    setuptools=="${SETUPTOOLS_VERSION}" \
     wheel=="${WHEEL_VERSION}" \
     maturin=="${MATURIN_VERSION}" \
     && python -m pip download --require-hashes --dest /tmp/wheels \
@@ -82,16 +85,21 @@ RUN python -m pip install --upgrade \
 COPY --from=xian-py . /tmp/build/xian-py
 COPY --from=xian-contracting . /tmp/build/xian-contracting
 
-RUN python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-accounts \
-    && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-compiler-core \
-    && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-runtime-types \
-    && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting/packages/xian-vm-core \
-    && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-py \
-    && python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-contracting
+# Build with the tools installed above. An isolated build takes the newest ones
+# from PyPI, so a tool released between two builds changes the image.
+RUN python -m pip wheel --no-deps --no-build-isolation --check-build-dependencies \
+    --wheel-dir /tmp/wheels \
+    /tmp/build/xian-contracting/packages/xian-accounts \
+    /tmp/build/xian-contracting/packages/xian-compiler-core \
+    /tmp/build/xian-contracting/packages/xian-runtime-types \
+    /tmp/build/xian-contracting/packages/xian-vm-core \
+    /tmp/build/xian-py \
+    /tmp/build/xian-contracting
 
 # Reuse dependency wheels when the ABCI checkout changes.
 COPY --from=xian-abci . /tmp/build/xian-abci
-RUN python -m pip wheel --no-deps --wheel-dir /tmp/wheels /tmp/build/xian-abci
+RUN python -m pip wheel --no-deps --no-build-isolation --check-build-dependencies \
+    --wheel-dir /tmp/wheels /tmp/build/xian-abci
 
 FROM ${PYTHON_IMAGE} AS app-base
 

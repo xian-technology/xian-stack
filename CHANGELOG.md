@@ -22,3 +22,5 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-stack/r
 - The node gets 120 seconds to load its state at the start, so a large state
   no longer makes it restart forever.
 - `localnet stop` also ends validators whose supervisor was killed.
+- The node image builds its packages with fixed versions of the build tools. A
+  new tool version could make a second build of the same release differ.
