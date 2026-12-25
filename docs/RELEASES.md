@@ -76,7 +76,8 @@ Review the plan before running `prepare`. Preparation creates **local
 commits** in provider order without pushing branches or tags. It groups
 shared Python packages on a single contracting commit. It aligns the
 compiler and VM package versions, Cargo and npm locks, downstream Python
-locks, SDK manifests and workflow checkout revisions. It moves both limits of
+locks, SDK manifests and workflow checkout revisions. It lets the linter and the
+native node build the compiler and the VM of this release. It moves both limits of
 every Xian version range to the planned or latest release. Runtime preparation
 includes dependent lock and pin updates even in repositories without
 a planned tag. DEX automation remains a qualification input only.
