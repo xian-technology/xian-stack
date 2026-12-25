@@ -29,6 +29,12 @@ runs:
         repository: ${{ steps.manifest.outputs.xian_abci_repository }}
         ref: ${{ steps.manifest.outputs.xian_abci_ref }}
         path: xian-abci
+    - name: Check the pinned node lockfile
+      shell: bash
+      working-directory: xian-abci/malachite-node
+      env:
+        LOCK_SHA256: ${{ steps.manifest.outputs.malachite_cargo_lock_sha256 }}
+      run: echo "$LOCK_SHA256  Cargo.lock" | sha256sum -c -
     - name: Check out xian-contracting
       uses: actions/checkout@v7
       with:

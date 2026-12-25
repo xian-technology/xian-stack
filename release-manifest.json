@@ -36,7 +36,7 @@
     "wheel_version": "0.47.0",
     "maturin_version": "1.14.1",
     "malachite_version": "0.1.0",
-    "malachite_cargo_lock_sha256": "d83902944aa22bd06a839e929546d38d8a2a1d1f9da10c2026c2bd01f810914b"
+    "malachite_cargo_lock_sha256": "8b3c0ebb5614f08f2269d0ea7717f70e599a7bbac7874c59f1e363d33e708403"
   },
   "images": {
     "integrated": "xian-node-malachite"

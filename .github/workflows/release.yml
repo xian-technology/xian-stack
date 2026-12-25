@@ -135,11 +135,8 @@ jobs:
 
       - name: Qualify the five-validator Malachite network
         working-directory: xian-stack
-        env:
-          MALACHITE_CARGO_LOCK_SHA256: ${{ needs.release-manifest.outputs.malachite_cargo_lock_sha256 }}
         run: |
           node_source=../xian-abci/malachite-node
-          echo "${MALACHITE_CARGO_LOCK_SHA256}  ${node_source}/Cargo.lock" | sha256sum -c -
           cargo build --locked --release --manifest-path "${node_source}/Cargo.toml"
           cargo test --locked --release --manifest-path "${node_source}/Cargo.toml"
           XIAN_MALACHITE_E2E_NODE_BIN="$(realpath "${node_source}/target/release/xian-malachite")"

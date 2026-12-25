@@ -52,6 +52,16 @@ def test_native_ci_restores_pinned_ignored_rust_wheel_inputs():
         assert "report_workspace_shas.py --workspace-root ." in steps
 
 
+def test_every_checkout_of_the_node_compares_its_lockfile_with_the_manifest():
+    action = (ROOT / ".github/actions/checkout-localnet/action.yml").read_text()
+    check = action.split("- name: Check the pinned node lockfile\n", 1)[1].split("\n    - ", 1)[0]
+    assert action.index("path: xian-abci\n") < action.index(check)
+    assert "steps.manifest.outputs.malachite_cargo_lock_sha256" in check
+    assert "working-directory: xian-abci/malachite-node" in check
+    assert 'Cargo.lock" | sha256sum -c -' in check
+    assert "\n      if:" not in check
+
+
 def test_network_workflows_never_upload_raw_runtime_or_stage_directories():
     for name in ["localnet-safety.yml", "release.yml"]:
         text = (ROOT / ".github/workflows" / name).read_text()
