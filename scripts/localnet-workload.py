@@ -403,11 +403,16 @@ class WorkloadContext:
             self._next_nonce[public_key] += count
         return list(range(start_nonce, start_nonce + count))
 
-    async def _broadcast_chi(self, payload, preferred_index, supplied_chi, extra_chi):
+    async def _broadcast_chi(
+        self, payload, preferred_index, supplied_chi, extra_chi, expected_success
+    ):
         if supplied_chi is not None:
             return supplied_chi
         node = self.nodes[preferred_index % len(self.nodes)]
-        return await simulated_chi_supply(self.session, node.rpc_url, payload) + extra_chi
+        estimate = await simulated_chi_supply(
+            self.session, node.rpc_url, payload, must_succeed=expected_success
+        )
+        return estimate + extra_chi
 
     async def broadcast_automatic(self, *, wallet, rpc_index, contract, function, kwargs, mode):
         """Keep one SDK nonce manager per sender; ambiguous sends fail the benchmark."""
@@ -483,7 +488,7 @@ class WorkloadContext:
             "nonce": reserved_nonce,
             "sender": wallet.public_key,
         }
-        chi = await self._broadcast_chi(payload, preferred_index, chi, extra_chi)
+        chi = await self._broadcast_chi(payload, preferred_index, chi, extra_chi, expected_success)
         payload["chi_supplied"] = chi
         tx = tr.create_tx(payload, wallet, vm_profile="xian_vm_v2")
         prepared_tx = tr.prepare_transaction(tx)

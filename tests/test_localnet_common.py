@@ -3,7 +3,9 @@
 import asyncio
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from localnet_common import SIMULATION_CAPACITY_ERROR, E2EClient, simulated_chi_supply
+from localnet_e2e_support import E2EError
 from xian_py import CHI_ESTIMATE_MARGIN, WITHDRAWAL_CHI_MARGIN
 from xian_py.wallet import Wallet
 from xian_py.xian_async import XianAsync
@@ -87,6 +89,29 @@ def test_simulated_chi_supply_retries_capacity_response_before_pricing():
     pause.assert_awaited_once()
 
 
+def _supply_for_a_call_that_must_succeed(simulated):
+    with (
+        patch("localnet_common.tr.simulate_tx_async", simulated),
+        patch("localnet_common.asyncio.sleep", AsyncMock()),
+    ):
+        return asyncio.run(simulated_chi_supply(None, "http://node", {}, must_succeed=True))
+
+
+def test_a_call_that_must_succeed_waits_for_a_node_that_lags_behind_its_funding():
+    # A lagging node simulates the transfer without the sender's money: 252 chi, not 318.
+    unfunded = {"status": 1, "chi_used": 252, "result": "Not enough coins to send."}
+    simulated = AsyncMock(side_effect=[unfunded, unfunded, {"status": 0, "chi_used": 318}])
+
+    assert _supply_for_a_call_that_must_succeed(simulated) == 318 + CHI_ESTIMATE_MARGIN
+
+
+def test_a_call_that_must_succeed_reports_why_its_simulation_keeps_failing():
+    refused = {"status": 1, "chi_used": 252, "result": "Not enough coins to send."}
+
+    with pytest.raises(E2EError, match="http://node: Not enough coins to send."):
+        _supply_for_a_call_that_must_succeed(AsyncMock(return_value=refused))
+
+
 def test_paid_fee_chi_recovers_the_used_chi_from_the_reward_split():
     from decimal import Decimal
 
@@ -109,7 +134,6 @@ def test_paid_fee_chi_recovers_the_used_chi_from_the_reward_split():
 def test_paid_fee_chi_refuses_a_split_that_burns_everything():
     from decimal import Decimal
 
-    import pytest
     from localnet_common import paid_fee_chi
 
     with pytest.raises(ValueError):

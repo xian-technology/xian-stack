@@ -37,23 +37,30 @@ async def simulated_chi_supply(
     session: aiohttp.ClientSession,
     rpc_url: str,
     payload: dict[str, Any],
+    *,
+    must_succeed: bool = False,
 ) -> int:
     """The chi a client supplies for ``payload`` (contract, function, kwargs,
     sender, nonce): the simulated chi plus xian-py's margin.
 
     Unlike xian-py's automatic chi this also sizes a call whose simulation
-    fails: the e2e submits failing transactions on purpose."""
-    for attempt in range(6):
+    fails: the e2e submits failing transactions on purpose. A call that
+    ``must_succeed`` is never sized that way. A receipt from one node does not
+    mean this one has the block yet, and a transfer simulated before its sender
+    was funded stops early (252 chi, not 318), so it asks again for about 6 s."""
+    attempts = 10
+    for attempt in range(attempts):
         simulation = await tr.simulate_tx_async(
             rpc_url, payload, vm_profile="xian_vm_v2", session=session
         )
-        if simulation.get("result") != SIMULATION_CAPACITY_ERROR:
+        busy = simulation.get("result") == SIMULATION_CAPACITY_ERROR
+        if not busy and not (must_succeed and simulation["status"] != 0):
             return chi_to_supply(
                 int(simulation["chi_used"]), payload.get("contract"), payload.get("function")
             )
-        if attempt < 5:
-            await asyncio.sleep(0.05 * 2**attempt)
-    raise E2EError(f"{rpc_url}: {SIMULATION_CAPACITY_ERROR}")
+        if attempt < attempts - 1:
+            await asyncio.sleep(min(0.05 * 2**attempt, 1))
+    raise E2EError(f"{rpc_url}: {simulation['result']}")
 
 
 def paid_fee_chi(

@@ -553,8 +553,11 @@ def test_broadcast_tx_retries_transport_timeout_on_next_healthy_node() -> None:
     ]
 
 
+@pytest.mark.parametrize("expected_success", [True, False])
 @pytest.mark.parametrize("supplied,expected", [(None, 125), (20, 20)])
-def test_broadcast_preserves_explicit_chi_and_adds_headroom_only_to_estimates(supplied, expected):
+def test_broadcast_preserves_explicit_chi_and_adds_headroom_only_to_estimates(
+    supplied, expected, expected_success
+):
     context = localnet_workload.WorkloadContext(
         _network(), sample_nodes=3, submit_node_index=0, round_robin_submission=True
     )
@@ -582,11 +585,13 @@ def test_broadcast_preserves_explicit_chi_and_adds_headroom_only_to_estimates(su
                 kwargs={"amount": 0, "to": wallet.public_key},
                 chi=supplied,
                 extra_chi=2,
-                expected_success=True,
+                expected_success=expected_success,
             )
         )
     assert client.send_tx.await_args.kwargs["chi"] == expected
     assert estimate.await_count == (1 if supplied is None else 0)
+    if supplied is None:
+        assert estimate.await_args.kwargs == {"must_succeed": expected_success}
 
 
 @pytest.mark.parametrize("explicit", [True, False])
