@@ -354,6 +354,11 @@
       "bad_digest_rejected",
       "certified_snapshot"
     ],
+    "26-native-app-replay": [
+      "height",
+      "app_hash",
+      "block_id"
+    ],
     "27-live-pruning": [
       "keep_blocks",
       "pruned_height",

@@ -16,6 +16,14 @@ Full runs each of the 12 core phases once in the same relative order, with
 additional checks between them. Register new core phases in
 `scripts/localnet_e2e_phases.py` and select them from the full registry.
 
+### Replay with the native application
+
+The validators of these suites run the Python application, the validator image
+runs the native one. The full suite therefore syncs one more observer from the
+first block with `xian-replay`. Every header commits the state and the results
+of the block before it, so the observer stops at the first block on which the
+two applications disagree.
+
 ### Governed protocol upgrade
 
 The full suite ends with a governed protocol upgrade; the upgrade suite runs
@@ -39,9 +47,10 @@ E2E defaults to ports 27000–27032 (offset `-10000` from 37000). For concurrent
 runs, set `LOCALNET_E2E_PORT_OFFSET` to give each network its own range outside
 the host's dynamic TCP ports.
 
-Use an existing locally built executable with
-`LOCALNET_E2E_NODE_BIN=/absolute/path/to/xian-malachite`. `LOCALNET_E2E_BUILD=0`
-builds nothing, so the full and upgrade suites then need
+Use existing locally built executables with
+`LOCALNET_E2E_NODE_BIN=/absolute/path/to/xian-malachite` and
+`LOCALNET_E2E_NATIVE_APP_BIN=/absolute/path/to/xian-replay`.
+`LOCALNET_E2E_BUILD=0` builds nothing, so the full and upgrade suites then need
 `LOCALNET_E2E_TEST_PROTOCOL_APP_BIN`. Both Cargo and the harness honor
 `CARGO_TARGET_DIR` relative to this checkout.
 

@@ -6,6 +6,13 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-stack/r
 
 ## Unreleased
 
+### Added
+
+- The full localnet E2E suite replays the whole chain of the Python validators
+  with the native application and stops at the first block on which the two
+  disagree. `LOCALNET_E2E_NATIVE_APP_BIN` names an existing `xian-replay`;
+  without it the suite builds one.
+
 ### Fixed
 
 - The localnet commands name a home they cannot open instead of printing a

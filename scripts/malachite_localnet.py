@@ -242,10 +242,14 @@ def find_binary(explicit: str | None, in_repo: Path, name: str) -> Path:
     raise ValueError(f"executable {name} not found. Expected {in_repo} or {name} on PATH.")
 
 
-def release_binary(abci_dir: Path, *, cargo_cwd: Path) -> Path:
+NODE_CRATE = "malachite-node"
+CRATE_BINARIES = {NODE_CRATE: "xian-malachite", "native-app": "xian-replay"}
+
+
+def release_binary(abci_dir: Path, *, cargo_cwd: Path, crate: str = NODE_CRATE) -> Path:
     target_dir = os.environ.get("CARGO_TARGET_DIR")
-    target = cargo_cwd / target_dir if target_dir else abci_dir / "malachite-node" / "target"
-    return target / "release" / "xian-malachite"
+    target = cargo_cwd / target_dir if target_dir else abci_dir / crate / "target"
+    return target / "release" / CRATE_BINARIES[crate]
 
 
 def start(network: Localnet, *, app_bin: Path, node_bin: Path, timeout_seconds: float) -> dict:

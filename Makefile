@@ -30,6 +30,7 @@ export XIAN_DOCKER_LOG_MAX_FILE_MB XIAN_DOCKER_LOG_MAX_FILES
 export XIAN_CONTRACTS_DIR := $(abspath $(or $(XIAN_CONTRACTS_DIR),./contracts))
 LOCALNET_NODES ?= 4
 LOCALNET_E2E_NODE_BIN ?=
+LOCALNET_E2E_NATIVE_APP_BIN ?=
 LOCALNET_E2E_TEST_PROTOCOL_APP_BIN ?=
 LOCALNET_E2E_BUILD ?= 1
 LOCALNET_E2E_NODES ?= 5
@@ -203,6 +204,7 @@ matrict-localnet-inputs:
 localnet-e2e:
 	uv run --frozen --project "$(CURDIR)" --python "$(XIAN_STACK_PYTHON)" python3 ./scripts/localnet-e2e.py \
 		$(if $(strip $(LOCALNET_E2E_NODE_BIN)),--malachite-node-bin "$(LOCALNET_E2E_NODE_BIN)") \
+		$(if $(strip $(LOCALNET_E2E_NATIVE_APP_BIN)),--malachite-native-app-bin "$(LOCALNET_E2E_NATIVE_APP_BIN)") \
 		$(if $(strip $(LOCALNET_E2E_TEST_PROTOCOL_APP_BIN)),--test-protocol-app-bin "$(LOCALNET_E2E_TEST_PROTOCOL_APP_BIN)") \
 		--xian-js-dir "$(XIAN_JS_DIR)" \
 		--suite "$(LOCALNET_E2E_SUITE)" \

@@ -26,6 +26,7 @@ from localnet_chain_checks import (
 )
 from localnet_malachite_runtime import NativePostgres, NativeRuntime, configure_apps
 from malachite_localnet import (
+    CRATE_BINARIES,
     FOUNDER_KEY,
     GENESIS,
     VALIDATOR_KEY,
@@ -86,20 +87,23 @@ class MalachiteE2EMixin:
 
         return phase_names(self.args.suite)
 
-    async def bootstrap(self, _session):
+    async def rust_binary(self, crate, given):
+        """The given executable of an xian-abci crate, or its release build."""
         abci = STACK.parent / "xian-abci"
-        default_node = release_binary(abci, cargo_cwd=STACK)
-        if self.args.build and self.args.malachite_node_bin is None:
-            await command(
-                "cargo",
-                "build",
-                "--locked",
-                "--release",
-                "--manifest-path",
-                abci / "malachite-node/Cargo.toml",
-                timeout=900,
+        if self.args.build and given is None:
+            manifest = abci / crate / "Cargo.toml"
+            build = ("cargo", "build", "--locked", "--release", "--manifest-path", manifest)
+            await command(*build, timeout=1800)
+        return find_binary(
+            given, release_binary(abci, cargo_cwd=STACK, crate=crate), CRATE_BINARIES[crate]
+        )
+
+    async def bootstrap(self, _session):
+        node_bin = await self.rust_binary("malachite-node", self.args.malachite_node_bin)
+        if "26-native-app-replay" in self.phases():
+            self.native_app_bin = await self.rust_binary(
+                "native-app", self.args.malachite_native_app_bin
             )
-        node_bin = find_binary(self.args.malachite_node_bin, default_node, "xian-malachite")
         app_bin = find_binary(
             self.args.malachite_app_bin, Path(sys.executable).with_name("xian-abci"), "xian-abci"
         )
@@ -414,6 +418,11 @@ class MalachiteE2EMixin:
 
         replay = await replay_checkpoint(self, session)
         return {**replay, "certified_snapshot": await check_certified_snapshot(self, session)}
+
+    async def native_app_replay_phase(self, session):
+        from localnet_malachite_recovery import replay_with_native_app
+
+        return await replay_with_native_app(self, session, self.native_app_bin)
 
     async def protocol_upgrade_phase(self, session):
         from localnet_protocol_upgrade import protocol_upgrade

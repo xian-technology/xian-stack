@@ -113,6 +113,7 @@ class Observer:
     socket: Path
     rpc_port: int
     moniker: str
+    app: tuple[str | Path, ...]
 
     @property
     def rpc_url(self) -> str:
@@ -132,15 +133,7 @@ def launch(observer: Observer, role, *args):
 
 async def start_application(runner, observer):
     observer.socket.unlink(missing_ok=True)
-    process = launch(
-        observer,
-        "app",
-        runner.native.app_bin,
-        "--malachite-home",
-        observer.home / "app",
-        "--socket",
-        observer.socket,
-    )
+    process = launch(observer, "app", *observer.app)
     try:
         async with asyncio.timeout(15):
             while not observer.socket.is_socket():
@@ -155,17 +148,37 @@ async def start_application(runner, observer):
 
 
 async def make_observer(runner, label):
-    port, p2p, mempool = runner.native.network.observer_ports()
-    observer = Observer(
-        runner.output_dir / label, runner.socket_home / f"{label}.sock", port, label
-    )
-    config_dir = observer.home / "app/config"
+    home, socket = runner.output_dir / label, runner.socket_home / f"{label}.sock"
+    config_dir = home / "app/config"
     config_dir.mkdir(mode=0o700, parents=True)
     (config_dir / GENESIS).symlink_to(runner.genesis_path(None))
+    copy_patch_bundles(runner, config_dir)
+    app = (runner.native.app_bin, "--malachite-home", home / "app", "--socket", socket)
+    return await configure_observer(runner, label, socket, app)
+
+
+async def make_native_app_observer(runner, label, app_bin):
+    """An observer whose application is the Python-free xian-replay."""
+    (runner.output_dir / label).mkdir(mode=0o700)
+    # The app opens its socket in its own home, whose path has to stay short.
+    app_home = runner.socket_home / label
+    await command(app_bin, "init", runner.genesis_path(None), app_home)
+    copy_patch_bundles(runner, app_home / "config")
+    return await configure_observer(
+        runner, label, app_home / "replay.sock", (app_bin, "serve", app_home)
+    )
+
+
+def copy_patch_bundles(runner, config_dir):
     # Replay re-applies governed patches from the verified local bundle files.
     bundles = runner.patch_directory(runner.nodes[0])
     if bundles.is_dir():
-        shutil.copytree(bundles, config_dir / "state-patches")
+        shutil.copytree(bundles, config_dir / "state-patches", dirs_exist_ok=True)
+
+
+async def configure_observer(runner, label, socket, app):
+    port, p2p, mempool = runner.native.network.observer_ports()
+    observer = Observer(runner.output_dir / label, socket, port, label, app)
     key = observer.home / NETWORK_KEY
     await command(runner.native.node_bin, "keygen", "--output", key)
     settings = {
@@ -202,7 +215,19 @@ async def check_observer(runner, session, observer, target):
 
 
 async def sync_observer(runner, session, label):
-    observer = await make_observer(runner, label)
+    return await sync_to_tip(runner, session, await make_observer(runner, label))
+
+
+async def replay_with_native_app(runner, session, app_bin):
+    """Execute the whole history of the Python validators once more in the native app.
+
+    Every header commits the state and results of the block before it, so the
+    replay stops at the first block the two applications disagree on."""
+    observer = await make_native_app_observer(runner, "native-app-observer", app_bin)
+    return await sync_to_tip(runner, session, observer)
+
+
+async def sync_to_tip(runner, session, observer):
     target = await height(session, runner.nodes[0]) + 2
     return await follow_observer(runner, session, observer, target)
 

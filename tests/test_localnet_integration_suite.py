@@ -36,7 +36,7 @@ def test_integration_suite_runs_only_prerequisites_and_payment_checks():
         asyncio.run(operation())
     for method in vars(runner).values():
         method.assert_awaited_once_with(session)
-    assert len(phase_names()) == 40
+    assert len(phase_names()) == 41
 
 
 @pytest.mark.parametrize("suite", ["unknown", ""])

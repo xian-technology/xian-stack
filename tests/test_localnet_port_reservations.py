@@ -29,6 +29,7 @@ def full_suite(root, offset):
         build=False,
         malachite_node_bin=None,
         malachite_app_bin=None,
+        malachite_native_app_bin=None,
         port_offset=offset,
         bds_node_index=0,
         log_level="INFO",
@@ -166,3 +167,31 @@ def test_the_other_release_networks_stay_below_the_dynamic_range_too(tmp_path):
     # Each block holds 33 listeners at most, and no two suites share a port.
     assert all(right - left >= 33 for left, right in zip(starts, starts[1:], strict=False))
     assert starts[-1] + 33 <= 32768
+
+
+@pytest.mark.parametrize(
+    "crate, name", [("malachite-node", "xian-malachite"), ("native-app", "xian-replay")]
+)
+def test_rust_binaries_are_built_only_when_none_is_given(tmp_path, monkeypatch, crate, name):
+    runner = e2e.MalachiteE2EMixin()
+    runner.args = SimpleNamespace(build=True)
+    monkeypatch.setenv("CARGO_TARGET_DIR", str(tmp_path))
+    built = tmp_path / "release" / name
+    builds = []
+
+    async def cargo(*args, **_):
+        builds.append(args)
+        built.parent.mkdir()
+        built.write_text("")
+        built.chmod(0o755)
+
+    monkeypatch.setattr(e2e, "command", cargo)
+    assert asyncio.run(runner.rust_binary(crate, None)) == built
+    [build] = builds
+    assert build[:2] == ("cargo", "build") and "--release" in build
+    assert build[-1].parts[-2:] == (crate, "Cargo.toml") and build[-1].is_file()
+
+    assert asyncio.run(runner.rust_binary(crate, built)) == built
+    runner.args.build = False
+    assert asyncio.run(runner.rust_binary(crate, None)) == built
+    assert len(builds) == 1
