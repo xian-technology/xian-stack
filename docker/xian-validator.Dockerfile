@@ -4,12 +4,12 @@ ARG RUNTIME_IMAGE=debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a
 FROM ${RUST_IMAGE} AS builder
 ARG CARGO_BUILD_JOBS
 WORKDIR /src/xian-abci
-COPY --from=xian-abci --parents protos malachite-node/Cargo.* malachite-node/build.rs malachite-node/src malachite-node/transport malachite-node/patches ./
+COPY --from=xian-abci --parents protos src/abci/__init__.py malachite-node/Cargo.* malachite-node/build.rs malachite-node/src malachite-node/transport malachite-node/patches ./
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo build --locked --release --manifest-path malachite-node/Cargo.toml && \
     install -D malachite-node/target/release/xian-malachite /out/xian-malachite
 
-COPY --from=xian-abci --parents native-app/Cargo.* native-app/build.rs native-app/src src/abci/__init__.py ./
+COPY --from=xian-abci --parents native-app/Cargo.* native-app/build.rs native-app/src ./
 COPY --from=xian-contracting --parents packages/*/Cargo.toml packages/*/src packages/*/patches \
     packages/xian-matrict/native packages/xian-vm-core/build.rs packages/xian-vm-core/vendor \
     src/contracting/contracts/submission_source.s.py /src/xian-contracting/

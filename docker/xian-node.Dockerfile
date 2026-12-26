@@ -23,6 +23,7 @@ COPY --from=xian-abci malachite-node/transport ./transport
 COPY --from=xian-abci malachite-node/patches ./patches
 COPY --from=xian-abci malachite-node/src ./src
 COPY --from=xian-abci protos /src/protos
+COPY --from=xian-abci src/abci/__init__.py /src/src/abci/__init__.py
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     set -eu; \

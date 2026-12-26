@@ -11,6 +11,16 @@ def test_malachite_builder_copies_locked_path_dependencies_before_fetch():
         assert f"COPY --from=xian-abci malachite-node/{folder} ./{folder}" in stage
 
 
+def test_the_node_is_built_with_the_release_version_beside_it():
+    # malachite-node/build.rs reads ../src/abci/__init__.py.
+    node = (PROJECT_ROOT / "docker/xian-node.Dockerfile").read_text()
+    stage = node.split(" AS malachite-builder", 1)[1].split("cargo fetch", 1)[0]
+    assert "COPY --from=xian-abci src/abci/__init__.py /src/src/abci/__init__.py" in stage
+    validator = (PROJECT_ROOT / "docker/xian-validator.Dockerfile").read_text()
+    before_build = validator.split("cargo build", 1)[0]
+    assert re.search(r"COPY --from=xian-abci --parents .*src/abci/__init__\.py", before_build)
+
+
 def wheel_builder_stage() -> str:
     dockerfile = (PROJECT_ROOT / "docker/xian-node.Dockerfile").read_text()
     return dockerfile.split(" AS python-wheel-builder", 1)[1].split("\nFROM ", 1)[0]
