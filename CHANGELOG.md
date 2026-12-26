@@ -6,21 +6,14 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-stack/r
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-25
+
 ### Added
 
 - The full localnet E2E suite replays the whole chain of the Python validators
   with the native application and stops at the first block on which the two
   disagree. `LOCALNET_E2E_NATIVE_APP_BIN` names an existing `xian-replay`;
   without it the suite builds one.
-
-### Fixed
-
-- The localnet commands name a home they cannot open instead of printing a
-  Python traceback.
-- When a localnet process stops, the supervisor log names the log file of that
-  process.
-
-## 0.6.0 - 2026-12-25
 
 ### Changed
 
@@ -41,3 +34,7 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-stack/r
 - `localnet stop` also ends validators whose supervisor was killed.
 - The node image builds its packages with fixed versions of the build tools. A
   new tool version could make a second build of the same release differ.
+- The localnet commands name a home they cannot open instead of printing a
+  Python traceback.
+- When a localnet process stops, the supervisor log names the log file of that
+  process.
