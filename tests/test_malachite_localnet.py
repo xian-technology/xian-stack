@@ -231,9 +231,19 @@ def test_backend_shuts_down_the_group_when_the_application_exits(network, monkey
         while payload("status", home)["running"] and time.monotonic() < deadline:
             time.sleep(0.05)
         assert payload("status", home)["running"] is False
-        assert "node-0 application exited with status 9" in payload("logs", home)["supervisor"]
+        log = payload("logs", home)["supervisor"]
+        assert f"application exited with status 9. See {home / 'node-0' / 'app.log'}" in log
     finally:
         payload("stop", home)
+
+
+@pytest.mark.parametrize("role", ["app", "node"])
+def test_a_failed_start_leads_to_the_log_of_the_process_that_exited(network, role):
+    home, _, binaries = network
+    args = [*binaries, f"--{role}-bin", "/usr/bin/false", "--timeout-seconds", "5"]
+    started = backend("start", home, *args, check=False)
+    assert started.returncode == 1 and "did not start" in started.stderr
+    assert f"See {home / 'node-0' / f'{role}.log'}" in payload("logs", home)["supervisor"]
 
 
 def test_stop_ends_validators_that_outlived_their_supervisor(network):

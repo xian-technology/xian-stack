@@ -10,6 +10,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-stack/r
 
 - The localnet commands name a home they cannot open instead of printing a
   Python traceback.
+- When a localnet process stops, the supervisor log names the log file of that
+  process.
 
 ## 0.6.0 - 2026-12-25
 

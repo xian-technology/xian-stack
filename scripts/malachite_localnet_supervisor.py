@@ -36,11 +36,14 @@ class Supervisor:
     def abci_socket(self, node: Node) -> Path:
         return self.run_dir / f"{node.index}.sock"
 
+    def log_file(self, node: Node, role: str) -> Path:
+        return self.network.node_home(node) / f"{role}.log"
+
     def spawn(
         self, node: Node, role: str, cmd: list[str | Path], *, env: dict | None = None
     ) -> subprocess.Popen:
         home = self.network.node_home(node)
-        with (home / f"{role}.log").open("ab") as log:
+        with self.log_file(node, role).open("ab") as log:
             return subprocess.Popen(
                 cmd,
                 cwd=home,
@@ -79,7 +82,10 @@ class Supervisor:
             if node in self.nodes:
                 continue
             if app.poll() is not None:
-                raise RuntimeError(f"{node.name} application exited before consensus startup")
+                raise RuntimeError(
+                    f"{node.name} application exited before consensus startup."
+                    f" See {self.log_file(node, 'app')}"
+                )
             abci_socket = self.abci_socket(node)
             if not abci_socket.is_socket():
                 continue
@@ -97,10 +103,14 @@ class Supervisor:
                 self.stopping = True
 
     def check_children(self) -> None:
-        for role, processes in (("application", self.apps), ("consensus", self.nodes)):
+        children = (("application", "app", self.apps), ("consensus", "node", self.nodes))
+        for role, log, processes in children:
             for node, process in processes.items():
                 if (status := process.poll()) is not None:
-                    raise RuntimeError(f"{node.name} {role} exited with status {status}")
+                    raise RuntimeError(
+                        f"{node.name} {role} exited with status {status}."
+                        f" See {self.log_file(node, log)}"
+                    )
 
     def cleanup(self) -> None:
         stop_processes(self.nodes.values())
