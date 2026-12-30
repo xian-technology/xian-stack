@@ -9,6 +9,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import intentkit_backend
@@ -212,7 +214,6 @@ def test_native_port_bounds_and_storage_collision(monkeypatch):
     import argparse
 
     import native_intentkit
-    import pytest
 
     monkeypatch.delenv("XIAN_INTENTKIT_S3_PORT", raising=False)
     args = argparse.Namespace(intentkit_port=39000, intentkit_api_port=39001)
@@ -245,3 +246,51 @@ def test_native_linux_private_addresses(monkeypatch):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_stack_preserves_extra_profiles_and_keyring(tmp_path):
+    (tmp_path / "docker-compose.yml").touch()
+    (tmp_path / ".env.example").write_text("ENCRYPTION_KEYS=\n")
+    env = {
+        "XIAN_INTENTKIT_DIR": str(tmp_path),
+        "XIAN_LOCALNET_CHAIN_ID": "ignored",
+        "XIAN_LAB_EAST_RPC_URL": "http://lab:27657",
+        "XIAN_LAB_EAST_CHAIN_ID": "east-1",
+        "XIAN_LAB_EAST_PRICE_STRATEGY": "fixed_usd",
+        "XIAN_LAB_EAST_PRICE_FIXED_USD": "2",
+        "XIAN_LAB_EAST_PRIVATE_KEY": "unrelated",
+        "XIAN_UNPAIRED_RPC_URL": "http://unrelated",
+        "XIAN_BAD__ID_RPC_URL": "http://invalid",
+        "XIAN_BAD__ID_CHAIN_ID": "invalid",
+    }
+
+    def generate():
+        result = intentkit_backend.ensure_intentkit_env(
+            network_id="xian-localnet",
+            chain_id="managed-1",
+            rpc_status_url="http://127.0.0.1:27657/status",
+            bind_host="127.0.0.1",
+            frontend_port=38000,
+            api_port=38080,
+            env=env,
+        )
+        return intentkit_backend._read_env_mapping(Path(result["intentkit_env_file"]))
+
+    initial = generate()
+    assert initial["XIAN_LAB_EAST_CHAIN_ID"] == "east-1"
+    assert initial["XIAN_LAB_EAST_RPC_URL"] == "http://lab:27657"
+    assert initial["XIAN_LAB_EAST_PRICE_STRATEGY"] == "fixed_usd"
+    assert initial["XIAN_LAB_EAST_PRICE_FIXED_USD"] == "2"
+    assert initial["XIAN_LOCALNET_CHAIN_ID"] == "managed-1"
+    assert "XIAN_LAB_EAST_PRIVATE_KEY" not in initial
+    assert "XIAN_UNPAIRED_RPC_URL" not in initial
+    assert "XIAN_BAD__ID_CHAIN_ID" not in initial
+    env = {"XIAN_INTENTKIT_DIR": str(tmp_path), "XIAN_LAB_EAST_RPC_URL": "http://new:27657"}
+    assert generate() == initial | {"XIAN_LAB_EAST_RPC_URL": "http://new:27657"}
+
+
+def test_managed_profile_names_are_unambiguous():
+    assert intentkit_backend._network_env_prefix("xian-lab-2") == "XIAN_LAB_2"
+    for network in ("xian-", "xian-lab_2", "xian-lab--2", "other"):
+        with pytest.raises(ValueError):
+            intentkit_backend.validate_intentkit_network_id(network)

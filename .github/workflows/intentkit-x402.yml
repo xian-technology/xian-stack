@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: xian-technology/xian-intentkit
-          ref: 0cac4902a4ed4000e2be62b62c3652cce10fafed
+          ref: db01c8ba86ae564884ca48223cf5c92b17ae0ba9
           path: xian-intentkit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

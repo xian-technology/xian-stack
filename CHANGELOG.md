@@ -6,6 +6,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-stack/r
 
 ## Unreleased
 
+### Added
+
+- IntentKit can use additional network profiles alongside the managed localnet.
+  Export each profile's RPC URL and chain ID before starting the stack.
+
 ### Fixed
 
 - The IntentKit payment test now provisions and restores a wallet on a fresh

@@ -4,6 +4,7 @@ import base64
 import fcntl
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -18,9 +19,13 @@ STACK_DIR = Path(__file__).resolve().parent.parent
 
 DEFAULT_INTENTKIT_PROJECT = "xian-intentkit-stack-v4"
 DEFAULT_INTENTKIT_S3_PORT = 39000
-SUPPORTED_INTENTKIT_NETWORK_IDS = (
-    "xian-mainnet",
-    "xian-localnet",
+_PROFILE_SUFFIXES = (
+    "RPC_URL",
+    "CHAIN_ID",
+    "PRICE_STRATEGY",
+    "PRICE_FIXED_USD",
+    "PRICE_SOLANA_MINT",
+    "PRICE_MARKET_URL",
 )
 INTENTKIT_CORE_SERVICES = (
     "db",
@@ -69,11 +74,8 @@ def require_intentkit_repo(*, env: dict[str, str] | None = None) -> Path:
 
 def validate_intentkit_network_id(network_id: str) -> str:
     normalized = (network_id or "").strip().lower()
-    if normalized not in SUPPORTED_INTENTKIT_NETWORK_IDS:
-        supported = ", ".join(SUPPORTED_INTENTKIT_NETWORK_IDS)
-        raise ValueError(
-            f"unsupported xian-intentkit network id '{network_id}'; supported values: {supported}"
-        )
+    if not re.fullmatch(r"xian-[a-z0-9]+(?:-[a-z0-9]+)*", normalized):
+        raise ValueError(f"invalid xian-intentkit network id '{network_id}'")
     return normalized
 
 
@@ -269,6 +271,23 @@ def ensure_intentkit_env(
     }
 
 
+def _profile_settings(current: dict[str, str], source: dict[str, str]) -> dict[str, str]:
+    """Forward only profile settings, including overrides for already saved profiles."""
+    keys = current.keys() | source.keys()
+    profiles = {}
+    for key in keys:
+        if not re.fullmatch(r"XIAN_[A-Z0-9]+(?:_[A-Z0-9]+)*_CHAIN_ID", key):
+            continue
+        prefix = key.removesuffix("CHAIN_ID")
+        if prefix + "RPC_URL" not in keys:
+            continue
+        for suffix in _PROFILE_SUFFIXES:
+            name = prefix + suffix
+            if name in source:
+                profiles[name] = source[name]
+    return profiles
+
+
 def _render_settings(
     env_example: Path, env_file: Path, derived_values: dict[str, str], source_env: dict[str, str]
 ) -> str:
@@ -278,7 +297,8 @@ def _render_settings(
     keyring = source_env.get("ENCRYPTION_KEYS") or current.get("ENCRYPTION_KEYS")
     if not keyring:
         keyring = "k1:" + base64.b64encode(secrets.token_bytes(32)).decode("ascii")
-    values = current | derived_values | {"ENCRYPTION_KEYS": keyring}
+    profiles = _profile_settings(current, source_env)
+    values = current | profiles | derived_values | {"ENCRYPTION_KEYS": keyring}
     lines = [_GENERATED_HEADER.rstrip("\n")]
     for entry in template_entries:
         if entry[0] == "raw":
