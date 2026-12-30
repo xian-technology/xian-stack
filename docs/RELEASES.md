@@ -216,7 +216,7 @@ README for generated files, such as the homepage VM in `xian-technology-web`.
 `xian-bridge`, `xian-deploy` and `xian-tg-bot` publish a GitHub release without
 files.
 
-After a release of `xian-js`, `xian-wallet-browser` or `xian-wallet-mobile`, move
+After a release of `xian-js`, `xian-wallet-browser` or `xian-wallet-app`, move
 the three commits in `xian-meta/.github/workflows/cross-repo-smoke.yml` to the
 released ones. The nightly wallet check tests them, and it fails while one is
 older than the last release.
