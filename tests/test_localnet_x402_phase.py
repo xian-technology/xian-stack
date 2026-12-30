@@ -162,6 +162,26 @@ class LocalnetX402PhaseTests(unittest.TestCase):
         self.assertIsNone(unfinalized["success"])
         self.assertEqual([], unfinalized["events"])
 
+    def test_opening_must_transfer_from_the_provisioned_wallet(self) -> None:
+        transfer = {
+            "contract": "currency",
+            "event": "Transfer",
+            "signer": "buyer",
+            "data_indexed": {"from": "buyer", "to": "seller"},
+            "data": {"amount": "1.5"},
+        }
+        receipt = {"success": True, "finalized": True, "events": [transfer]}
+        localnet_e2e.verify_intentkit_opening(receipt, "buyer", "seller")
+        for changed in (
+            {"success": False},
+            {"finalized": False},
+            {"events": []},
+            {"events": [dict(transfer, signer="different")]},
+            {"events": [dict(transfer, data={"amount": "0.5"})]},
+        ):
+            with self.assertRaises(localnet_e2e.E2EError):
+                localnet_e2e.verify_intentkit_opening(receipt | changed, "buyer", "seller")
+
     def test_write_private_json_uses_owner_only_permissions(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             path = Path(tmpdir) / "smoke-config.json"
@@ -177,13 +197,10 @@ class LocalnetX402PhaseTests(unittest.TestCase):
             config_path.write_text(
                 json.dumps(
                     {
-                        "buyer_backup": "buyer-test-backup",
-                        "backup_password": "test",
+                        "founder_account_file": "founder-account.json",
                         "chain_id": "xian-localnet-1",
-                        "facilitator_private_key": "facilitator-test-key",
                         "rpc_url": "http://127.0.0.1:26657",
                         "run_id": "test-run",
-                        "seller_private_key": "seller-test-key",
                         "settlement_contract": "con_x402_test",
                     }
                 ),
@@ -194,7 +211,7 @@ class LocalnetX402PhaseTests(unittest.TestCase):
                 intentkit_x402_smoke.build_parser().parse_args(["--config", str(config_path)])
             )
 
-        self.assertEqual("buyer-test-backup", args.buyer_backup)
+        self.assertEqual("founder-account.json", args.founder_account_file)
         self.assertEqual("http://127.0.0.1:26657", args.rpc_url)
         self.assertEqual(1, args.max_value)
 

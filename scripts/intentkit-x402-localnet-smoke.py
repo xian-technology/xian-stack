@@ -5,16 +5,24 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import json
 import os
+import secrets
+import sys
+from contextlib import redirect_stdout
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 from aiohttp import web
-from localnet_e2e_support import normalize_value
+from localnet_e2e_support import (
+    INTENTKIT_OPENING_AMOUNT,
+    normalize_value,
+    require_successful_execution,
+)
 from xian_py import (
     XianAsync,
     XianClientConfig,
@@ -22,7 +30,9 @@ from xian_py import (
     XianX402PaymentRequirement,
     encode_json_header,
 )
-from xian_py.wallet import Wallet
+from xian_py.account import AccountWallet
+from xian_py.account_master import account_backup_from_master
+from xian_py.hybrid import HybridWallet
 from xian_py.x402 import (
     PAYMENT_RESPONSE_HEADER,
     PAYMENT_SIGNATURE_HEADER,
@@ -34,10 +44,7 @@ REQUIRED_CONFIG_FIELDS = (
     "rpc_url",
     "chain_id",
     "settlement_contract",
-    "buyer_backup",
-    "backup_password",
-    "seller_private_key",
-    "facilitator_private_key",
+    "founder_account_file",
     "run_id",
 )
 
@@ -74,7 +81,7 @@ class X402SellerService:
         rpc_url: str,
         chain_id: str,
         requirement: XianX402PaymentRequirement,
-        facilitator: Wallet,
+        facilitator: HybridWallet,
         settlement_chi: int,
     ) -> None:
         self.rpc_url = rpc_url
@@ -144,17 +151,68 @@ class X402SellerService:
         )
 
 
+async def prepare_buyer(args, agent, founder, seller):
+    from intentkit.core.agent.wallet import process_agent_wallet
+    from intentkit.wallets import get_wallet_provider
+
+    stored = await process_agent_wallet(agent, old_wallet_provider="none")
+    if not stored.xian_wallet_data.startswith("enc:v1:"):
+        raise RuntimeError("IntentKit did not encrypt the new wallet")
+    provider = await get_wallet_provider(agent)
+    if provider.address != stored.xian_wallet_address or not isinstance(
+        provider.wallet, HybridWallet
+    ):
+        raise RuntimeError("IntentKit did not restore its strict account")
+    async with XianAsync(args.rpc_url, chain_id=args.chain_id, wallet=founder) as client:
+        deployed = await client.submit_contract(
+            name=args.settlement_contract,
+            code=Path(args.contract_source).read_text(),
+            mode="commit",
+        )
+        require_successful_execution(deployed, "deploy x402 settlement")
+        funding = await client.send(100, provider.address, wait_for_tx=True)
+        require_successful_execution(funding, "fund IntentKit buyer")
+    if await provider.get_balance() != 100:
+        raise RuntimeError("IntentKit wallet did not receive its funding")
+    opening = await provider.transfer(
+        token="currency",
+        to_address=seller,
+        amount=INTENTKIT_OPENING_AMOUNT,
+        stamps=2000,
+        wait_for_tx=True,
+    )
+    require_successful_execution(opening, "open IntentKit account")
+    if str(await provider.get_balance(address=seller)) != str(INTENTKIT_OPENING_AMOUNT):
+        raise RuntimeError("IntentKit transfer did not credit the seller")
+    return provider.address, normalize_submission(opening), str(await provider.get_balance())
+
+
 async def run_smoke(args: argparse.Namespace) -> dict[str, Any]:
     os.environ.setdefault("REDIS_HOST", "localhost")
+    os.environ["ENCRYPTION_KEYS"] = "test:" + base64.b64encode(secrets.token_bytes(32)).decode()
+    os.environ["XIAN_LOCALNET_CHAIN_ID"] = args.chain_id
+    os.environ["XIAN_LOCALNET_RPC_URL"] = args.rpc_url
 
+    from intentkit.models.agent_data import AgentData
     from intentkit.models.x402_order import X402Order
     from intentkit.tools.base import IntentKitTool
     from intentkit.tools.x402.pay import X402Pay
-    from xian_py.hybrid import HybridWallet, decrypt_backup
 
-    buyer = HybridWallet(decrypt_backup(args.buyer_backup, args.backup_password))
-    seller = Wallet(private_key=args.seller_private_key)
-    facilitator = Wallet(private_key=args.facilitator_private_key)
+    # Only storage and agent context are local fixtures. Reload the persisted wallet
+    # for the opening, the payment and the order, as separate tool calls would.
+    row = {"xian_wallet_address": None}
+
+    async def read_agent(agent_id):
+        assert agent_id == args.agent_id
+        return SimpleNamespace(**row)
+
+    async def store_agent(agent_id, values):
+        row.update(values)
+        return await read_agent(agent_id)
+
+    master = json.loads(Path(args.founder_account_file).read_bytes())
+    facilitator = HybridWallet(account_backup_from_master(master, "active"))
+    seller = AccountWallet.generate()
     resource_path = f"/x402/{args.run_id}/data"
     service_ref: dict[str, X402SellerService] = {}
 
@@ -178,7 +236,12 @@ async def run_smoke(args: argparse.Namespace) -> dict[str, Any]:
         )
 
     context = SimpleNamespace(
-        agent=SimpleNamespace(wallet_provider="xian", network_id="xian-localnet"),
+        agent=SimpleNamespace(
+            id=args.agent_id,
+            wallet_provider="xian",
+            network_id="xian-localnet",
+            weekly_spending_limit=None,
+        ),
         agent_id=args.agent_id,
         chat_id=args.chat_id,
         user_id=args.user_id,
@@ -215,13 +278,17 @@ async def run_smoke(args: argparse.Namespace) -> dict[str, Any]:
                 "get_context",
                 return_value=context,
             ),
-            patch.object(X402Pay, "get_signer", new=AsyncMock(return_value=buyer)),
+            patch.object(AgentData, "get", new=read_agent),
+            patch.object(AgentData, "patch", new=store_agent),
             patch.object(
                 X402Order,
                 "create",
                 new=capture_order,
             ),
         ):
+            buyer, opening, balance = await prepare_buyer(
+                args, context.agent, facilitator, seller.public_key
+            )
             skill_output = await skill._arun(
                 method="GET",
                 url=resource_url,
@@ -246,7 +313,9 @@ async def run_smoke(args: argparse.Namespace) -> dict[str, Any]:
             "ok": True,
             "resource": resource_url,
             "request_count": service.request_count,
-            "buyer": buyer.public_key,
+            "buyer": buyer,
+            "opening": opening,
+            "funded_balance_after_opening": balance,
             "seller": seller.public_key,
             "facilitator": facilitator.public_key,
             "requirement": requirement.to_payment_required(),
@@ -270,9 +339,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--rpc-url")
     parser.add_argument("--chain-id")
     parser.add_argument("--settlement-contract")
-    parser.set_defaults(buyer_backup=None, backup_password=None)
-    parser.add_argument("--seller-private-key")
-    parser.add_argument("--facilitator-private-key")
+    parser.add_argument("--founder-account-file")
+    parser.add_argument(
+        "--contract-source",
+        default=str(
+            Path(__file__).resolve().parents[2]
+            / "xian-py/examples/x402_exact/contracts/x402_settlement.s.py"
+        ),
+    )
     parser.add_argument("--run-id")
     parser.add_argument("--asset", default="currency")
     parser.add_argument("--amount", default="0.001")
@@ -286,7 +360,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def resolve_args(args: argparse.Namespace) -> argparse.Namespace:
+def config_values(args: argparse.Namespace) -> dict[str, Any]:
     values = vars(args).copy()
     config_path = values.get("config")
     if config_path:
@@ -300,6 +374,11 @@ def resolve_args(args: argparse.Namespace) -> argparse.Namespace:
             if value is not None:
                 values[key] = value
 
+    return values
+
+
+def resolve_args(args: argparse.Namespace) -> argparse.Namespace:
+    values = config_values(args)
     missing = [
         f"--{key.replace('_', '-')}"
         for key in REQUIRED_CONFIG_FIELDS
@@ -316,14 +395,10 @@ def resolve_args(args: argparse.Namespace) -> argparse.Namespace:
         "agent_id",
         "amount",
         "asset",
-        "buyer_backup",
-        "backup_password",
         "chain_id",
         "chat_id",
-        "facilitator_private_key",
         "rpc_url",
         "run_id",
-        "seller_private_key",
         "settlement_contract",
         "user_id",
     ):
@@ -336,7 +411,8 @@ def resolve_args(args: argparse.Namespace) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = resolve_args(build_parser().parse_args(argv))
-    payload = asyncio.run(run_smoke(args))
+    with redirect_stdout(sys.stderr):
+        payload = asyncio.run(run_smoke(args))
     print(json.dumps(payload, indent=2, sort_keys=True))
     return 0
 

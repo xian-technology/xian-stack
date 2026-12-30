@@ -54,6 +54,7 @@ from localnet_e2e_phases import (
     validate_suite,
 )
 from localnet_e2e_support import (
+    INTENTKIT_OPENING_AMOUNT,
     E2EError,
     decode_state_response,
     finalized_receipt,
@@ -1235,6 +1236,21 @@ async def wait_for_uniform_node_state(
         )
     except RuntimeError as exc:
         raise E2EError(str(exc)) from exc
+
+
+def verify_intentkit_opening(receipt: dict, buyer: str, seller: str) -> None:
+    if not receipt["success"] or not receipt["finalized"]:
+        raise E2EError("IntentKit's first transfer did not finalize")
+    for event in receipt["events"]:
+        if (
+            event.get("contract") == "currency"
+            and event.get("event") == "Transfer"
+            and event.get("signer") == buyer
+            and event.get("data_indexed") == {"from": buyer, "to": seller}
+            and event.get("data", {}).get("amount") == str(INTENTKIT_OPENING_AMOUNT)
+        ):
+            return
+    raise E2EError("Missing transfer from the provisioned IntentKit wallet")
 
 
 def ensure_positive_submission(
@@ -4081,111 +4097,61 @@ class ApplicationChecks:
         if not INTENTKIT_X402_SMOKE_SCRIPT.exists():
             raise E2EError(f"IntentKit x402 smoke script not found: {INTENTKIT_X402_SMOKE_SCRIPT}")
 
-        contract_name = self.contracts.get("x402_settlement")
-        if not contract_name:
-            raise E2EError("x402 settlement contract is not available")
+        async with self.strict_intentkit_network() as network:
+            return await self.verify_intentkit_payment(session, network)
 
-        buyer = self.permit_buyers["intentkit"]
-        seller = derive_wallet(self.seed, "intentkit-x402-seller")
-        facilitator = derive_wallet(self.seed, "intentkit-x402-facilitator")
-        buyer_funding = await self.fund_wallets(session, [buyer], amount=100)
-        facilitator_funding = await self.fund_wallets(
-            session,
-            [facilitator],
-            amount=50_000,
-        )
+    async def verify_intentkit_payment(self, session, network):
+        from malachite_localnet import FOUNDER_ACCOUNT
 
-        buyer_balance_before = Decimal(
-            str(
-                await fetch_abci_query(
-                    session,
-                    self.nodes[0].rpc_url,
-                    f"/get/currency.balances:{buyer.public_key}",
-                )
-                or 0
-            )
-        )
-        seller_balance_before = Decimal(
-            str(
-                await fetch_abci_query(
-                    session,
-                    self.nodes[0].rpc_url,
-                    f"/get/currency.balances:{seller.public_key}",
-                )
-                or 0
-            )
-        )
-
+        contract_name = "con_x402_settlement"
         env = os.environ.copy()
-        env.setdefault("REDIS_HOST", "localhost")
-        env["PSYCOPG_IMPL"] = "python"
-        env["XIAN_LOCALNET_RPC_URL"] = self.nodes[0].rpc_url
-        env["XIAN_LOCALNET_CHAIN_ID"] = self.network["chain_id"]
-        env["XIAN_INTENTKIT_DIR"] = str(INTENTKIT_DIR)
-
-        import secrets
-
-        password = secrets.token_hex(32)
-        smoke_config_path = self.output_dir / ".intentkit-x402-smoke-config.json"
+        env.update(REDIS_HOST="localhost", PSYCOPG_IMPL="python")
+        smoke_config_path = network.home / "smoke.json"
         write_private_json(
             smoke_config_path,
             {
                 "agent_id": "localnet-intentkit-x402-agent",
                 "amount": str(X402_PAYMENT_AMOUNT),
-                "buyer_backup": buyer.export_active_backup(password),
-                "backup_password": password,
-                "chain_id": self.network["chain_id"],
+                "founder_account_file": str(network.home / FOUNDER_ACCOUNT),
+                "chain_id": network.chain_id,
                 "chat_id": f"localnet-intentkit-x402-{short_hash(self.run_id)}",
-                "facilitator_private_key": facilitator.private_key,
-                "max_value": 1,
-                "rpc_url": self.nodes[0].rpc_url,
+                "rpc_url": network.nodes[0].rpc_url,
                 "run_id": self.run_id,
-                "seller_private_key": seller.private_key,
                 "settlement_chi": X402_SETTLEMENT_TX_CHI,
                 "settlement_contract": contract_name,
+                "contract_source": str(X402_CONTRACT_SOURCE),
             },
         )
-        try:
-            # Native consensus peers share this event loop with the test runner.
-            result = await asyncio.to_thread(
-                run_cmd,
-                [
-                    "uv",
-                    "run",
-                    "--frozen",
-                    "--project",
-                    str(INTENTKIT_DIR),
-                    "--python",
-                    CURRENT_UV_PYTHON,
-                    "--with-editable",
-                    f"{STACK_DIR.parent / 'xian-py'}[hybrid]",
-                    "python3",
-                    str(INTENTKIT_X402_SMOKE_SCRIPT),
-                    "--config",
-                    str(smoke_config_path),
-                ],
-                cwd=STACK_DIR,
-                env=env,
-            )
-        finally:
-            try:
-                smoke_config_path.unlink()
-            except FileNotFoundError:
-                pass
-        payload = parse_json_stdout(
-            result.stdout,
-            label="IntentKit x402 smoke script",
+        result = await asyncio.to_thread(
+            run_cmd,
+            [
+                "uv",
+                "run",
+                "--locked",
+                "--project",
+                str(INTENTKIT_DIR),
+                "--python",
+                CURRENT_UV_PYTHON,
+                "python3",
+                str(INTENTKIT_X402_SMOKE_SCRIPT),
+                "--config",
+                str(smoke_config_path),
+            ],
+            cwd=STACK_DIR,
+            env=env,
         )
+        payload = parse_json_stdout(result.stdout, label="IntentKit x402 smoke script")
         if not isinstance(payload, dict):
-            raise E2EError("IntentKit x402 smoke script returned non-object JSON")
-
+            raise E2EError("IntentKit x402 smoke returned non-object JSON")
         payment_id = payload.get("payment_id")
         if not payment_id:
             raise E2EError("IntentKit x402 smoke did not return a payment_id")
-        if payload.get("buyer") != buyer.public_key:
-            raise E2EError("IntentKit x402 smoke used an unexpected buyer")
-        if payload.get("seller") != seller.public_key:
-            raise E2EError("IntentKit x402 smoke used an unexpected seller")
+        buyer = payload["buyer"]
+        seller = payload["seller"]
+        facilitator = payload["facilitator"]
+        verify_intentkit_opening(payload["opening"], buyer, seller)
+        buyer_balance_before = Decimal(payload["funded_balance_after_opening"])
+        seller_balance_before = INTENTKIT_OPENING_AMOUNT
 
         order = payload.get("order") or {}
         expected_order_fields = {
@@ -4193,9 +4159,9 @@ class ApplicationChecks:
             "amount": 0,
             "amount_text": str(X402_PAYMENT_AMOUNT),
             "asset": "currency",
-            "network": f"xian:{self.network['chain_id']}",
-            "pay_to": seller.public_key,
-            "payer": buyer.public_key,
+            "network": f"xian:{network.chain_id}",
+            "pay_to": seller,
+            "payer": buyer,
             "payment_id": payment_id,
             "status": "success",
         }
@@ -4216,15 +4182,15 @@ class ApplicationChecks:
         expected_payment_state = {
             "amount": str(X402_PAYMENT_AMOUNT),
             "amount_text": str(X402_PAYMENT_AMOUNT),
-            "facilitator": facilitator.public_key,
-            "pay_to": seller.public_key,
-            "payer": buyer.public_key,
+            "facilitator": facilitator,
+            "pay_to": seller,
+            "payer": buyer,
             "resource": payload["resource"],
             "token_contract": "currency",
         }
-        payment_state = await self.wait_for_uniform_node_state(
+        payment_state = await wait_for_uniform_node_state(
             session,
-            self.nodes,
+            network.nodes,
             contract=contract_name,
             variable="payments",
             keys=["currency", payment_id],
@@ -4232,32 +4198,32 @@ class ApplicationChecks:
             label="intentkit x402 payment state",
             timeout_seconds=min(self.args.rpc_timeout_seconds, 30.0),
         )
-        allowance_state = await self.wait_for_uniform_node_state(
+        allowance_state = await wait_for_uniform_node_state(
             session,
-            self.nodes,
+            network.nodes,
             contract="currency",
             variable="approvals",
-            keys=[buyer.public_key, contract_name],
+            keys=[buyer, contract_name],
             expected="0",
             label="intentkit x402 allowance consumed",
             timeout_seconds=min(self.args.rpc_timeout_seconds, 30.0),
         )
-        buyer_balance = await self.wait_for_uniform_node_state(
+        buyer_balance = await wait_for_uniform_node_state(
             session,
-            self.nodes,
+            network.nodes,
             contract="currency",
             variable="balances",
-            keys=[buyer.public_key],
+            keys=[buyer],
             expected=buyer_balance_before - X402_PAYMENT_AMOUNT,
             label="intentkit x402 buyer balance",
             timeout_seconds=min(self.args.rpc_timeout_seconds, 30.0),
         )
-        seller_balance = await self.wait_for_uniform_node_state(
+        seller_balance = await wait_for_uniform_node_state(
             session,
-            self.nodes,
+            network.nodes,
             contract="currency",
             variable="balances",
-            keys=[seller.public_key],
+            keys=[seller],
             expected=seller_balance_before + X402_PAYMENT_AMOUNT,
             label="intentkit x402 seller balance",
             timeout_seconds=min(self.args.rpc_timeout_seconds, 30.0),
@@ -4265,10 +4231,8 @@ class ApplicationChecks:
 
         return {
             "contract": contract_name,
-            "funding": {
-                "buyer": buyer_funding,
-                "facilitator": facilitator_funding,
-            },
+            "chain_id": network.chain_id,
+            "opening": payload["opening"],
             "smoke": payload,
             "payment_state": payment_state,
             "allowance_state": allowance_state,

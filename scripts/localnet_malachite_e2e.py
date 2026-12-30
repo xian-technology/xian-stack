@@ -120,9 +120,8 @@ class MalachiteE2EMixin:
         for label, phase in (
             ("allowance", "03-contract-orchestration"),
             ("x402", "03-x402-exact"),
-            ("intentkit", "03-intentkit-x402"),
         ):
-            if phase not in phases or (label == "intentkit" and not self.args.intentkit_x402):
+            if phase not in phases:
                 continue
             active = account_backup_from_master(
                 create_account_master(chain, policy_version=1), "active"
@@ -280,11 +279,39 @@ class MalachiteE2EMixin:
         return self.args.port_offset + self.auxiliary_shift()
 
     def extra_ports(self):
-        if self.args.suite not in {"core", "full", "upgrade"}:
+        if self.args.suite not in {"core", "full", "upgrade", "intentkit-x402"}:
             return ()
         network = self.native.network
         start = network.nodes[0].rpc_port + self.auxiliary_shift()
         return (*network.observer_ports(), *range(start, start + VALIDATORS * 3))
+
+    @contextlib.asynccontextmanager
+    async def strict_intentkit_network(self):
+        """Keep the standard suite's registered payers out of the provisioning test."""
+        from malachite_localnet import GenesisProfile, start, stop
+        from malachite_localnet_init import initialize, rpc_ports
+
+        home = self.socket_home / "intentkit"
+        await asyncio.to_thread(
+            initialize,
+            home,
+            "xian-intentkit-e2e",
+            rpc_ports(VALIDATORS, self.auxiliary_port_offset()),
+            Path(os.environ.get("XIAN_CONFIGS_DIR", STACK.parent / "xian-configs")),
+            GenesisProfile.STRICT,
+        )
+        network = Localnet.load(home)
+        try:
+            await asyncio.to_thread(
+                start,
+                network,
+                app_bin=self.native.app_bin,
+                node_bin=self.native.node_bin,
+                timeout_seconds=self.args.rpc_timeout_seconds,
+            )
+            yield network
+        finally:
+            await asyncio.to_thread(stop, network)
 
     async def matrict_phase(self, session):
         from localnet_malachite_matrict import qualify

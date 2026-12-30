@@ -9,6 +9,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+INTENTKIT_OPENING_AMOUNT = Decimal("1.5")
+
 
 class E2EError(RuntimeError):
     pass

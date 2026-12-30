@@ -12,6 +12,7 @@ on:
       - scripts/intentkit-x402-localnet-smoke.py
       - scripts/localnet-e2e.py
       - scripts/localnet_e2e_phases.py
+      - scripts/localnet_e2e_support.py
       - scripts/localnet_malachite_*.py
       - Makefile
 
@@ -36,7 +37,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: xian-technology/xian-intentkit
-          ref: f6dc7c6822724c954049159b7f9f62ca53b05e08
+          ref: 0cac4902a4ed4000e2be62b62c3652cce10fafed
           path: xian-intentkit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -56,11 +57,13 @@ jobs:
         env:
           REDIS_HOST: localhost
         run: |
-          uv run --frozen --project xian-intentkit python - <<'PY'
+          uv run --locked --project xian-intentkit python - <<'PY'
           from importlib.metadata import version
+          from intentkit.core.agent.wallet import process_agent_wallet
           from intentkit.models.x402_order import X402Order
           from intentkit.tools.base import IntentKitTool
           from intentkit.tools.x402.pay import X402Pay
+          assert callable(process_agent_wallet)
           assert callable(X402Pay._arun)
           assert callable(IntentKitTool.get_context)
           assert callable(X402Order.create)
