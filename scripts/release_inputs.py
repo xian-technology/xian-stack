@@ -6,6 +6,7 @@ import re
 import tomllib
 from pathlib import Path
 
+from release_catalog import APPS
 from release_rust_inputs import RUST_WHEELS, lock_plan
 
 # Provider order. DEX automation is a qualification input, never a tag target.
@@ -140,7 +141,12 @@ def wheel_inputs(root: Path, ref: str) -> set[Path]:
 
 
 def package_files(root: Path) -> list[Path]:
-    return sorted((*root.glob("pyproject.toml"), *root.glob("packages/*/pyproject.toml")))
+    """Include independently released Python apps nested in a consumer checkout."""
+    files = {*root.glob("pyproject.toml"), *root.glob("packages/*/pyproject.toml")}
+    for unit in APPS.values():
+        if unit.repo == root.name and unit.pypi:
+            files.update(root / prefix / "pyproject.toml" for prefix in unit.include_prefixes)
+    return sorted(path for path in files if path.is_file())
 
 
 def _release_numbers(version: str) -> tuple[int, ...]:

@@ -301,6 +301,30 @@ def test_a_package_inside_an_app_repository_is_planned_by_its_own_files(monkeypa
     assert notes("xian-nft") == ["raise: xian-tech-py>=0.7.1,<0.8 -> xian-tech-py>=0.8.0,<0.9"]
 
 
+def test_align_includes_the_nft_client_when_only_it_needs_the_new_sdk(tmp_path):
+    root = tmp_path / "xian-nft"
+    client = root / "client/pyproject.toml"
+    client.parent.mkdir(parents=True)
+    latest = 'dependencies = ["xian-tech-py[hybrid]>=0.10.0,<0.11"]'
+    (root / "pyproject.toml").write_text(latest)
+    client.write_text('dependencies = ["xian-tech-py[hybrid]>=0.9.0,<0.10"]')
+    versions = {"xian-tech-py": "0.10.0"}
+
+    assert orchestrator.package_notes(root, versions) == [
+        "raise: xian-tech-py[hybrid]>=0.9.0,<0.10 -> xian-tech-py[hybrid]>=0.10.0,<0.11"
+    ]
+    assert inputs.requirements(root, versions) == {client}
+    assert client.read_text() == latest
+    assert inputs.requirements(root, versions) == set()
+
+
+def test_align_ignores_a_client_directory_belonging_to_another_project(tmp_path):
+    client = tmp_path / "client/pyproject.toml"
+    client.parent.mkdir()
+    client.write_text('dependencies = ["xian-tech-py>=0.9.0,<0.10"]')
+    assert inputs.requirements(tmp_path, {"xian-tech-py": "0.10.0"}) == set()
+
+
 def test_align_stops_before_editing_when_a_package_is_not_live(workspace):
     root, git = workspace
     metadata = root / "xian-bridge/pyproject.toml"

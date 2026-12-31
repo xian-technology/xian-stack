@@ -202,7 +202,8 @@ python3 scripts/release_orchestrator.py align xian-dex xian-hub-web
 ```
 
 `align` edits the version ranges and refreshes the lockfiles. Without names it
-covers every app and website checkout. It leaves the changes uncommitted. Run
+covers every app and website checkout. Selecting `xian-nft` includes the
+separately published Python package in `client/`. The changes stay uncommitted. Run
 the app's own checks and update its pinned checkout revisions. Set the version
 that `plan` names and date the entries in the app's repo:
 
