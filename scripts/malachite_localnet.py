@@ -33,6 +33,7 @@ SUPERVISOR_LOG = "supervisor.log"
 SUPERVISOR_LOCK = ".supervisor.lock"
 POLL_INTERVAL = 0.1
 STOP_TIMEOUT = 15
+PROBE_BYTES = 65536
 
 
 class GenesisProfile(StrEnum):
@@ -192,17 +193,27 @@ def status_height(value: object) -> int:
     return height
 
 
+def probe_result(connection: http.client.HTTPConnection, path: str) -> dict:
+    connection.request("GET", path)
+    response = connection.getresponse()
+    if response.status != 200:
+        raise ValueError(f"{path} returned HTTP {response.status}")
+    body = response.read(PROBE_BYTES + 1)
+    if len(body) > PROBE_BYTES:
+        raise ValueError(f"{path} response too large")
+    envelope = json.loads(body)
+    if not isinstance(envelope, dict) or "error" in envelope:
+        raise ValueError(f"{path} did not return a successful RPC reply")
+    return envelope["result"]
+
+
 def node_status(node: Node, chain_id: str, running: bool) -> dict:
     status = {"index": node.index, "name": node.name, "rpc_url": node.rpc_url, "ready": False}
     if not running:
         return status
     connection = http.client.HTTPConnection(LOOPBACK, node.rpc_port, timeout=0.25)
     try:
-        connection.request("GET", "/status")
-        response = connection.getresponse()
-        if response.status != 200:
-            return status
-        result = json.loads(response.read(65536))["result"]
+        result = probe_result(connection, "/status")
         node_info = result["node_info"]
         if (
             node_info["network"] != chain_id
@@ -217,8 +228,10 @@ def node_status(node: Node, chain_id: str, running: bool) -> dict:
             height=height, app_hash=sync_info.get("latest_app_hash"), catching_up=catching_up
         )
         if height > 0 and catching_up is False:
-            connection.request("GET", "/ready")
-            status["ready"] = connection.getresponse().status == 200
+            # Another block can commit between requests. An older checkpoint
+            # cannot establish readiness for the state just reported.
+            ready = probe_result(connection, "/ready")
+            status["ready"] = status_height(ready["height"]) >= height
     except (OSError, http.client.HTTPException, KeyError, TypeError, ValueError):
         pass
     finally:

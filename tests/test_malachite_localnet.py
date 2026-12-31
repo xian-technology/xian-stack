@@ -10,8 +10,10 @@ import subprocess
 import sys
 import time
 from contextlib import ExitStack
+from io import BytesIO
 from pathlib import Path
 from textwrap import dedent
+from unittest.mock import Mock
 from urllib.request import urlopen
 
 import pytest
@@ -180,9 +182,14 @@ def network(tmp_path):
                         "catching_up": False,
                     },
                 }}
+                if os.getenv("FAKE_XIAN_STATUS_ERROR"):
+                    status["error"] = {"code": -32000, "message": "unavailable"}
+                body = json.dumps(status)
+                if self.path == "/ready":
+                    body = os.getenv("FAKE_XIAN_READY", '{"result":{"height":"7"}}')
                 self.send_response(200)
                 self.end_headers()
-                self.wfile.write(json.dumps(status).encode())
+                self.wfile.write(body.encode())
 
         with HTTPServer((host, int(port)), StatusHandler) as server:
             print("node ready", flush=True)
@@ -333,6 +340,21 @@ def test_status_height_rejects_invalid_values(monkeypatch, value):
         status_height(value)
 
 
+def test_rpc_probe_rejects_truncated_success(monkeypatch):
+    monkeypatch.syspath_prepend(str(BACKEND.parent))
+    from malachite_localnet import probe_result
+
+    connection = Mock()
+    response = connection.getresponse.return_value
+    response.status = 200
+    valid = b'{"result":{"height":"7"}}'.ljust(65536)
+    response.read = BytesIO(valid).read
+    assert probe_result(connection, "/ready") == {"height": "7"}
+    response.read = BytesIO(valid + b"!").read
+    with pytest.raises(ValueError, match="too large"):
+        probe_result(connection, "/status")
+
+
 def test_localnet_accepts_port_boundaries(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(BACKEND.parent))
     from malachite_localnet import Localnet, Node
@@ -472,6 +494,12 @@ def test_strict_profiles_reject_free_fees_before_creating_the_home(tmp_path, mon
         ("FAKE_XIAN_HEIGHT", "1.5"),
         ("FAKE_XIAN_HEIGHT", "1e400"),
         ("FAKE_XIAN_HEIGHT", '"1_0"'),
+        ("FAKE_XIAN_STATUS_ERROR", "1"),
+        ("FAKE_XIAN_READY", '{"result":{"height":"7"},"error":{"code":-32000}}'),
+        ("FAKE_XIAN_READY", '{"result":{}}'),
+        ("FAKE_XIAN_READY", '{"result":{"height":7.5}}'),
+        ("FAKE_XIAN_READY", '{"result":{"height":"6"}}'),
+        ("FAKE_XIAN_READY", "not JSON"),
     ],
 )
 def test_failed_readiness_stops_the_processes(network, monkeypatch, field, value):
@@ -482,6 +510,17 @@ def test_failed_readiness_stops_the_processes(network, monkeypatch, field, value
         assert result.returncode == 1
         assert "did not start" in result.stderr
         assert payload("status", home)["running"] is False
+    finally:
+        payload("stop", home)
+
+
+def test_readiness_allows_a_new_block_between_probes(network, monkeypatch):
+    home, _, binaries = network
+    monkeypatch.setenv("FAKE_XIAN_READY", '{"result":{"height":8}}')
+    try:
+        started = payload("start", home, *binaries, "--timeout-seconds", "5")
+        assert started["ready"]
+        assert started["nodes"][0]["height"] == 7
     finally:
         payload("stop", home)
 

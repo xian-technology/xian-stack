@@ -16,7 +16,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-stack/r
 - Rebuild the PostGraphile image to pick up WebSocket reliability fixes
   in `ws` 8.23.4.
 - Localnet startup and status keep a validator unready when its RPC reports
-  a malformed block height, even if its readiness endpoint returns success.
+  an error, a malformed height or a readiness checkpoint older than the
+  last status response, even if both requests return HTTP 200.
 - Localnet commands reject damaged node indexes, peer IDs and ports in
   `network.json` before using them to read logs or connect to a validator.
 - The IntentKit payment test now provisions and restores a wallet on a fresh
