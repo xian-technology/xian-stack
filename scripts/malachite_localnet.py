@@ -181,6 +181,17 @@ class Localnet:
         }
 
 
+def status_height(value: object) -> int:
+    """Accept an unsigned 64-bit height as JSON integer or decimal text."""
+    digits = str(value)
+    if not digits.isascii() or not digits.isdecimal():
+        raise ValueError("invalid block height")
+    height = int(digits)
+    if height >= 2**64:
+        raise ValueError("block height exceeds u64")
+    return height
+
+
 def node_status(node: Node, chain_id: str, running: bool) -> dict:
     status = {"index": node.index, "name": node.name, "rpc_url": node.rpc_url, "ready": False}
     if not running:
@@ -200,7 +211,7 @@ def node_status(node: Node, chain_id: str, running: bool) -> dict:
         ):
             return status
         sync_info = result["sync_info"]
-        height = int(sync_info["latest_block_height"])
+        height = status_height(sync_info["latest_block_height"])
         catching_up = sync_info["catching_up"]
         status.update(
             height=height, app_hash=sync_info.get("latest_app_hash"), catching_up=catching_up

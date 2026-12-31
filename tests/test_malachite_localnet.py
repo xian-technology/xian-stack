@@ -160,6 +160,8 @@ def network(tmp_path):
         host, port = config["rpc_addr"].split(":")
         chain_id = os.getenv("FAKE_XIAN_CHAIN_ID", "xian-malachite-local-1")
 
+        height = json.loads(os.getenv("FAKE_XIAN_HEIGHT", '"7"'))
+
         class StatusHandler(BaseHTTPRequestHandler):
             def do_GET(self):
                 if self.path == "/ready" and os.getenv("FAKE_XIAN_UNREADY"):
@@ -173,7 +175,8 @@ def network(tmp_path):
                         "version": os.getenv("FAKE_XIAN_VERSION", "xian-malachite/0.1.0"),
                     },
                     "sync_info": {
-                        "latest_block_height": "7", "latest_app_hash": "test-hash",
+                        "latest_block_height": height,
+                        "latest_app_hash": "test-hash",
                         "catching_up": False,
                     },
                 }}
@@ -313,6 +316,23 @@ def test_localnet_rejects_invalid_recorded_nodes(network, field, value, monkeypa
         Localnet.load(home)
 
 
+@pytest.mark.parametrize("value", [0, "0", "7", 2**64 - 1, str(2**64 - 1)])
+def test_status_height_preserves_integer_values(monkeypatch, value):
+    monkeypatch.syspath_prepend(str(BACKEND.parent))
+    from malachite_localnet import status_height
+
+    assert status_height(value) == int(value)
+
+
+@pytest.mark.parametrize("value", [False, True, 1.5, 1.0, "３", "1_0", "", None, -1, 2**64])
+def test_status_height_rejects_invalid_values(monkeypatch, value):
+    monkeypatch.syspath_prepend(str(BACKEND.parent))
+    from malachite_localnet import status_height
+
+    with pytest.raises(ValueError):
+        status_height(value)
+
+
 def test_localnet_accepts_port_boundaries(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(BACKEND.parent))
     from malachite_localnet import Localnet, Node
@@ -448,6 +468,10 @@ def test_strict_profiles_reject_free_fees_before_creating_the_home(tmp_path, mon
         ("FAKE_XIAN_CHAIN_ID", "different-chain"),
         ("FAKE_XIAN_PEER_ID", "different-peer"),
         ("FAKE_XIAN_VERSION", "unsupported/0.0.0"),
+        ("FAKE_XIAN_HEIGHT", "true"),
+        ("FAKE_XIAN_HEIGHT", "1.5"),
+        ("FAKE_XIAN_HEIGHT", "1e400"),
+        ("FAKE_XIAN_HEIGHT", '"1_0"'),
     ],
 )
 def test_failed_readiness_stops_the_processes(network, monkeypatch, field, value):

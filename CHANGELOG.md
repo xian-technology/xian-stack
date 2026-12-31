@@ -13,6 +13,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-stack/r
 
 ### Fixed
 
+- Localnet startup and status keep a validator unready when its RPC reports
+  a malformed block height, even if its readiness endpoint returns success.
 - Localnet commands reject damaged node indexes, peer IDs and ports in
   `network.json` before using them to read logs or connect to a validator.
 - The IntentKit payment test now provisions and restores a wallet on a fresh
