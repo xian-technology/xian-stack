@@ -165,9 +165,12 @@ def services(home):
             print("config")
             sys.exit(4 if os.getenv("FAIL_CONFIG") else 0)
         root = Path(config).parent
+        # Connecting can trigger immediate shutdown. Publish a complete PID first.
+        marker = root / "pid.tmp"
+        marker.write_text(str(os.getpid()))
+        marker.replace(root / "pid")
         sock = socket.socket(socket.AF_UNIX)
         sock.connect(str(root / "app/replay.sock"))
-        (root / "pid").write_text(str(os.getpid()))
         if args:
             if args[0] == "checkpoint-restore":
                 assert os.environ["TMPDIR"] == str(root)
