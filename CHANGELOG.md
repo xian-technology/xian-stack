@@ -13,6 +13,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-stack/r
 
 ### Fixed
 
+- Rebuild the PostGraphile image to pick up WebSocket reliability fixes
+  in `ws` 8.23.4.
 - Localnet startup and status keep a validator unready when its RPC reports
   a malformed block height, even if its readiness endpoint returns success.
 - Localnet commands reject damaged node indexes, peer IDs and ports in
