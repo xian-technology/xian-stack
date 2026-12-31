@@ -450,9 +450,30 @@ def query_documents(path):
         and isinstance(node.value, ast.Constant)
         and isinstance(node.value.value, str)
     }
-    for node in ast.walk(tree):
+    yield from scope_documents(tree, constants)
+
+
+def scope_documents(scope, constants):
+    """The SDK appends the same fragment to all query variants in a method."""
+    import ast
+
+    pending = list(ast.iter_child_nodes(scope))
+    queries = []
+    suffix = ""
+    for node in pending:
+        if isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef, ast.ClassDef)):
+            yield from scope_documents(node, constants)
+            continue
+        pending.extend(ast.iter_child_nodes(node))
         if is_query_literal(node):
-            yield render_query(node.value, constants)
+            queries.append(render_query(node.value, constants))
+        match node:
+            case ast.BinOp(ast.Name("query"), ast.Add(), ast.Name(name)):
+                suffix = constants[name]
+            case ast.AugAssign(ast.Name("query"), ast.Add(), ast.Name(name)):
+                suffix = constants[name]
+    for query in queries:
+        yield query + suffix
 
 
 def render_query(value, constants):
