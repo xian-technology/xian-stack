@@ -218,6 +218,23 @@ def test_backend_starts_monitors_and_stops_a_native_localnet(network, monkeypatc
     assert payload("stop", home)["running"] is False
 
 
+def test_status_cannot_count_one_live_validator_twice(network):
+    home, _, binaries = network
+    path = home / "network.json"
+    original = path.read_text()
+    try:
+        assert payload("start", home, *binaries)["ready"]
+        manifest = json.loads(original)
+        manifest["nodes"].append(dict(manifest["nodes"][0], index=1))
+        path.write_text(json.dumps(manifest))
+        status = backend("status", home, check=False)
+        assert status.returncode == 1, status.stdout
+        assert "invalid Malachite localnet metadata" in status.stderr
+    finally:
+        path.write_text(original)
+        backend("stop", home, check=False)
+
+
 def test_backend_start_requires_native_readiness_even_at_a_committed_height(network, monkeypatch):
     home, _, binaries = network
     monkeypatch.setenv("FAKE_XIAN_UNREADY", "1")
@@ -321,6 +338,32 @@ def test_localnet_rejects_invalid_recorded_nodes(network, field, value, monkeypa
     path.write_text(json.dumps(manifest))
     with pytest.raises(ValueError, match="invalid Malachite localnet metadata"):
         Localnet.load(home)
+
+
+@pytest.mark.parametrize("conflict", ["peer_id", "same_port", "other_node_port", None])
+def test_localnet_requires_distinct_peers_and_listener_ports(network, monkeypatch, conflict):
+    monkeypatch.syspath_prepend(str(BACKEND.parent))
+    from malachite_localnet import Localnet
+
+    home, _, _ = network
+    path = home / "network.json"
+    manifest = json.loads(path.read_text())
+    first = manifest["nodes"][0]
+    first.update(rpc_port=8000, p2p_port=8001, mempool_port=8002)
+    second = dict(index=1, peer_id="other", rpc_port=9000, p2p_port=9001, mempool_port=9002)
+    if conflict == "peer_id":
+        second["peer_id"] = first["peer_id"]
+    if conflict == "same_port":
+        second["mempool_port"] = second["rpc_port"]
+    if conflict == "other_node_port":
+        second["rpc_port"] = first["p2p_port"]
+    manifest["nodes"].append(second)
+    path.write_text(json.dumps(manifest))
+    if conflict:
+        with pytest.raises(ValueError, match="invalid Malachite localnet metadata"):
+            Localnet.load(home)
+    else:
+        assert len(Localnet.load(home).nodes) == 2
 
 
 @pytest.mark.parametrize("value", [0, "0", "7", 2**64 - 1, str(2**64 - 1)])

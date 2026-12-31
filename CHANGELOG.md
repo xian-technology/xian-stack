@@ -22,6 +22,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-stack/r
   last status response, even if both requests return HTTP 200.
 - Localnet commands reject damaged node indexes, peer IDs and ports in
   `network.json` before using them to read logs or connect to a validator.
+  Duplicate peer IDs and listener ports can no longer make one running
+  validator appear ready twice.
 - The IntentKit payment test now provisions and restores a wallet on a fresh
   strict network and verifies its first transfer and x402 settlement.
 

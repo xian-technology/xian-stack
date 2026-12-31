@@ -65,9 +65,13 @@ class Node:
             raise ValueError("node index does not match its position")
         if not isinstance(node.peer_id, str) or not node.peer_id:
             raise ValueError("missing peer ID")
-        if not all(map(is_validator_port, (node.rpc_port, node.p2p_port, node.mempool_port))):
+        if not all(map(is_validator_port, node.ports)):
             raise ValueError("invalid validator port")
         return node
+
+    @property
+    def ports(self) -> tuple[int, int, int]:
+        return self.rpc_port, self.p2p_port, self.mempool_port
 
     @property
     def name(self) -> str:
@@ -94,6 +98,20 @@ class Node:
         return f"{LOOPBACK}:{self.mempool_port}"
 
 
+def listener_ports(nodes: tuple[Node, ...]) -> list[int]:
+    return [port for node in nodes for port in node.ports]
+
+
+def recorded_nodes(records: list[dict]) -> tuple[Node, ...]:
+    nodes = tuple(Node.from_record(i, data) for i, data in enumerate(records))
+    if len({node.peer_id for node in nodes}) != len(nodes):
+        raise ValueError("duplicate validator peer ID")
+    ports = listener_ports(nodes)
+    if len(set(ports)) != len(ports):
+        raise ValueError("duplicate validator port")
+    return nodes
+
+
 @dataclass(frozen=True)
 class Localnet:
     home: Path
@@ -105,7 +123,7 @@ class Localnet:
     def load(cls, home: Path) -> Localnet:
         try:
             manifest = json.loads((home / MANIFEST).read_text(encoding="utf-8"))
-            nodes = tuple(Node.from_record(i, data) for i, data in enumerate(manifest["nodes"]))
+            nodes = recorded_nodes(manifest["nodes"])
             chain_id = manifest["chain_id"]
             profile = GenesisProfile(manifest.get("genesis_profile", GenesisProfile.STANDARD))
         except FileNotFoundError as exc:
@@ -242,9 +260,8 @@ def node_status(node: Node, chain_id: str, running: bool) -> dict:
 @contextmanager
 def reserve_ports(network: Localnet, *, extra_ports=()):
     """Keep local listeners out of the OS allocator until the caller is ready."""
-    ports = [p for node in network.nodes for p in (node.rpc_port, node.p2p_port, node.mempool_port)]
     with ExitStack() as stack:
-        for port in [*ports, *extra_ports]:
+        for port in [*listener_ports(network.nodes), *extra_ports]:
             try:
                 stack.enter_context(socket.create_server((LOOPBACK, port)))
             except OSError as exc:
