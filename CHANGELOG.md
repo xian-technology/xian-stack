@@ -13,6 +13,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-stack/r
 
 ### Fixed
 
+- Release verification blocks on queued and running checks even when another
+  run with the same name passed. A slow success cannot hide a newer failure.
 - Rebuild the PostGraphile image to pick up WebSocket reliability fixes
   in `ws` 8.23.4.
 - Localnet startup and status keep a validator unready when its RPC reports

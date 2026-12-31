@@ -1052,19 +1052,15 @@ def github_check_runs(repo_name: str, sha: str) -> list[GithubCheckRun]:
 
 
 def latest_check_runs_by_name(check_runs: list[GithubCheckRun]) -> list[GithubCheckRun]:
+    def priority(run: GithubCheckRun) -> tuple[bool, str, int]:
+        # A queued run may have no timestamps yet. Wait for all active checks,
+        # then compare attempts by start time even if they finished out of order.
+        return run.status != "completed", run.started_at or run.completed_at, run.database_id
+
     latest: dict[str, GithubCheckRun] = {}
     for check_run in check_runs:
         previous = latest.get(check_run.name)
-        sort_key = (
-            check_run.completed_at or check_run.started_at,
-            check_run.database_id,
-        )
-        previous_sort_key = (
-            (previous.completed_at or previous.started_at, previous.database_id)
-            if previous is not None
-            else ("", 0)
-        )
-        if previous is None or sort_key > previous_sort_key:
+        if previous is None or priority(check_run) > priority(previous):
             latest[check_run.name] = check_run
     return [latest[name] for name in sorted(latest)]
 

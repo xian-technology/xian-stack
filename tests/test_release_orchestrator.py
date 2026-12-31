@@ -4,6 +4,7 @@ import json
 import sys
 import tomllib
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -566,6 +567,37 @@ class ReleaseOrchestratorGithubCheckTests(unittest.TestCase):
         latest = check_run(conclusion="success", database_id=2)
 
         self.assertEqual(orchestrator.latest_check_runs_by_name([stale, latest]), [latest])
+
+    def test_an_earlier_green_check_cannot_hide_work_still_in_flight(self) -> None:
+        states = {name: repo_state("a" * 40) for name in ("xian-configs", "xian-js")}
+        green = check_run()
+        for status, start in (("queued", ""), ("in_progress", "2026-07-11T08:00:30Z")):
+            pending = replace(
+                green,
+                status=status,
+                conclusion=None,
+                started_at=start,
+                completed_at="",
+                database_id=2,
+            )
+            with (
+                self.subTest(status=status),
+                patch.object(orchestrator, "github_check_runs", return_value=[green, pending]),
+            ):
+                with self.assertRaisesRegex(orchestrator.ReleaseError, f"{status}/pending"):
+                    orchestrator.ensure_github_checks_green(states, [release_plan()])
+
+    def test_a_slower_success_cannot_erase_a_later_attempts_failure(self) -> None:
+        slow = check_run()
+        latest = replace(
+            slow,
+            started_at="2026-07-11T08:00:20Z",
+            completed_at="2026-07-11T08:00:40Z",
+            database_id=2,
+            conclusion="failure",
+        )
+        for runs in ([slow, latest], [latest, slow]):
+            self.assertEqual(orchestrator.latest_check_runs_by_name(runs), [latest])
 
     def test_xian_js_source_version_ignores_private_example_version(self) -> None:
         with TemporaryDirectory() as temp_dir:

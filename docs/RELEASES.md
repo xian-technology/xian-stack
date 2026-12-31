@@ -144,7 +144,9 @@ stale locks, missing wheel inputs, moved branches, tag conflicts and
 missing or failed checks stop the release. Each required repository
 needs a successful validation workflow for its exact main commit, and each
 package with a rehearsal needs a successful one for that commit.
-Contracting also requires the determinism workflow.
+Contracting also requires the determinism workflow. If checks with the same
+name overlap, verification waits for all of them to finish. The most recently
+started attempt determines the result, even if an earlier run finished later.
 
 Only after publication approval, run
 `python3 scripts/release_orchestrator.py apply`. This repeats verification
