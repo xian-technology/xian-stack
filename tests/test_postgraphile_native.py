@@ -109,9 +109,9 @@ def native_graphql(tmp_path_factory):
             "127.0.0.1::5432",
             "docker.io/library/postgres:18.7",
         )
-        wait_until(
-            lambda: command("exec", database, "psql", "-U", "xian", "-d", "xian", "-c", "SELECT 1")
-        )
+        # The temporary server that runs init scripts accepts Unix sockets only.
+        # Wait for the TCP listener used by the BDS schema installer.
+        wait_until(lambda: command("exec", database, "pg_isready", "-h", "127.0.0.1", "-U", "xian"))
         db_port = port(database, "5432/tcp")
         asyncio.run(seed_database(db_port, password_file, directory / "spool"))
         command(
