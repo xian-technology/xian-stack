@@ -22,6 +22,7 @@ from malachite_localnet import (
     GenesisProfile,
     Localnet,
     Node,
+    is_validator_port,
 )
 from xian.genesis_builder import build_local_network_genesis
 from xian.node_setup import write_json
@@ -79,7 +80,7 @@ def rpc_ports(validators: int, port_offset: int) -> range:
         raise ValueError(f"a Malachite localnet requires one validator or 4–{MAX_VALIDATORS}")
     start = BASE_PORT + port_offset
     end = start + validators * 3
-    if start < 1024 or end > 65536:
+    if not is_validator_port(start) or not is_validator_port(end - 1):
         raise ValueError("the requested validator ports must be between 1024 and 65535")
     return range(start, end, 3)
 

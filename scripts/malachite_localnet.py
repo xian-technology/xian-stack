@@ -45,6 +45,10 @@ class GenesisProfile(StrEnum):
         return self in (GenesisProfile.STRICT, GenesisProfile.MATRICT)
 
 
+def is_validator_port(port: int) -> bool:
+    return type(port) is int and 1024 <= port <= 65535
+
+
 @dataclass(frozen=True)
 class Node:
     index: int
@@ -52,6 +56,17 @@ class Node:
     p2p_port: int
     mempool_port: int
     peer_id: str
+
+    @classmethod
+    def from_record(cls, index: int, data: dict) -> Node:
+        node = cls(**data)
+        if type(node.index) is not int or node.index != index:
+            raise ValueError("node index does not match its position")
+        if not isinstance(node.peer_id, str) or not node.peer_id:
+            raise ValueError("missing peer ID")
+        if not all(map(is_validator_port, (node.rpc_port, node.p2p_port, node.mempool_port))):
+            raise ValueError("invalid validator port")
+        return node
 
     @property
     def name(self) -> str:
@@ -89,7 +104,7 @@ class Localnet:
     def load(cls, home: Path) -> Localnet:
         try:
             manifest = json.loads((home / MANIFEST).read_text(encoding="utf-8"))
-            nodes = tuple(Node(**data) for data in manifest["nodes"])
+            nodes = tuple(Node.from_record(i, data) for i, data in enumerate(manifest["nodes"]))
             chain_id = manifest["chain_id"]
             profile = GenesisProfile(manifest.get("genesis_profile", GenesisProfile.STANDARD))
         except FileNotFoundError as exc:

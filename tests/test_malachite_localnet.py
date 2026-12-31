@@ -287,6 +287,41 @@ def test_backend_json_request_returns_the_same_status(network):
     assert json.loads(result.stdout) == payload("status", home)
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("rpc_port", "37000"),
+        ("rpc_port", 1023),
+        ("p2p_port", 37001.0),
+        ("mempool_port", 65536),
+        ("index", 1),
+        ("index", False),
+        ("peer_id", ""),
+        ("peer_id", 1),
+    ],
+)
+def test_localnet_rejects_invalid_recorded_nodes(network, field, value, monkeypatch):
+    monkeypatch.syspath_prepend(str(BACKEND.parent))
+    from malachite_localnet import Localnet
+
+    home, _, _ = network
+    path = home / "network.json"
+    manifest = json.loads(path.read_text())
+    manifest["nodes"][0][field] = value
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="invalid Malachite localnet metadata"):
+        Localnet.load(home)
+
+
+def test_localnet_accepts_port_boundaries(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(BACKEND.parent))
+    from malachite_localnet import Localnet, Node
+
+    network = Localnet(tmp_path, "test", (Node(0, 1024, 37000, 65535, "peer"),))
+    network.record()
+    assert Localnet.load(tmp_path) == network
+
+
 @pytest.mark.parametrize("command", ["status", "stop", "logs", "start"])
 def test_home_that_is_a_file_is_reported_without_a_traceback(tmp_path, command):
     home = tmp_path / "notes.txt"

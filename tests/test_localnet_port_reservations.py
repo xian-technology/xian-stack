@@ -126,6 +126,16 @@ def test_rejects_an_observer_triplet_that_overflows_tcp_ports(tmp_path):
         Localnet(tmp_path, "test", (node,)).observer_ports()
 
 
+def test_init_counts_all_three_validator_ports_at_the_boundaries():
+    from malachite_localnet_init import BASE_PORT, rpc_ports
+
+    for first in (1024, 65533):
+        assert list(rpc_ports(1, first - BASE_PORT)) == [first]
+    for first in (1023, 65534):
+        with pytest.raises(ValueError, match="validator ports"):
+            rpc_ports(1, first - BASE_PORT)
+
+
 @pytest.mark.parametrize("override", [None, "0", "1000", "-12000"])
 def test_make_and_direct_e2e_share_restart_safe_defaults(override, monkeypatch):
     import shlex
