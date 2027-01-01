@@ -13,6 +13,12 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-stack/r
 - IntentKit can use additional network profiles alongside the managed localnet.
   Export each profile's RPC URL and chain ID before starting the stack.
 
+### Changed
+
+- The node recipe pairs ABCI 0.15.0 with contracting 1.6.0 and VM 0.5.0.
+  Upgrade these together. If you supply your own native host, rebuild it
+  for `xvm-host-api-3`. Existing LMDB data needs no conversion.
+
 ### Fixed
 
 - Release verification blocks on queued and running checks even when another

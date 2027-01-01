@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: xian-technology/xian-meta
-          ref: ae76b6fe71e14b9445cfdac9fd72734eef33d1c9
+          ref: c7e0075ad4d6b4f272d4cb603d900fa93846b14a
           path: xian-meta
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
       - name: Install PostgreSQL client library

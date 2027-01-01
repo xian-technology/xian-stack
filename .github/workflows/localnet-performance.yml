@@ -28,7 +28,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: xian-technology/xian-meta
-          ref: a438f3381624c5c5f227164f5f50a6cee6b8f7f2
+          ref: c7e0075ad4d6b4f272d4cb603d900fa93846b14a
           path: xian-meta
       - name: Report resolved sibling revisions
         run: python3 xian-meta/scripts/report_workspace_shas.py --workspace-root .

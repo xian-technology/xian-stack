@@ -82,14 +82,14 @@ runs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         repository: xian-technology/xian-contracts
-        ref: e78fef53fab34f3e26036d41daeeed683fee311b
+        ref: 28461f28dd9c4f9331d63315bbab83819ae9edfc
         path: xian-contracts
     - name: Check out xian-dex
       if: inputs.products == 'true'
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         repository: xian-technology/xian-dex
-        ref: 56d370429128c57aa8cc6ed4ab5e429f9d963c7a
+        ref: 84a39575d56b32cd648a1d83f293b4c0df067326
         path: xian-dex
     - name: Check out xian-dex-automation
       if: inputs.products == 'true'
