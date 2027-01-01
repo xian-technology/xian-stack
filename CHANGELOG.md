@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-stack/r
 
 ## Unreleased
 
+## 0.7.0 - 2027-01-01
+
 ### Added
 
 - IntentKit can use additional network profiles alongside the managed localnet.

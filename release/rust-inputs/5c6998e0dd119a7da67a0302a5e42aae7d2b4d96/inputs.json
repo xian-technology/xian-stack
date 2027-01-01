@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "contracting_ref": "5c6998e0dd119a7da67a0302a5e42aae7d2b4d96",
+  "sha256": {
+    "xian-compiler-core": "2f909be595e708ff5eb46b22b3191a5a47c61a6da18e067c7ea2e786712b9407",
+    "xian-vm-core": "3611642bfff45ea63c5405e661fe46ca5c57d1576c089d07ed5de37daece279a"
+  },
+  "provenance": {
+    "source": "Compiler and VM Cargo.lock files from the pinned source commit."
+  }
+}
